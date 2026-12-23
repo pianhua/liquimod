@@ -50,6 +50,8 @@
     query = "",
     onback,
     onconfigured,
+    libraryRoot = "",
+    libraryRevision = 0,
     onimport,
     onapplied,
   }: {
@@ -63,6 +65,8 @@
     query?: string;
     onback: () => void;
     onconfigured: () => void;
+    libraryRoot?: string;
+    libraryRevision?: number;
     /** 打开导入菜单：菜单与导入队列由父级提供，锚点为触发按钮 */
     onimport?: (e: MouseEvent) => void;
     /** 预设应用后刷新父级 */
@@ -229,12 +233,12 @@
   }
 
   function getInitialViewMode(): "gallery" | "list" {
-    if (typeof window === "undefined") return "gallery";
+    if (typeof window === "undefined") return "list";
     try {
       const saved = localStorage.getItem("liquimod_character_detail_view_mode");
       if (saved === "gallery" || saved === "list") return saved;
     } catch {}
-    return "gallery";
+    return "list";
   }
 
   let viewMode = $state<"gallery" | "list">(getInitialViewMode());
@@ -273,7 +277,7 @@
   let sortMenuAnchor = $state<HTMLElement | null>(null);
   let sortMenuOpen = $state(false);
   let refreshSeq = 0;
-  let loadedKey = $state<string | null>(null);
+  let loadedKey: string | null = null;
 
   let maxDetailWidth = $derived(Math.max(300, Math.min(750, viewportWidth - 40)));
   let effectiveWidth = $derived(Math.max(300, Math.min(maxDetailWidth, detailWidth)));
@@ -302,7 +306,7 @@
   );
 
   function currentKey(): string {
-    return `${character.internal_name}\u0000${categoryId ?? ""}`;
+    return JSON.stringify([libraryRoot, character.internal_name, categoryId ?? null]);
   }
 
   function firstSelection(list: ModDto[]): number | null {
@@ -504,7 +508,12 @@
   // 首次进入与切换角色/分类时加载；旧请求由 refreshSeq + key 校验作废
   $effect(() => {
     const key = currentKey();
-    if (loadedKey === key) return;
+    // 成功安装、撤销、索引刷新和外部连接都会通知已挂载的详情页。
+    void libraryRevision;
+    if (loadedKey === key) {
+      void refreshMods();
+      return;
+    }
     loadedKey = key;
     refreshSeq++;
     mods = [];

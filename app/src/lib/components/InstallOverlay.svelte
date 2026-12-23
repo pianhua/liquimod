@@ -19,11 +19,13 @@
     jobs,
     characters,
     categories,
+    gameRunning = false,
     onInstalled,
   }: {
     jobs: InstallJob[];
     characters: CharacterSummary[];
     categories: CategoryDto[];
+    gameRunning?: boolean;
     onInstalled: () => void;
   } = $props();
 
@@ -57,6 +59,7 @@
 
   /** 确认分类并开始安装。 */
   function confirmPick(job: InstallJob) {
+    if (gameRunning) return;
     const s = scopeOf(job);
     if (s === "character") {
       const c = charPicked(job);
@@ -125,9 +128,10 @@
                 placeholder="压缩包密码"
                 aria-label="压缩包密码"
                 type="password"
+                disabled={gameRunning}
                 bind:value={passwords[job.id]}
                 onkeydown={(e) => {
-                  if (e.key === "Enter" && passwords[job.id]) {
+                  if (!gameRunning && e.key === "Enter" && passwords[job.id]) {
                     const pw = passwords[job.id];
                     submitInstallPassword(job, pw, onInstalled);
                     delete passwords[job.id];
@@ -137,6 +141,7 @@
               <button
                 type="button"
                 class="lm-primary lm-install-btn"
+                disabled={gameRunning}
                 onclick={() => {
                   const pw = passwords[job.id] ?? "";
                   submitInstallPassword(job, pw, onInstalled);
@@ -156,6 +161,7 @@
               <button
                 type="button"
                 class="lm-outline lm-install-btn"
+                disabled={gameRunning}
                 onclick={() => undoInstall(job, onInstalled)}
               >撤销</button>
               <button
@@ -171,6 +177,7 @@
               <button
                 type="button"
                 class="lm-outline lm-install-btn"
+                disabled={gameRunning}
                 onclick={() => retryInstall(job, onInstalled)}
               >重试</button>
               <button
@@ -218,11 +225,15 @@
                 <button
                   type="button"
                   class="lm-primary lm-install-btn"
-                  disabled={!(scopeOf(job) && (scopeOf(job) !== "character" || charPicked(job)))}
+                  disabled={gameRunning || !(scopeOf(job) && (scopeOf(job) !== "character" || charPicked(job)))}
                   onclick={() => confirmPick(job)}
                 >安装</button>
               </div>
             </div>
+          {/if}
+
+          {#if gameRunning && job.stage !== "installing" && job.stage !== "done"}
+            <p class="lm-install-warning">游戏运行中，退出后可继续安装。</p>
           {/if}
 
           {#if job.warnings.length > 0}

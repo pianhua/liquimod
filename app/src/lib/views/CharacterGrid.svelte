@@ -19,6 +19,7 @@
     sort = $bindable("default" as CharacterSortOption),
     warnMultipleEnabled = true,
     viewId = "home",
+    filterMemory = new Map(),
     favoritesOnly = false,
     title = "角色库",
     gameRunning = false,
@@ -35,6 +36,7 @@
     warnMultipleEnabled?: boolean;
     /** 视图标识：元素筛选与「仅看有 Mod」按视图分别记忆（仅本次会话） */
     viewId?: string;
+    filterMemory?: Map<string, { element: string; owned: boolean }>;
     favoritesOnly?: boolean;
     title?: string;
     gameRunning?: boolean;
@@ -46,26 +48,20 @@
     onbrowsehome?: () => void;
   } = $props();
 
-  interface GridFilters {
-    element: string;
-    owned: boolean;
-  }
-
-  // 会话内筛选记忆：切页返回后恢复
-  const filterMemory = new Map<string, GridFilters>();
   let selectedElement = $state("all");
   let ownedOnly = $state(false);
-  let lastViewId = "";
 
   $effect(() => {
-    const id = viewId;
-    if (id === lastViewId) return;
-    if (lastViewId) filterMemory.set(lastViewId, { element: selectedElement, owned: ownedOnly });
-    lastViewId = id;
-    const saved = filterMemory.get(id);
+    const saved = filterMemory.get(viewId);
     selectedElement = saved?.element ?? "all";
     ownedOnly = saved?.owned ?? false;
   });
+
+  function setFilters(element: string, owned: boolean) {
+    selectedElement = element;
+    ownedOnly = owned;
+    filterMemory.set(viewId, { element, owned });
+  }
 
   const sortOptions: { value: CharacterSortOption; label: string }[] = [
     { value: "default", label: "默认排序" },
@@ -102,8 +98,7 @@
   );
 
   function resetFilters() {
-    selectedElement = "all";
-    ownedOnly = false;
+    setFilters("all", false);
   }
 
   async function handleToggleFavorite(c: CharacterSummary) {
@@ -172,7 +167,7 @@
         type="button"
         class="lm-el"
         aria-pressed={selectedElement === el.id}
-        onclick={() => (selectedElement = el.id)}
+        onclick={() => setFilters(el.id, ownedOnly)}
       >
         {#if el.path}
           <svg class="lm-element" style="--lm-color: {el.color}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -187,7 +182,7 @@
     type="button"
     class="lm-check"
     aria-pressed={ownedOnly}
-    onclick={() => (ownedOnly = !ownedOnly)}
+    onclick={() => setFilters(selectedElement, !ownedOnly)}
   >
     <i aria-hidden="true">
       {#if ownedOnly}

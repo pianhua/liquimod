@@ -144,7 +144,7 @@ describe("CharacterDetail", () => {
     render(CharacterDetail, { props: baseProps({ modsDirConfigured: false }) });
     await waitFor(() => expect(screen.getByText("配置目录")).toBeTruthy());
     expect(screen.queryByText("选择目录")).toBeNull();
-    const sw = screen.getAllByRole("switch")[0];
+    const sw = (await screen.findAllByRole("switch"))[0];
     expect(sw.hasAttribute("disabled")).toBe(true);
     expect(sw.getAttribute("title")).toBe("请先配置 Mods 目录");
   });
@@ -216,16 +216,15 @@ describe("CharacterDetail", () => {
       return null;
     });
     render(CharacterDetail, { props: baseProps() });
-    await waitFor(() => expect(screen.getByRole("region", { name: "Mod 卡片网格" })).toBeDefined());
+    await waitFor(() => expect(screen.getByRole("region", { name: "Mod 列表" })).toBeDefined());
     const listBtn = screen.getByRole("button", { name: "列表视图" });
-    expect(listBtn.getAttribute("aria-pressed")).toBe("false");
-    await fireEvent.click(listBtn);
-    expect(screen.getByRole("region", { name: "Mod 列表" })).toBeDefined();
     expect(listBtn.getAttribute("aria-pressed")).toBe("true");
     const gridBtn = screen.getByRole("button", { name: "卡片网格视图" });
     await fireEvent.click(gridBtn);
     expect(screen.getByRole("region", { name: "Mod 卡片网格" })).toBeDefined();
     expect(localStorage.getItem("liquimod_character_detail_view_mode")).toBe("gallery");
+    await fireEvent.click(listBtn);
+    expect(screen.getByRole("region", { name: "Mod 列表" })).toBeDefined();
   });
 
   it("停靠模式可收起详情并在重新选择后展开，关闭后恢复行焦点", async () => {

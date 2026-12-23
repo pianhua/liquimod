@@ -50,6 +50,8 @@
   let error = $state("");
   let dragHover = $state(false);
   let gameRunning = $state(false);
+  let gameStatusVersion = 0;
+  let libraryRevision = $state(0);
   let launchBusy = $state(false);
   let launchStage = $state("");
   let windowMaximized = $state(false);
@@ -94,6 +96,7 @@
   // ── 滚动记忆：display:none 会重置 scrollTop，按视图显式保存/恢复 ──
   let contentEl = $state<HTMLDivElement | null>(null);
   const scrollMem = new Map<string, number>();
+  const gridFilters = new Map<string, { element: string; owned: boolean }>();
 
   function scrollEl(): HTMLElement | null {
     return (
@@ -133,6 +136,7 @@
 
   let backStack = $state<Snapshot[]>([]);
   let forwardStack = $state<Snapshot[]>([]);
+  let navigationVersion = 0;
 
   function activeNavId(): string | null {
     const el = document.activeElement as HTMLElement | null;
@@ -156,6 +160,7 @@
   }
 
   async function applySnapshot(s: Snapshot) {
+    const navigation = ++navigationVersion;
     showSettings = s.panel === "settings";
     showDiagnostics = s.panel === "diagnostics";
     view = s.view;
@@ -163,6 +168,7 @@
     query = s.query;
     await refresh();
     await tick();
+    if (navigation !== navigationVersion) return;
     applyScroll(s.scroll);
     if (s.focusId) {
       document
@@ -181,50 +187,53 @@
     await applySnapshot(next);
   }
 
-  async function loadViewMods() {
-    if (view.kind === "type" && !isCharGrid) {
-      viewMods = await api.listCategoryMods(view.id);
-    }
-  }
-
   let refreshSeq = 0;
 
   async function refresh() {
     const seq = ++refreshSeq;
+    const target = view;
+    const key = viewKey(target);
+    const isCurrent = () => seq === refreshSeq && key === viewKey(view);
     error = "";
     try {
       const cfg = await api.getConfig();
-      if (seq !== refreshSeq) return;
+      if (!isCurrent()) return;
       config = cfg;
-      const gameStatus = await api.getGameStatus().catch(() => ({ running: false }));
-      if (seq !== refreshSeq) return;
-      gameRunning = gameStatus.running;
+      const statusVersion = gameStatusVersion;
+      const gameStatus = await api.getGameStatus().catch(() => null);
+      if (!isCurrent()) return;
+      if (gameStatus && statusVersion === gameStatusVersion) gameRunning = gameStatus.running;
       applyTheme(config.theme);
       try {
         localStorage.setItem("liquimod_theme", config.theme);
       } catch {}
 
       const cats = await api.listCategories();
-      if (seq !== refreshSeq) return;
+      if (!isCurrent()) return;
       categories = cats;
 
       const homeChars = await api.getCharacters(null);
-      if (seq !== refreshSeq) return;
+      if (!isCurrent()) return;
       homeCharacters = homeChars;
 
       const catId =
-        view.kind === "type" ? view.id : view.kind === "character" ? (view.categoryId ?? null) : null;
+        target.kind === "type" ? target.id : target.kind === "character" ? (target.categoryId ?? null) : null;
       const curChars = catId == null ? homeChars : await api.getCharacters(catId);
-      if (seq !== refreshSeq) return;
+      if (!isCurrent()) return;
       characters = curChars;
 
-      await loadViewMods();
-      if (seq !== refreshSeq) return;
-    } catch (e) {
-      if (seq === refreshSeq) {
-        error = String(e);
+      if (target.kind === "type" && !isCharGrid) {
+        const mods = await api.listCategoryMods(target.id);
+        if (isCurrent()) viewMods = mods;
       }
+    } catch (e) {
+      if (isCurrent()) error = String(e);
     }
+  }
+
+  function refreshLibrary() {
+    libraryRevision++;
+    return refresh();
   }
 
   const viewSearchMemory = new Map<string, string>();
@@ -235,16 +244,18 @@
   });
 
   async function navigate(v: View) {
+    const navigation = ++navigationVersion;
     pushSnapshot();
+    if (!showSettings && !showDiagnostics) saveScroll();
     showSettings = false;
     showDiagnostics = false;
-    saveScroll();
     viewSearchMemory.set(viewKey(view), query);
     view = v;
     viewMods = [];
     query = viewSearchMemory.get(viewKey(v)) ?? "";
     await refresh();
-    await restoreScroll();
+    await tick();
+    if (navigation === navigationVersion) applyScroll(scrollMem.get(viewKey(v)) ?? 0);
   }
 
   async function onBackFromCharacter() {
@@ -437,8 +448,17 @@
     return false;
   }
 
+  const importLockedMessage = "游戏运行中，退出后可导入 Mod";
+
+  function canImport(): boolean {
+    if (!gameRunning) return true;
+    toast(importLockedMessage);
+    return false;
+  }
+
   async function importModPackage() {
-    if (!requireTauri()) return;
+    if (!canImport() || !requireTauri()) return;
+    const target = installTarget;
     try {
       const selected = await open({
         multiple: true,
@@ -446,33 +466,35 @@
         title: "选择 Mod 压缩包",
         filters: [{ name: "Mod 压缩包", extensions: ["zip", "7z", "rar"] }],
       });
-      if (!selected) return;
+      if (!selected || !canImport()) return;
       const paths = Array.isArray(selected) ? selected : [selected];
-      enqueueInstalls(paths, installTarget, refresh);
+      enqueueInstalls(paths, target, refreshLibrary);
     } catch (e) {
       toast(String(e));
     }
   }
 
   async function importModFolder() {
-    if (!requireTauri()) return;
+    if (!canImport() || !requireTauri()) return;
+    const target = installTarget;
     try {
       const selected = await open({ multiple: true, directory: true, title: "选择 Mod 文件夹" });
-      if (!selected) return;
+      if (!selected || !canImport()) return;
       const paths = Array.isArray(selected) ? selected : [selected];
-      enqueueInstalls(paths, installTarget, refresh);
+      enqueueInstalls(paths, target, refreshLibrary);
     } catch (e) {
       toast(String(e));
     }
   }
 
   async function connectExternalDir() {
-    if (!requireTauri()) return;
+    if (!canImport() || !requireTauri()) return;
+    const target = installTarget;
     try {
       const selected = await open({ multiple: false, directory: true, title: "选择外部 Mod 目录" });
-      if (!selected || Array.isArray(selected)) return;
-      if (installTarget) {
-        await connectExternal(selected, installTarget);
+      if (!selected || Array.isArray(selected) || !canImport()) return;
+      if (target) {
+        await connectExternal(selected, target);
       } else {
         externalDir = selected;
         externalTargetOpen = true;
@@ -483,6 +505,7 @@
   }
 
   async function connectExternal(path: string, target: string | null) {
+    if (!canImport()) return;
     try {
       const res = await api.connectExternalMod(path, target);
       if (res.status === "needs_password") {
@@ -490,7 +513,7 @@
         return;
       }
       toast(`已连接外部目录：${res.character}`);
-      await refresh();
+      await refreshLibrary();
     } catch (e) {
       toast(String(e));
     }
@@ -621,7 +644,7 @@
     try {
       const res = await api.rescanLibrary();
       toast(`全库已对齐：+${res.added} / -${res.removed}`);
-      await refresh();
+      await refreshLibrary();
     } catch (e) {
       toast(String(e));
     }
@@ -853,13 +876,14 @@
     import("@tauri-apps/api/webviewWindow").then(({ getCurrentWebviewWindow }) => {
       getCurrentWebviewWindow()
         .onDragDropEvent((event) => {
+          if (cancelled) return;
           const t = event.payload.type;
-          if (t === "enter" || t === "over") dragHover = true;
+          if (t === "enter" || t === "over") dragHover = !gameRunning;
           else if (t === "leave") dragHover = false;
           else if (t === "drop") {
             dragHover = false;
-            if (event.payload.paths.length > 0)
-              enqueueInstalls(event.payload.paths, installTarget, refresh);
+            if (event.payload.paths.length > 0 && canImport())
+              enqueueInstalls(event.payload.paths, installTarget, refreshLibrary);
           }
         })
         .then((u) => {
@@ -880,7 +904,7 @@
       if (cancelled) return;
       const { added, removed } = e.payload;
       if (added > 0 || removed > 0) toast(`检测到仓库变动：+${added} / -${removed}`);
-      refresh();
+      void refreshLibrary();
     })
       .then((u) => {
         if (cancelled) u();
@@ -907,7 +931,9 @@
       .catch(() => {});
     listen<import("$lib/api").GameStatusDto>("game-status-changed", (e) => {
       if (cancelled) return;
+      gameStatusVersion++;
       gameRunning = e.payload.running;
+      if (gameRunning) dragHover = false;
     })
       .then((u) => {
         if (cancelled) u();
@@ -1000,6 +1026,7 @@
           bind:sort={charSort}
           warnMultipleEnabled={config?.warn_multiple_mods ?? true}
           viewId={viewKey(view)}
+          filterMemory={gridFilters}
           favoritesOnly={view.kind === "favorites"}
           title={charCatName}
           {gameRunning}
@@ -1019,6 +1046,8 @@
           modsDirConfigured={config?.mods_dir != null}
           warnMultipleEnabled={config?.warn_multiple_mods ?? true}
           {gameRunning}
+          libraryRoot={config?.library_root}
+          {libraryRevision}
           {query}
           onback={() => void onBackFromCharacter()}
           onconfigured={refresh}
@@ -1068,14 +1097,14 @@
       <Settings
         {config}
         onback={() => void closeSettings()}
-        onchanged={refresh}
+        onchanged={refreshLibrary}
         openTab={settingsTabRequest}
         ondiagnose={openDiagnostics}
         onworkmode={(m) => void setWorkMode(m)}
         {gameRunning}
       />
     {:else if showDiagnostics}
-      <DiagnosticsCenter onback={() => void closeDiagnostics()} onchanged={refresh} />
+      <DiagnosticsCenter onback={() => void closeDiagnostics()} onchanged={refreshLibrary} />
     {/if}
   </main>
 </div>
@@ -1084,7 +1113,7 @@
   <div class="lm-drop">松开以导入 Mod</div>
 {/if}
 
-<InstallOverlay jobs={installJobs} {characters} {categories} onInstalled={refresh} />
+<InstallOverlay jobs={installJobs} {characters} {categories} onInstalled={refreshLibrary} {gameRunning} />
 
 {#if contextMenu}
   <ContextMenu
