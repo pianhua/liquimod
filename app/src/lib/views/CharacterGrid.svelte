@@ -7,92 +7,231 @@
     type CharacterSortOption,
   } from "$lib/api";
   import CharacterCard from "$lib/components/CharacterCard.svelte";
-  import { IconSearch } from "$lib/components/icons";
+  import PageHeading from "$lib/components/PageHeading.svelte";
+  import EmptyState from "$lib/components/EmptyState.svelte";
+  import MenuPopover, { type MenuOption } from "$lib/components/MenuPopover.svelte";
+  import PresetMenu from "$lib/components/PresetMenu.svelte";
+  import { ELEMENTS } from "$lib/elements";
 
   let {
     characters,
     query,
-    sort = "default",
+    sort = $bindable("default" as CharacterSortOption),
     warnMultipleEnabled = true,
+    viewId = "home",
+    favoritesOnly = false,
+    title = "角色库",
+    gameRunning = false,
+    onimport,
+    onapplied,
     onselect,
     onmenu,
     ontogglefavorite,
+    onbrowsehome,
   }: {
     characters: CharacterSummary[];
     query: string;
     sort?: CharacterSortOption;
     warnMultipleEnabled?: boolean;
+    /** 视图标识：元素筛选与「仅看有 Mod」按视图分别记忆（仅本次会话） */
+    viewId?: string;
+    favoritesOnly?: boolean;
+    title?: string;
+    gameRunning?: boolean;
+    onimport?: (e: MouseEvent) => void;
+    onapplied?: () => void;
     onselect: (c: CharacterSummary) => void;
     onmenu?: (e: MouseEvent, c: CharacterSummary) => void;
     ontogglefavorite?: (c: CharacterSummary) => void;
+    onbrowsehome?: () => void;
   } = $props();
 
-  let selectedElement = $state<string>("all");
-  let compareMode = $state<"compare" | "all-liquid" | "all-frosted">("compare");
-  let liquidIntensity = $state<"liquid" | "liquid-strong">("liquid");
+  interface GridFilters {
+    element: string;
+    owned: boolean;
+  }
 
-  const elements = [
-    { id: "all", label: "全部", color: "var(--text)" },
-    { id: "Physical", label: "物理", color: "#a6a6a6" },
-    { id: "Fire", label: "火", color: "#f84f36" },
-    { id: "Ice", label: "冰", color: "#47c7fd" },
-    { id: "Lightning", label: "雷", color: "#c65df8" },
-    { id: "Wind", label: "风", color: "#00d696" },
-    { id: "Quantum", label: "量子", color: "#5b5df8" },
-    { id: "Imaginary", label: "虚数", color: "#f4d258" },
+  // 会话内筛选记忆：切页返回后恢复
+  const filterMemory = new Map<string, GridFilters>();
+  let selectedElement = $state("all");
+  let ownedOnly = $state(false);
+  let lastViewId = "";
+
+  $effect(() => {
+    const id = viewId;
+    if (id === lastViewId) return;
+    if (lastViewId) filterMemory.set(lastViewId, { element: selectedElement, owned: ownedOnly });
+    lastViewId = id;
+    const saved = filterMemory.get(id);
+    selectedElement = saved?.element ?? "all";
+    ownedOnly = saved?.owned ?? false;
+  });
+
+  const sortOptions: { value: CharacterSortOption; label: string }[] = [
+    { value: "default", label: "默认排序" },
+    { value: "name", label: "名称 A–Z" },
+    { value: "mods", label: "Mod 数量" },
+    { value: "enabled", label: "已启用优先" },
+    { value: "rarity", label: "星级稀有度" },
   ];
 
-  let filtered = $derived(
-    sortCharacters(filterCharacters(characters, query, selectedElement), sort)
+  // 标题统计与卡片共用同一份派生列表
+  const rows = $derived.by(() => {
+    let list = characters;
+    if (favoritesOnly) list = list.filter((c) => c.is_favorite);
+    if (ownedOnly) list = list.filter((c) => c.total > 0);
+    return sortCharacters(filterCharacters(list, query, selectedElement), sort);
+  });
+
+  const modTotal = $derived(rows.reduce((n, c) => n + c.total, 0));
+  const hasAnyFavorite = $derived(characters.some((c) => c.is_favorite));
+  const noFavorites = $derived(favoritesOnly && !hasAnyFavorite);
+  const sortLabel = $derived(sortOptions.find((o) => o.value === sort)?.label ?? "默认排序");
+
+  let sortAnchor = $state<HTMLElement | null>(null);
+  let sortOpen = $state(false);
+
+  const sortMenu = $derived.by(
+    (): MenuOption[] =>
+      sortOptions.map((o) => ({
+        id: o.value,
+        label: o.label,
+        chosen: o.value === sort,
+        action: () => (sort = o.value),
+      })),
   );
+
+  function resetFilters() {
+    selectedElement = "all";
+    ownedOnly = false;
+  }
 
   async function handleToggleFavorite(c: CharacterSummary) {
     try {
       const next = await api.toggleFavoriteCharacter(c.internal_name);
       c.is_favorite = next;
-      if (ontogglefavorite) ontogglefavorite(c);
+      ontogglefavorite?.(c);
     } catch {}
+  }
+
+  function openSortMenu(e: MouseEvent) {
+    const el = e.currentTarget as HTMLElement;
+    if (sortOpen && sortAnchor === el) {
+      sortOpen = false;
+      return;
+    }
+    sortAnchor = el;
+    sortOpen = true;
   }
 </script>
 
-<div class="flex flex-col flex-1 min-h-0">
-  <!-- 属性筛选胶囊栏 -->
-  <div class="flex items-center gap-1.5 px-8 pt-2 pb-2 shrink-0 overflow-x-auto select-none no-scrollbar">
-    {#each elements as el}
+<PageHeading title={favoritesOnly ? "我的收藏" : title}>
+  {#snippet meta()}
+    <span>{rows.length} 位 · {modTotal} 个 Mod</span>
+  {/snippet}
+  {#snippet actions()}
+    <PresetMenu onapplied={onapplied ?? (() => {})} applyDisabled={gameRunning} />
+    <button
+      type="button"
+      class="lm-plain lm-sort"
+      aria-haspopup="menu"
+      aria-expanded={sortOpen}
+      aria-label="排序"
+      title="排序"
+      onclick={openSortMenu}
+    >
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="m7 4-3 3h6L7 4ZM7 7v13M17 20l3-3h-6l3 3ZM17 17V4" />
+      </svg>
+      <span>{sortLabel}</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="m6 9 6 6 6-6" />
+      </svg>
+    </button>
+    <span class="lm-vline" aria-hidden="true"></span>
+    <button
+      type="button"
+      class="lm-primary"
+      disabled={!onimport || gameRunning}
+      aria-haspopup="menu"
+      title={gameRunning ? "导入 Mod · 游戏运行中，退出后可操作" : "导入 Mod"}
+      onclick={(e) => onimport?.(e)}
+    >
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <path d="M12 5v14M5 12h14" />
+      </svg>
+      导入 Mod
+    </button>
+  {/snippet}
+</PageHeading>
+
+<div class="lm-filters">
+  <div class="lm-elements" role="group" aria-label="元素筛选">
+    {#each ELEMENTS as el (el.id)}
       <button
-        class="{selectedElement === el.id ? 'glass-liquid-btn-accent' : 'glass-liquid-btn'} radius-pill h-7 px-3 text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer"
+        type="button"
+        class="lm-el"
+        aria-pressed={selectedElement === el.id}
         onclick={() => (selectedElement = el.id)}
       >
-        <span class="z-10 flex items-center gap-1.5">
-          {#if el.id !== "all"}
-            <span class="w-2 h-2 rounded-full shrink-0" style="background: {el.color}"></span>
-          {/if}
-          <span>{el.label}</span>
-        </span>
+        {#if el.path}
+          <svg class="lm-element" style="--lm-color: {el.color}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d={el.path} />
+          </svg>
+        {/if}
+        {el.label}
       </button>
     {/each}
   </div>
-
-  <div
-    class="grid grid-cols-[repeat(auto-fill,180px)] [grid-auto-rows:200px] justify-center gap-6 px-8 pt-5 pb-10 overflow-y-auto flex-1 min-h-0 content-start will-change-scroll"
+  <button
+    type="button"
+    class="lm-check"
+    aria-pressed={ownedOnly}
+    onclick={() => (ownedOnly = !ownedOnly)}
   >
-    {#each filtered as c (c.internal_name)}
-      <CharacterCard
-        character={c}
-        {warnMultipleEnabled}
-        onclick={() => onselect(c)}
-        {onmenu}
-        ontogglefavorite={() => handleToggleFavorite(c)}
-      />
-    {/each}
-    {#if filtered.length === 0}
-      <div class="col-span-full border-2 border-dashed border-[var(--glass-stroke)] radius-card flex flex-col items-center justify-center text-secondary py-16 px-6 text-center my-6">
-        <div class="w-12 h-12 rounded-full grid place-items-center mb-2" style="background: var(--glass-tint)">
-          <IconSearch size={22} class="text-[var(--accent)]" />
-        </div>
-        <p class="text-sm font-medium text-[var(--text)]">没有匹配的角色</p>
-        <p class="text-xs text-secondary mt-1">请尝试切换上方元素属性或清除搜索关键字</p>
-      </div>
-    {/if}
-  </div>
+    <i aria-hidden="true">
+      {#if ownedOnly}
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m5 12 5 5 9-10" />
+        </svg>
+      {/if}
+    </i>
+    仅看有 Mod
+  </button>
 </div>
+
+<div class="lm-scroll lm-library">
+  {#if rows.length}
+    <div class="lm-grid">
+      {#each rows as c (c.internal_name)}
+        <CharacterCard
+          character={c}
+          {warnMultipleEnabled}
+          onclick={() => onselect(c)}
+          {onmenu}
+          ontogglefavorite={() => handleToggleFavorite(c)}
+        />
+      {/each}
+    </div>
+  {:else if noFavorites}
+    <EmptyState title="还没有收藏" description="点击角色卡片上的心形图标，收藏常用角色。">
+      <button type="button" class="lm-outline" onclick={() => onbrowsehome?.()}>浏览角色库</button>
+    </EmptyState>
+  {:else}
+    <EmptyState variant="lookup" title="没有匹配的角色" description="试试其他角色名或清除筛选。">
+      <button type="button" class="lm-outline" onclick={resetFilters}>清除筛选</button>
+    </EmptyState>
+  {/if}
+</div>
+
+{#if sortOpen}
+  <MenuPopover
+    anchor={sortAnchor}
+    options={sortMenu}
+    label="排序"
+    onclose={() => {
+      sortOpen = false;
+      sortAnchor?.focus({ preventScroll: true });
+    }}
+  />
+{/if}
