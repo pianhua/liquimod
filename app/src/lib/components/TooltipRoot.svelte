@@ -29,19 +29,37 @@
 {#if info}
   <div
     role="tooltip"
-    class="fixed z-[999999] pointer-events-none select-none px-3 py-1.5 rounded-xl flex items-center gap-2 text-xs transition-opacity duration-150 animate-in fade-in zoom-in-95 glass-floating"
-    style="
-      left: {info.x}px;
-      top: {info.y}px;
-      transform: {transformStyle};
-      color: var(--text);
-    "
+    class="lm-tooltip"
+    style="left: {info.x}px; top: {info.y}px; transform: {transformStyle};"
   >
-    <span class="leading-normal text-left text-[12px] font-normal tracking-tight whitespace-nowrap shrink-0">{info.text}</span>
+    <span class="lm-tooltip-text">{info.text}</span>
     {#if info.shortcut}
-      <kbd class="px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold shrink-0 bg-[var(--input-bg)] text-[var(--accent)] border border-[var(--glass-stroke)] shadow-2xs">
-        {info.shortcut}
-      </kbd>
+      <kbd>{info.shortcut}</kbd>
     {/if}
   </div>
 {/if}
+
+<style>
+  .lm-tooltip {
+    position: fixed;
+    z-index: 999999;
+    pointer-events: none;
+    user-select: none;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 9px;
+    border-radius: 8px;
+    background: var(--lm-raise);
+    border: 1px solid var(--lm-border);
+    box-shadow: var(--lm-shadow);
+    color: var(--lm-ink);
+    font-size: 12px;
+    line-height: 1.4;
+    transition: opacity 0.15s;
+  }
+  .lm-tooltip-text {
+    white-space: nowrap;
+    text-align: left;
+  }
+</style>

@@ -21,4 +21,11 @@ describe("toast store", () => {
     vi.advanceTimersByTime(1000);
     expect(toasts.map((t) => t.message)).toEqual(["b"]);
   });
+
+  it("可选第三参数记录 warning 类型且旧签名保持 info", () => {
+    toast("warn", 1000, "warn");
+    toast("normal", 1000);
+    expect(toasts[0].kind).toBe("warn");
+    expect(toasts[1].kind).toBe("info");
+  });
 });

@@ -8,17 +8,15 @@
     type ModDiagnosticDto,
   } from "$lib/api";
   import { toast } from "$lib/toast.svelte";
+  import PageHeading from "$lib/components/PageHeading.svelte";
   import {
     IconAlertCircle,
     IconAlertTriangle,
-    IconArrowLeft,
     IconCheckCircle,
     IconChevronDown,
     IconClock,
     IconFolderOpen,
     IconInfo,
-    IconLink,
-    IconPackage,
     IconRefresh,
     IconSearch,
     IconShieldCheck,
@@ -77,32 +75,30 @@
     return !mod.source_available || !["disabled", "deployed"].includes(mod.deployment_state);
   }
 
-  function statusIcon(state: ModDeploymentState) {
-    if (state === "deployed" || state === "disabled") return IconCheckCircle;
-    if (state === "source_unavailable" || state === "unsupported") return IconAlertTriangle;
-    return IconAlertCircle;
-  }
-
-  function statusClass(state: ModDeploymentState): string {
-    if (state === "deployed") return "text-emerald-400 bg-emerald-400/10 border-emerald-400/20";
-    if (state === "disabled") return "text-secondary bg-white/[0.04] border-[var(--glass-stroke)]";
-    if (state === "source_unavailable" || state === "unsupported") {
-      return "text-amber-300 bg-amber-400/10 border-amber-300/20";
-    }
-    return "text-red-300 bg-red-400/10 border-red-300/20";
-  }
-
-  function checkClass(state: DiagnosticCheckDto["state"]): string {
-    if (state === "pass") return "text-emerald-400";
-    if (state === "warn") return "text-amber-300";
-    if (state === "fail") return "text-red-300";
-    return "text-secondary";
+  function stateTone(state: ModDeploymentState): string {
+    if (state === "deployed") return "lm-enabled";
+    if (state === "disabled") return "";
+    if (state === "source_unavailable" || state === "unsupported") return "lm-warning";
+    return "lm-danger";
   }
 
   function checkIcon(state: DiagnosticCheckDto["state"]) {
     if (state === "pass") return IconCheckCircle;
     if (state === "warn" || state === "fail") return IconAlertTriangle;
     return IconInfo;
+  }
+
+  function checkLabel(state: DiagnosticCheckDto["state"]): string {
+    if (state === "pass") return "正常";
+    if (state === "warn") return "警告";
+    if (state === "fail") return "失败";
+    return "未知";
+  }
+
+  function checkTone(state: DiagnosticCheckDto["state"]): string {
+    if (state === "pass") return "lm-enabled";
+    if (state === "warn" || state === "fail") return "lm-warning";
+    return "";
   }
 
   let filteredMods = $derived.by(() => {
@@ -127,6 +123,8 @@
   let environmentWarnings = $derived(
     (report?.environment.checks ?? []).filter((check) => check.state === "warn").length,
   );
+  let issueCount = $derived(environmentFailures + environmentWarnings + attentionModCount + pendingOperationCount);
+  let healthy = $derived(issueCount === 0);
 
   async function refresh(showSpinner = true) {
     const seq = ++requestSeq;
@@ -220,426 +218,531 @@
   });
 </script>
 
-<div class="flex flex-col flex-1 min-h-0 view-transition">
-  <header class="shrink-0 flex items-center justify-between px-6 py-4 border-b border-[var(--glass-stroke)]">
-    <div class="flex items-center gap-3 min-w-0">
+<div class="flex flex-col flex-1 min-h-0">
+  <PageHeading title="诊断中心" back={onback}>
+    {#snippet actions()}
       <button
-        class="w-8 h-8 grid place-items-center rounded-full text-secondary hover:text-[var(--text)] hover:bg-[var(--item-hover)] transition-colors cursor-pointer"
-        aria-label="返回资源库"
-        title="返回资源库"
-        onclick={onback}
+        type="button"
+        class="lm-outline"
+        onclick={() => refresh()}
+        disabled={loading || refreshing}
+        aria-busy={refreshing}
       >
-        <IconArrowLeft size={16} />
+        <IconRefresh size={15} class={refreshing ? "lm-spin" : ""} />
+        <span>{refreshing ? "检查中…" : "重新检查"}</span>
       </button>
-      <div class="min-w-0">
-        <div class="flex items-center gap-2">
-          <IconShieldCheck size={18} class="text-[var(--accent)]" />
-          <h1 class="text-base font-semibold tracking-tight">Mod 状态与诊断中心</h1>
-        </div>
-        <p class="mt-0.5 text-xs text-secondary truncate">只读检查索引、源目录、部署一致性与已启用 Mod 冲突</p>
-      </div>
-    </div>
-    <button
-      class="glass-liquid-btn h-8 px-3 flex items-center gap-1.5 text-xs font-medium cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-      onclick={() => refresh()}
-      disabled={loading || refreshing}
-      aria-busy={refreshing}
-    >
-      <IconRefresh size={14} class={refreshing ? "animate-spin" : ""} />
-      <span>{refreshing ? "检查中…" : "重新检查"}</span>
-    </button>
-  </header>
+    {/snippet}
+  </PageHeading>
 
-  <div class="flex-1 min-h-0 overflow-y-auto px-6 py-5">
-    {#if loading}
-      <div class="h-full grid place-items-center text-secondary text-sm">正在收集诊断信息…</div>
-    {:else if error}
-      <div class="max-w-2xl mx-auto mt-10 glass radius-panel p-6 text-center">
-        <IconAlertCircle size={28} class="mx-auto text-red-300" />
-        <h2 class="mt-3 text-sm font-semibold">诊断读取失败</h2>
-        <p class="mt-1 text-xs text-secondary break-words">{error}</p>
-        <button class="mt-4 glass-liquid-btn h-8 px-3 text-xs cursor-pointer" onclick={() => refresh()}>
-          再试一次
-        </button>
-      </div>
-    {:else if report}
-      <div class="max-w-6xl mx-auto space-y-5">
-        <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3" aria-label="诊断摘要">
-          <div class="glass radius-panel p-4">
-            <div class="flex items-center justify-between">
-              <span class="text-xs text-secondary">部署健康度</span>
-              <IconLink size={15} class={report.deployment.attention_mods ? "text-amber-300" : "text-emerald-400"} />
-            </div>
-            <div class="mt-2 flex items-end gap-2">
-              <strong class="text-2xl font-semibold">{report.deployment.healthy_mods}</strong>
-              <span class="pb-0.5 text-xs text-secondary">/ {report.deployment.total_mods} 个 Mod</span>
-            </div>
-            <p class="mt-1 text-[11px] text-secondary">
-              {report.deployment.attention_mods ? `${report.deployment.attention_mods} 个需要处理` : "数据库与磁盘状态一致"}
+  <div class="lm-scroll">
+    <div class="lm-sheet lm-diagnostics">
+      {#if loading}
+        <p class="lm-diag-loading">正在收集诊断信息…</p>
+      {:else if error}
+        <div class="lm-diag-error" role="alert">
+          <IconAlertCircle size={30} class="lm-danger" />
+          <h2>诊断读取失败</h2>
+          <p>{error}</p>
+          <button type="button" class="lm-outline" onclick={() => refresh()}>再试一次</button>
+        </div>
+      {:else if report}
+        <div class="lm-health" class:lm-warning={!healthy}>
+          {#if healthy}
+            <IconShieldCheck size={40} duotone={false} />
+          {:else}
+            <IconAlertTriangle size={40} duotone={false} />
+          {/if}
+          <div>
+            <h2>{healthy ? "运行环境正常" : `${issueCount} 项需要关注`}</h2>
+            <p>
+              {report.deployment.total_mods} 个 Mod · {report.deployment.enabled_mods} 个已启用 · {report.deployment.healthy_mods}/{report.deployment.total_mods} 部署健康 · {conflictCount} 组冲突（仅诊断）
             </p>
           </div>
-          <div class="glass radius-panel p-4">
-            <div class="flex items-center justify-between">
-              <span class="text-xs text-secondary">启用状态</span>
-              <IconPackage size={15} class="text-[var(--accent)]" />
-            </div>
-            <div class="mt-2 flex items-end gap-2">
-              <strong class="text-2xl font-semibold">{report.deployment.enabled_mods}</strong>
-              <span class="pb-0.5 text-xs text-secondary">个已启用</span>
-            </div>
-            <p class="mt-1 text-[11px] text-secondary">诊断不会修改启停状态</p>
-          </div>
-          <div class="glass radius-panel p-4">
-            <div class="flex items-center justify-between">
-              <span class="text-xs text-secondary">环境检查</span>
-              {#if environmentFailures > 0}
-                <IconAlertCircle size={15} class="text-red-300" />
-              {:else if environmentWarnings > 0}
-                <IconAlertTriangle size={15} class="text-amber-300" />
-              {:else}
-                <IconCheckCircle size={15} class="text-emerald-400" />
-              {/if}
-            </div>
-            <div class="mt-2 flex items-end gap-2">
-              <strong class="text-2xl font-semibold">{environmentFailures + environmentWarnings}</strong>
-              <span class="pb-0.5 text-xs text-secondary">个需关注</span>
-            </div>
-            <p class="mt-1 text-[11px] text-secondary">{report.environment.checks.length} 项检查已完成</p>
-          </div>
-          <div class="glass radius-panel p-4">
-            <div class="flex items-center justify-between">
-              <span class="text-xs text-secondary">冲突诊断</span>
-              <IconAlertTriangle size={15} class={conflictCount ? "text-amber-300" : "text-emerald-400"} />
-            </div>
-            <div class="mt-2 flex items-end gap-2">
-              <strong class="text-2xl font-semibold">{report.hash_conflicts.length + report.variable_conflicts.length}</strong>
-              <span class="pb-0.5 text-xs text-secondary">组冲突</span>
-            </div>
-            <p class="mt-1 text-[11px] text-secondary">仅诊断，不自动拦截启停</p>
-          </div>
-        </section>
+        </div>
 
-        <section class="grid grid-cols-1 xl:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)] gap-4">
-          <div class="glass radius-panel p-5">
-            <div class="flex items-start justify-between gap-4">
-              <div>
-                <h2 class="text-sm font-semibold">部署环境</h2>
-                <p class="mt-1 text-xs text-secondary">当前诊断只读取状态，不会重建物理部署。</p>
-              </div>
-              {#if report.deployment.deployment_root}
-                <button
-                  class="glass h-8 px-3 flex items-center gap-1.5 text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  onclick={openDeploymentRoot}
-                  disabled={pathBusy !== null}
-                  title="打开 3Dmigoto Mods 目录"
-                >
-                  <IconFolderOpen size={14} />
-                  <span>{pathBusy === "deployment" ? "打开中…" : "打开 Mods 目录"}</span>
-                </button>
+        <h3>环境检查</h3>
+        {#each report.environment.checks as check (check.id)}
+          {@const CheckIcon = checkIcon(check.state)}
+          <div class="lm-setting">
+            <div>
+              <b><CheckIcon size={16} />{check.label}</b>
+              <p>{check.detail}</p>
+              {#if check.remediation}
+                <p>建议：{check.remediation}</p>
               {/if}
+            </div>
+            <div>
+              <small class={checkTone(check.state)}>{checkLabel(check.state)}</small>
+            </div>
+          </div>
+        {/each}
+
+        <div class="lm-setting">
+          <div>
+            <b>部署环境</b>
+            <p>
+              部署策略：{report.deployment.strategy ?? "未配置"} · 文件系统：{report.deployment.filesystem ?? "未检测"}
+            </p>
+            <p class="lm-path">{report.deployment.deployment_root ?? "Mods 目录尚未配置"}</p>
+          </div>
+          <div>
+            <small class={report.deployment.attention_mods ? "lm-warning" : "lm-enabled"}>
+              {report.deployment.attention_mods ? `${report.deployment.attention_mods} 个需处理` : "正常"}
+            </small>
+          </div>
+        </div>
+
+        <div class="lm-setting">
+          <div>
+            <b>安全边界</b>
+            <p>状态中心不会自动启用、禁用、安装、卸载或移动 Mod；Hash 与变量冲突只用于诊断，不会阻止操作。</p>
+            <p>修复部署仍遵守游戏运行状态与同卷 Junction 限制；外部源离线时不触碰源文件。</p>
+          </div>
+          <div><small>只读</small></div>
+        </div>
+
+        <h3>部署状态</h3>
+        <div class="lm-setting">
+          <div>
+            <b>Mod 部署</b>
+            <p>
+              {report.deployment.healthy_mods} / {report.deployment.total_mods} 健康 · {report.deployment.enabled_mods} 个已启用；诊断不会修改启停状态。
+            </p>
+          </div>
+          <div class="lm-row-actions">
+            {#if report.deployment.deployment_root}
               <button
-                class="glass-liquid-btn h-8 px-3 flex items-center gap-1.5 text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                onclick={requestRepair}
-                disabled={!report.deployment.configured || repairBusy || !hasRepairWork}
-                title={!report.deployment.configured ? "请先配置 3Dmigoto Mods 目录" : !hasRepairWork ? "当前没有需要修复的部署" : "按数据库 enabled 状态重新对账；未知路径不会被删除"}
+                type="button"
+                class="lm-outline"
+                onclick={openDeploymentRoot}
+                disabled={pathBusy !== null}
+                title="打开 3Dmigoto Mods 目录"
               >
-                <IconWrench size={14} />
-                <span>{repairBusy ? "修复中…" : "修复部署"}</span>
+                <IconFolderOpen size={15} />
+                <span>{pathBusy === "deployment" ? "打开中…" : "打开 Mods 目录"}</span>
               </button>
-            </div>
-            <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <div class="rounded-xl border border-[var(--glass-stroke)] bg-[var(--card-bg)] px-3 py-2.5">
-                <div class="text-[11px] text-secondary">部署策略</div>
-                <div class="mt-1 text-xs font-medium">{report.deployment.strategy ?? "未配置"}</div>
-              </div>
-              <div class="rounded-xl border border-[var(--glass-stroke)] bg-[var(--card-bg)] px-3 py-2.5">
-                <div class="text-[11px] text-secondary">文件系统</div>
-                <div class="mt-1 text-xs font-medium">{report.deployment.filesystem ?? "未检测"}</div>
-              </div>
-              {#if report.deployment.deployment_root}
-                <div class="sm:col-span-2 rounded-xl border border-[var(--glass-stroke)] bg-[var(--card-bg)] px-3 py-2.5">
-                  <div class="text-[11px] text-secondary">Mods 目录</div>
-                  <code class="mt-1 block text-[11px] font-mono truncate" title={report.deployment.deployment_root}>{report.deployment.deployment_root}</code>
-                </div>
-              {/if}
-            </div>
-            {#if repairConfirming}
-              <div class="mt-4 rounded-xl border border-amber-300/25 bg-amber-400/10 px-3.5 py-3" role="group" aria-label="修复部署确认">
-                <div class="flex items-start gap-2.5">
-                  <IconAlertTriangle size={15} class="mt-0.5 shrink-0 text-amber-300" />
-                  <div class="min-w-0 flex-1">
-                    <div class="text-xs font-semibold text-amber-100">确认执行部署对账？</div>
-                    <p class="mt-1 text-[11px] leading-5 text-amber-100/75">
-                      将检查 {attentionModCount} 个需要处理的 Mod{pendingOperationCount ? `，并尝试完成 ${pendingOperationCount} 个未完成事务` : ""}。操作以数据库 enabled 状态为准；未知目录、未知 Junction 和外部源文件不会被删除或接管。
-                    </p>
-                    <div class="mt-2 flex flex-wrap gap-2">
-                      <button
-                        class="h-7 px-2.5 rounded-full bg-amber-300 text-zinc-900 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
-                        onclick={repairDeployment}
-                        disabled={repairBusy}
-                      >
-                        {repairBusy ? "修复中…" : "确认修复"}
-                      </button>
-                      <button
-                        class="h-7 px-2.5 rounded-full border border-amber-200/25 text-amber-100 text-[11px] cursor-pointer hover:bg-amber-200/10"
-                        onclick={() => (repairConfirming = false)}
-                        disabled={repairBusy}
-                      >
-                        取消
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
             {/if}
-            <div class="mt-4 space-y-1.5">
-              {#each report.environment.checks as check (check.id)}
-                {@const CheckIcon = checkIcon(check.state)}
-                <div class="flex items-start gap-2.5 rounded-lg px-2 py-1.5 hover:bg-[var(--item-hover)]">
-                  <CheckIcon size={14} class={checkClass(check.state) + " mt-0.5"} />
-                  <div class="min-w-0 flex-1">
-                    <div class="flex items-center justify-between gap-3">
-                      <span class="text-xs font-medium truncate">{check.label}</span>
-                      <span class="text-[10px] text-secondary shrink-0">{check.state === "pass" ? "正常" : check.state === "warn" ? "警告" : check.state === "fail" ? "失败" : "未知"}</span>
-                    </div>
-                    <p class="mt-0.5 text-[11px] text-secondary break-words">{check.detail}</p>
-                    {#if check.remediation}
-                      <p class="mt-0.5 text-[11px] text-amber-200/80">建议：{check.remediation}</p>
-                    {/if}
-                  </div>
-                </div>
-              {/each}
+            <button
+              type="button"
+              class="lm-outline"
+              onclick={requestRepair}
+              disabled={!report.deployment.configured || repairBusy || !hasRepairWork}
+              title={!report.deployment.configured
+                ? "请先配置 3Dmigoto Mods 目录"
+                : !hasRepairWork
+                  ? "当前没有需要修复的部署"
+                  : "按数据库 enabled 状态重新对账；未知路径不会被删除"}
+            >
+              <IconWrench size={15} />
+              <span>{repairBusy ? "修复中…" : "修复部署"}</span>
+            </button>
+          </div>
+        </div>
+
+        {#if repairConfirming}
+          <div class="lm-confirm" role="group" aria-label="修复部署确认">
+            <IconAlertTriangle size={16} class="lm-warning" />
+            <div>
+              <b>确认执行部署对账？</b>
+              <p>
+                将检查 {attentionModCount} 个需要处理的 Mod{pendingOperationCount
+                  ? `，并尝试完成 ${pendingOperationCount} 个未完成事务`
+                  : ""}。操作以数据库 enabled 状态为准；未知目录、未知 Junction 和外部源文件不会被删除或接管。
+              </p>
+              <div class="lm-confirm-actions">
+                <button type="button" class="lm-primary" onclick={repairDeployment} disabled={repairBusy}>
+                  {repairBusy ? "修复中…" : "确认修复"}
+                </button>
+                <button
+                  type="button"
+                  class="lm-outline"
+                  onclick={() => (repairConfirming = false)}
+                  disabled={repairBusy}
+                >取消</button>
+              </div>
             </div>
           </div>
-
-          <div class="glass radius-panel p-5">
-            <div class="flex items-start gap-2.5">
-              <IconInfo size={16} class="mt-0.5 text-[var(--accent)]" />
-              <div>
-                <h2 class="text-sm font-semibold">安全边界</h2>
-                <p class="mt-1 text-xs leading-5 text-secondary">状态中心不会自动启用、禁用、安装、卸载或移动 Mod；Hash 与变量冲突只用于诊断，不会阻止操作。</p>
-              </div>
-            </div>
-            <div class="mt-4 space-y-2 text-xs text-secondary">
-              <div class="rounded-xl border border-[var(--glass-stroke)] bg-[var(--card-bg)] p-3">
-                <div class="font-medium text-[var(--text)]">外部 Mod</div>
-                <div class="mt-1">仅读取规范化来源是否在线，离线时不触碰源文件。</div>
-              </div>
-              <div class="rounded-xl border border-[var(--glass-stroke)] bg-[var(--card-bg)] p-3">
-                <div class="font-medium text-[var(--text)]">运行态保护</div>
-                <div class="mt-1">修复部署仍遵守游戏运行状态与同卷 Junction 限制。</div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {#if report.pending_operations.length > 0}
-          <section class="glass radius-panel overflow-hidden" aria-label="待恢复操作">
-            <div class="px-5 pt-5 pb-3 flex items-start justify-between gap-3">
-              <div class="flex items-start gap-2.5">
-                <IconClock size={16} class="mt-0.5 text-amber-300" />
-                <div>
-                  <h2 class="text-sm font-semibold">待恢复操作 <span class="ml-1 text-amber-300">{report.pending_operations.length}</span></h2>
-                  <p class="mt-1 text-xs text-secondary">这些事务尚未完成。重新检查或修复部署会按当前数据库状态尝试恢复；失败记录会保留。</p>
-                </div>
-              </div>
-              <button
-                class="glass h-8 px-3 flex items-center gap-1.5 text-xs cursor-pointer disabled:opacity-50"
-                onclick={() => refresh()}
-                disabled={refreshing}
-              >
-                <IconRefresh size={13} class={refreshing ? "animate-spin" : ""} />
-                <span>重新检查</span>
-              </button>
-            </div>
-            <div class="border-t border-[var(--glass-stroke)]">
-              {#each report.pending_operations as operation (operation.id)}
-                <div class="px-5 py-3 border-b last:border-b-0 border-[var(--glass-stroke)]">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-xs font-medium">{pendingOperationLabel(operation.operation)}</span>
-                    {#if operation.target}
-                      <span class="text-[11px] text-secondary truncate">{operation.target}</span>
-                    {/if}
-                    <span class="ml-auto text-[10px] text-secondary">#{operation.id}</span>
-                  </div>
-                  <p class="mt-1 text-[11px] text-secondary leading-5">{operation.detail}</p>
-                  {#if operation.payload && operation.payload !== operation.target}
-                    <code class="mt-1 block text-[10px] text-secondary font-mono truncate" title={operation.payload}>{operation.payload}</code>
-                  {/if}
-                </div>
-              {/each}
-            </div>
-          </section>
         {/if}
 
-        <section class="glass radius-panel overflow-hidden">
-          <div class="px-5 pt-5 pb-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div>
-              <h2 class="text-sm font-semibold">Mod 部署状态</h2>
-              <p class="mt-1 text-xs text-secondary">按数据库状态与实际部署入口对账，外部源离线会单独标记。</p>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <div class="relative">
-                <IconSearch size={14} class="absolute left-2.5 top-1/2 -translate-y-1/2 text-secondary" />
-                <input
-                  class="h-8 w-48 rounded-full border border-[var(--glass-stroke)] bg-[var(--card-bg)] pl-8 pr-3 text-xs outline-none focus:border-[var(--accent)]"
-                  placeholder="搜索 Mod 或角色"
-                  aria-label="搜索 Mod 或角色"
-                  bind:value={query}
-                />
-              </div>
-              <div class="flex items-center gap-0.5 rounded-full border border-[var(--glass-stroke)] bg-[var(--card-bg)] p-0.5">
-                {#each Object.keys(filterLabels) as key}
-                  {@const option = key as ModFilter}
-                  <button
-                    class="h-7 px-2.5 rounded-full text-[11px] cursor-pointer transition-colors {filter === option ? 'bg-[var(--accent-fill)] text-[var(--accent)] font-medium' : 'text-secondary hover:text-[var(--text)]'}"
-                    aria-pressed={filter === option}
-                    onclick={() => (filter = option)}
-                  >
-                    {filterLabels[option]}
-                  </button>
-                {/each}
-              </div>
-            </div>
+        <div class="lm-diag-tools">
+          <label class="lm-diag-search">
+            <IconSearch size={14} />
+            <input
+              class="lm-field"
+              placeholder="搜索 Mod 或角色"
+              aria-label="搜索 Mod 或角色"
+              bind:value={query}
+            />
+          </label>
+          <div class="lm-segment" role="group" aria-label="Mod 状态筛选">
+            {#each Object.keys(filterLabels) as key}
+              {@const option = key as ModFilter}
+              <button
+                type="button"
+                aria-pressed={filter === option}
+                onclick={() => (filter = option)}
+              >{filterLabels[option]}</button>
+            {/each}
           </div>
-          {#if filteredMods.length === 0}
-            <div class="px-5 py-12 text-center text-xs text-secondary">没有匹配的 Mod</div>
-          {:else}
-            <div class="border-t border-[var(--glass-stroke)]">
-              {#each filteredMods as mod (mod.id)}
-                {@const ModStatusIcon = mod.source_available ? statusIcon(mod.deployment_state) : IconAlertTriangle}
-                <div class="px-5 py-3 border-b last:border-b-0 border-[var(--glass-stroke)] hover:bg-[var(--item-hover)] transition-colors">
-                  <div class="flex items-center gap-3">
-                    <div class="w-8 h-8 shrink-0 rounded-lg grid place-items-center bg-[var(--accent-fill)] text-[var(--accent)]">
-                      <ModStatusIcon size={16} />
-                    </div>
-                    <div class="min-w-0 flex-1">
-                      <div class="flex items-center gap-2 min-w-0">
-                        <span class="text-xs font-medium truncate">{mod.name}</span>
-                        <span class="text-[10px] text-secondary shrink-0">{mod.character}</span>
-                      </div>
-                      <p class="mt-0.5 text-[11px] text-secondary truncate">{mod.detail}</p>
-                    </div>
-                    <span class="{mod.deployment_state === 'source_unavailable' ? 'inline-flex' : 'hidden sm:inline-flex'} text-[10px] px-2 py-1 rounded-full border {statusClass(mod.deployment_state)} shrink-0">{stateLabels[mod.deployment_state]}</span>
-                    {#if !mod.source_available && mod.deployment_state !== "source_unavailable"}
-                      <span class="inline-flex text-[10px] px-2 py-1 rounded-full border text-amber-300 bg-amber-400/10 border-amber-300/20 shrink-0" title="源目录不可用，依赖源文件的操作不可执行">源离线</span>
+        </div>
+
+        {#if filteredMods.length === 0}
+          <p class="lm-note">没有匹配的 Mod</p>
+        {:else}
+          {#each filteredMods as mod (mod.id)}
+            <div class="lm-setting">
+              <div>
+                <b>
+                  {mod.name}
+                  <small class="lm-badge">{mod.character}</small>
+                </b>
+                <p>{mod.storage_kind === "external" ? "外部" : "托管"} · {mod.detail}</p>
+                {#if needsAttention(mod)}
+                  <div class="lm-diag-advice">
+                    <p class="lm-diag-advice-title">处理建议</p>
+                    <p>{mod.remediation}</p>
+                    {#if mod.source_path}
+                      <p>
+                        <span class="lm-sub">源路径：</span>
+                        <code class="lm-code">{mod.source_path}</code>
+                      </p>
                     {/if}
-                    <span class="hidden md:inline-flex text-[10px] px-2 py-1 rounded-full border text-secondary border-[var(--glass-stroke)] bg-white/[0.03] shrink-0">{mod.storage_kind === "external" ? "外部" : "托管"}</span>
-                  </div>
-                  {#if needsAttention(mod)}
-                    <div class="ml-11 mt-2 rounded-xl border border-[var(--glass-stroke)] bg-[var(--card-bg)] px-3 py-2.5 space-y-2">
-                      <div>
-                        <div class="text-[10px] font-semibold uppercase tracking-wide text-secondary">处理建议</div>
-                        <p class="mt-0.5 text-[11px] leading-5 text-secondary">{mod.remediation}</p>
-                      </div>
-                      {#if mod.source_path}
-                        <div class="text-[11px] min-w-0">
-                          <span class="text-secondary">源路径：</span>
-                          <code class="font-mono text-[10px] text-[var(--text)] break-all">{mod.source_path}</code>
-                        </div>
-                      {/if}
-                      {#if mod.deployment_path}
-                        <div class="text-[11px] min-w-0">
-                          <span class="text-secondary">部署入口：</span>
-                          <code class="font-mono text-[10px] text-[var(--text)] break-all">{mod.deployment_path}</code>
-                        </div>
-                      {/if}
-                      <div class="flex flex-wrap items-center gap-2">
+                    {#if mod.deployment_path}
+                      <p>
+                        <span class="lm-sub">部署入口：</span>
+                        <code class="lm-code">{mod.deployment_path}</code>
+                      </p>
+                    {/if}
+                    {#if mod.source_available || (report.deployment.deployment_root && ["mismatched", "unexpected", "unsupported"].includes(mod.deployment_state))}
+                      <div class="lm-row-actions">
                         {#if mod.source_available}
                           <button
-                            class="glass h-7 px-2.5 flex items-center gap-1.5 rounded-full text-[11px] cursor-pointer disabled:opacity-50"
+                            type="button"
+                            class="lm-outline lm-diag-btn"
                             onclick={() => openSourceFolder(mod)}
                             disabled={pathBusy !== null}
                             aria-label={`打开 ${mod.name} 源目录`}
                           >
-                            <IconFolderOpen size={13} />
+                            <IconFolderOpen size={14} />
                             <span>{pathBusy === `source:${mod.id}` ? "打开中…" : "打开源目录"}</span>
                           </button>
                         {/if}
                         {#if report.deployment.deployment_root && ["mismatched", "unexpected", "unsupported"].includes(mod.deployment_state)}
                           <button
-                            class="glass h-7 px-2.5 flex items-center gap-1.5 rounded-full text-[11px] cursor-pointer disabled:opacity-50"
+                            type="button"
+                            class="lm-outline lm-diag-btn"
                             onclick={openDeploymentRoot}
                             disabled={pathBusy !== null}
                             aria-label={`打开 Mods 目录（处理 ${mod.name}）`}
                           >
-                            <IconFolderOpen size={13} />
+                            <IconFolderOpen size={14} />
                             <span>{pathBusy === "deployment" ? "打开中…" : "打开 Mods 目录"}</span>
                           </button>
                         {/if}
                       </div>
-                    </div>
-                  {/if}
+                    {/if}
+                  </div>
+                {/if}
+              </div>
+              <div class="lm-diag-mod-status">
+                <small class={stateTone(mod.deployment_state)}>{stateLabels[mod.deployment_state]}</small>
+                {#if !mod.source_available && mod.deployment_state !== "source_unavailable"}
+                  <small class="lm-warning" title="源目录不可用，依赖源文件的操作不可执行">源离线</small>
+                {/if}
+              </div>
+            </div>
+          {/each}
+        {/if}
+
+        {#if report.pending_operations.length > 0}
+          <h3><span>待恢复操作</span> <em class="lm-warning">{report.pending_operations.length}</em></h3>
+          <p class="lm-diag-hint">
+            这些事务尚未完成。重新检查或修复部署会按当前数据库状态尝试恢复；失败记录会保留。
+          </p>
+          {#each report.pending_operations as operation (operation.id)}
+            <div class="lm-setting">
+              <div>
+                <b>{pendingOperationLabel(operation.operation)}</b>
+                <p>{operation.target ? `${operation.target} · ` : ""}{operation.detail}</p>
+                {#if operation.payload && operation.payload !== operation.target}
+                  <code class="lm-code" title={operation.payload}>{operation.payload}</code>
+                {/if}
+              </div>
+              <div><small>#{operation.id}</small></div>
+            </div>
+          {/each}
+        {/if}
+
+        <h3>Hash 冲突 <small>{report.hash_conflicts.length}</small></h3>
+        {#if report.hash_conflicts.length === 0}
+          <p class="lm-diag-ok"><IconCheckCircle size={15} /> 未发现冲突</p>
+        {:else}
+          {#each report.hash_conflicts as conflict (conflict.hash)}
+            <div class="lm-conflict">
+              <button
+                type="button"
+                class="lm-option lm-conflict-head"
+                aria-expanded={expandedHash === conflict.hash}
+                onclick={() => toggleHash(conflict.hash)}
+              >
+                <code class="lm-code">{conflict.hash}</code>
+                <span class="lm-conflict-section">{conflict.section || "未命名区段"}</span>
+                <IconChevronDown
+                  size={15}
+                  class={expandedHash === conflict.hash ? "lm-chevron-open" : ""}
+                />
+              </button>
+              {#if expandedHash === conflict.hash}
+                <div class="lm-conflict-body">
+                  {#each conflict.conflicting_mods as mod}
+                    <div>{mod.character} / {mod.name}</div>
+                  {/each}
                 </div>
-              {/each}
+              {/if}
             </div>
-          {/if}
-        </section>
+          {/each}
+        {/if}
 
-        <section class="grid grid-cols-1 xl:grid-cols-2 gap-4 pb-2">
-          <div class="glass radius-panel p-5">
-            <div class="flex items-center justify-between">
-              <div>
-                <h2 class="text-sm font-semibold">Hash 冲突</h2>
-                <p class="mt-1 text-xs text-secondary">已启用 Mod 的静态覆盖项</p>
-              </div>
-              <span class="text-xs font-mono text-secondary">{report.hash_conflicts.length}</span>
+        <h3>变量冲突 <small>{report.variable_conflicts.length}</small></h3>
+        {#if report.variable_conflicts.length === 0}
+          <p class="lm-diag-ok"><IconCheckCircle size={15} /> 未发现冲突</p>
+        {:else}
+          {#each report.variable_conflicts as conflict (conflict.variable)}
+            <div class="lm-conflict">
+              <button
+                type="button"
+                class="lm-option lm-conflict-head"
+                aria-expanded={expandedVariable === conflict.variable}
+                onclick={() => toggleVariable(conflict.variable)}
+              >
+                <code class="lm-code">{conflict.variable}</code>
+                <span class="lm-conflict-section">{conflict.conflicting_mods.length} 个 Mod</span>
+                <IconChevronDown
+                  size={15}
+                  class={expandedVariable === conflict.variable ? "lm-chevron-open" : ""}
+                />
+              </button>
+              {#if expandedVariable === conflict.variable}
+                <div class="lm-conflict-body">
+                  {#each conflict.conflicting_mods as mod}
+                    <div>{mod.character} / {mod.name}</div>
+                  {/each}
+                </div>
+              {/if}
             </div>
-            {#if report.hash_conflicts.length === 0}
-              <div class="mt-5 flex items-center gap-2 text-xs text-emerald-400"><IconCheckCircle size={14} /> 未发现冲突</div>
-            {:else}
-              <div class="mt-4 space-y-2">
-                {#each report.hash_conflicts as conflict (conflict.hash)}
-                  <div class="rounded-xl border border-[var(--glass-stroke)] bg-[var(--card-bg)] overflow-hidden">
-                    <button class="w-full flex items-center justify-between gap-3 px-3 py-2.5 text-left cursor-pointer" onclick={() => toggleHash(conflict.hash)}>
-                      <span class="min-w-0 text-xs truncate"><code>{conflict.hash}</code><span class="ml-2 text-secondary">{conflict.section || "未命名区段"}</span></span>
-                      <IconChevronDown size={14} class={expandedHash === conflict.hash ? "rotate-180 transition-transform" : "transition-transform"} />
-                    </button>
-                    {#if expandedHash === conflict.hash}
-                      <div class="px-3 pb-3 text-[11px] text-secondary space-y-1">
-                        {#each conflict.conflicting_mods as mod}
-                          <div>{mod.character} / {mod.name}</div>
-                        {/each}
-                      </div>
-                    {/if}
-                  </div>
-                {/each}
-              </div>
-            {/if}
-          </div>
-
-          <div class="glass radius-panel p-5">
-            <div class="flex items-center justify-between">
-              <div>
-                <h2 class="text-sm font-semibold">变量冲突</h2>
-                <p class="mt-1 text-xs text-secondary">[Constants] 中重复使用的变量</p>
-              </div>
-              <span class="text-xs font-mono text-secondary">{report.variable_conflicts.length}</span>
-            </div>
-            {#if report.variable_conflicts.length === 0}
-              <div class="mt-5 flex items-center gap-2 text-xs text-emerald-400"><IconCheckCircle size={14} /> 未发现冲突</div>
-            {:else}
-              <div class="mt-4 space-y-2">
-                {#each report.variable_conflicts as conflict (conflict.variable)}
-                  <div class="rounded-xl border border-[var(--glass-stroke)] bg-[var(--card-bg)] overflow-hidden">
-                    <button class="w-full flex items-center justify-between gap-3 px-3 py-2.5 text-left cursor-pointer" onclick={() => toggleVariable(conflict.variable)}>
-                      <span class="min-w-0 text-xs truncate"><code>{conflict.variable}</code><span class="ml-2 text-secondary">{conflict.conflicting_mods.length} 个 Mod</span></span>
-                      <IconChevronDown size={14} class={expandedVariable === conflict.variable ? "rotate-180 transition-transform" : "transition-transform"} />
-                    </button>
-                    {#if expandedVariable === conflict.variable}
-                      <div class="px-3 pb-3 text-[11px] text-secondary space-y-1">
-                        {#each conflict.conflicting_mods as mod}
-                          <div>{mod.character} / {mod.name}</div>
-                        {/each}
-                      </div>
-                    {/if}
-                  </div>
-                {/each}
-              </div>
-            {/if}
-          </div>
-        </section>
-      </div>
-    {/if}
+          {/each}
+        {/if}
+      {/if}
+    </div>
   </div>
 </div>
+
+<style>
+  :global(.lm-spin) {
+    animation: lm-diag-spin 0.9s linear infinite;
+  }
+  @keyframes lm-diag-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .lm-diag-loading {
+    padding: 60px 0;
+    text-align: center;
+    font-size: 13px;
+    color: var(--lm-sub);
+  }
+  .lm-diag-error {
+    max-width: 420px;
+    margin: 40px auto 0;
+    padding: 24px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    background: var(--lm-panel);
+    border: 1px solid var(--lm-line);
+    border-radius: 12px;
+  }
+  .lm-diag-error h2 {
+    font-size: 15px;
+  }
+  .lm-diag-error p {
+    overflow-wrap: anywhere;
+    font-size: 12px;
+  }
+  .lm-diag-error button {
+    margin-top: 8px;
+  }
+  .lm-row-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .lm-path {
+    font-family: ui-monospace, "Cascadia Mono", "Segoe UI Mono", Consolas, monospace;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+    color: var(--lm-text);
+  }
+  .lm-sub {
+    color: var(--lm-sub);
+  }
+  .lm-code {
+    font-family: ui-monospace, "Cascadia Mono", "Segoe UI Mono", Consolas, monospace;
+    font-size: 11px;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  .lm-diag-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 12px 0 4px;
+  }
+  .lm-diag-search {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-width: 180px;
+    max-width: 260px;
+  }
+  .lm-diag-search > :global(svg) {
+    position: absolute;
+    left: 10px;
+    color: var(--lm-sub);
+    pointer-events: none;
+  }
+  .lm-diag-search .lm-field {
+    height: 32px;
+    padding-left: 32px;
+    background: var(--lm-panel);
+    font-size: 12px;
+  }
+  .lm-diag-advice {
+    margin-top: 8px;
+    padding: 9px 11px;
+    border: 1px solid var(--lm-line);
+    border-radius: 8px;
+    background: var(--lm-panel);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .lm-diag-advice-title {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--lm-sub);
+  }
+  .lm-diag-advice p {
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .lm-diag-btn {
+    height: 28px;
+    padding: 0 9px;
+    font-size: 12px;
+  }
+  .lm-diag-mod-status {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    flex: none;
+  }
+  .lm-diag-mod-status small {
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .lm-diag-hint {
+    margin: 0 0 8px;
+    font-size: 12px;
+    color: var(--lm-sub);
+  }
+  .lm-diag-ok {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 10px 0 16px;
+    border-bottom: 1px solid var(--lm-line);
+    font-size: 12px;
+    color: var(--lm-accent);
+  }
+  .lm-confirm {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 0 0 14px;
+    padding: 12px;
+    border: 1px solid color-mix(in srgb, var(--lm-warn) 32%, transparent);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--lm-warn) 10%, transparent);
+  }
+  .lm-confirm b {
+    display: block;
+    font-size: 13px;
+    color: var(--lm-ink);
+  }
+  .lm-confirm p {
+    margin-top: 4px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--lm-text);
+  }
+  .lm-confirm-actions {
+    display: flex;
+    gap: 7px;
+    margin-top: 9px;
+  }
+  .lm-confirm-actions .lm-primary,
+  .lm-confirm-actions .lm-outline {
+    height: 29px;
+    padding: 0 11px;
+    font-size: 12px;
+  }
+  .lm-conflict {
+    border-bottom: 1px solid var(--lm-line);
+  }
+  .lm-conflict-head {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 4px;
+  }
+  .lm-conflict-section {
+    flex: 1;
+    margin-left: 10px;
+    font-size: 12px;
+    color: var(--lm-sub);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .lm-conflict-head > :global(svg) {
+    color: var(--lm-sub);
+    transition: transform 0.15s;
+    flex: none;
+  }
+  .lm-conflict-head :global(.lm-chevron-open) {
+    transform: rotate(180deg);
+  }
+  .lm-conflict-body {
+    padding: 0 4px 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--lm-sub);
+  }
+  .lm-note {
+    margin: 0;
+    padding: 12px 0 18px;
+    font-size: 12px;
+    color: var(--lm-sub);
+  }
+  .lm-health.lm-warning {
+    color: var(--lm-warn);
+  }
+</style>

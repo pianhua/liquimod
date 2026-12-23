@@ -26,4 +26,13 @@ describe("Toast 组件", () => {
     });
     expect(screen.getAllByRole("status")).toHaveLength(1);
   });
+
+  it("可选第三参数支持警告样式", async () => {
+    toasts.length = 0;
+    render(Toast);
+    await act(() => {
+      toast("重要提醒", 4000, "warn");
+    });
+    expect(screen.getByRole("status").classList.contains("lm-warning")).toBe(true);
+  });
 });
