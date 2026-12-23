@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { pushEscHandler } from "$lib/esc";
   import { toast } from "$lib/toast.svelte";
+  import { portraitVars } from "$lib/portraits";
   import {
     api,
     getCachedCharacterImage,
@@ -28,6 +29,7 @@
   let selectedTarget = $state<string | null>(null);
   let isSubmitting = $state(false);
   let inputEl = $state<HTMLInputElement | null>(null);
+  let failedImages = $state<Record<string, string>>({});
 
   // 过滤后的角色列表
   let filteredCharacters = $derived(
@@ -61,6 +63,11 @@
     return () => popEsc();
   });
 
+  function imageSrc(c: CharacterSummary): string {
+    if (failedImages[c.internal_name] === c.image) return "/images/Others.png";
+    return getCachedCharacterImage(c.image ?? "") || `/images/${c.image}`;
+  }
+
   async function handleConfirm() {
     const target = selectedTarget ?? (isNewCharacter() ? search.trim() : null);
     if (!target) return;
@@ -83,43 +90,39 @@
 </script>
 
 <div
-  class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in"
+  class="reassign-backdrop"
   role="dialog"
   aria-modal="true"
   aria-labelledby="reassign-modal-title"
 >
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div
-    class="glass-floating radius-panel w-full max-w-md p-6 flex flex-col gap-4 shadow-2xl relative border border-[var(--glass-floating-stroke)]"
-    style="box-shadow: var(--glass-floating-shadow);"
-    onclick={(e) => e.stopPropagation()}
-  >
-    <!-- 标题与说明 -->
-    <div class="flex items-center justify-between shrink-0">
-      <div>
-        <h3 id="reassign-modal-title" class="text-base font-bold tracking-tight">
-          重新分配角色
-        </h3>
-        <p class="text-xs text-secondary mt-0.5">
+  <div class="lm-dialog reassign-panel" onclick={(e) => e.stopPropagation()}>
+    <header>
+      <div class="min-w-0">
+        <h2 id="reassign-modal-title">重新分配角色</h2>
+        <p class="reassign-desc">
           将「{mod.name}」从当前角色【{currentCharacter}】迁移至新角色
         </p>
       </div>
       <button
-        class="w-7 h-7 flex items-center justify-center rounded-full text-secondary hover:text-[var(--text)] hover:bg-[var(--item-hover)] cursor-pointer transition-colors"
+        type="button"
+        class="lm-icon"
         onclick={onClose}
         title="关闭 (Esc)"
+        aria-label="关闭"
       >
         <IconClose size={14} />
       </button>
-    </div>
+    </header>
 
-    <!-- 搜索输入框 -->
-    <div class="relative shrink-0">
+    <div class="reassign-search">
+      <IconSearch class="reassign-searchicon" size={15} />
       <input
         bind:this={inputEl}
         type="text"
-        class="glass radius-pill w-full pl-9 pr-4 h-9 text-sm outline-none bg-transparent text-[var(--text)] placeholder:text-secondary focus:ring-1 focus:ring-[var(--accent)] transition-all"
+        class="lm-field"
         placeholder="搜索角色（中文/英文）或输入新角色名…"
+        aria-label="搜索角色"
         bind:value={search}
         onkeydown={(e) => {
           if (e.key === "Enter") {
@@ -127,31 +130,21 @@
           }
         }}
       />
-      <IconSearch
-        class="absolute left-3 top-2.5 text-secondary pointer-events-none"
-        size={15}
-      />
     </div>
 
-    <!-- 角色选择列表 -->
-    <div class="flex-1 overflow-y-auto min-h-0 flex flex-col gap-1 pr-1">
+    <div class="reassign-list">
       {#if isNewCharacter()}
         <button
           type="button"
-          class="p-2.5 rounded-xl border flex items-center gap-3 text-left transition-colors cursor-pointer {selectedTarget === search.trim() ? 'border-[var(--accent)] bg-[var(--accent-fill)]' : 'border-dashed border-[var(--glass-stroke)] hover:bg-[var(--item-hover)]'}"
+          class="lm-option reassign-row"
+          class:reassign-row-on={selectedTarget === search.trim()}
           onclick={() => (selectedTarget = search.trim())}
         >
-          <div class="w-10 h-10 rounded-full bg-[var(--accent-fill)] border border-[var(--accent)] flex items-center justify-center text-lg font-bold text-[var(--accent)] shrink-0">
-            +
-          </div>
-          <div class="flex-1 min-w-0">
-            <div class="text-sm font-semibold truncate text-[var(--accent)]">
-              新建角色「{search.trim()}」
-            </div>
-            <div class="text-xs text-secondary">
-              将为此角色创建新的 Library 目录
-            </div>
-          </div>
+          <span class="lm-avatar reassign-initial" aria-hidden="true">+</span>
+          <span class="reassign-text">
+            <span class="reassign-name" style="color: var(--lm-accent)">新建角色「{search.trim()}」</span>
+            <span class="reassign-sub">将为此角色创建新的 Library 目录</span>
+          </span>
         </button>
       {/if}
 
@@ -160,70 +153,192 @@
         {@const isSelected = selectedTarget === char.internal_name}
         <button
           type="button"
-          class="p-2 rounded-xl flex items-center gap-3 text-left transition-colors cursor-pointer {isSelected ? 'bg-[var(--accent-fill)] ring-1 ring-[var(--accent)]' : 'hover:bg-[var(--item-hover)]'} {isCurrent ? 'opacity-50 cursor-not-allowed' : ''}"
+          class="lm-option reassign-row"
+          class:reassign-row-on={isSelected}
+          class:reassign-row-current={isCurrent}
           disabled={isCurrent}
           onclick={() => {
             if (!isCurrent) selectedTarget = char.internal_name;
           }}
         >
           {#if char.image}
-            <img
-              src={getCachedCharacterImage(char.image) || `/images/${char.image}`}
-              alt={char.display_name}
-              class="w-10 h-10 rounded-full object-cover object-top shrink-0 border border-[var(--glass-stroke)]"
-              onerror={(e) => {
-                const img = e.currentTarget as HTMLImageElement;
-                if (img && !img.dataset.fallback) {
-                  img.dataset.fallback = "1";
-                  img.src = "/images/Others.png";
-                }
-              }}
-            />
+            <span class="lm-avatar" style={portraitVars(char.image)}>
+              <img
+                src={imageSrc(char)}
+                alt=""
+                draggable="false"
+                onerror={() => (failedImages = { ...failedImages, [char.internal_name]: char.image ?? "" })}
+              />
+            </span>
           {:else}
-            <div class="w-10 h-10 rounded-full bg-[var(--surface)] border border-[var(--glass-stroke)] flex items-center justify-center text-sm font-bold text-secondary shrink-0">
+            <span class="lm-avatar reassign-initial" style={portraitVars(null)} aria-hidden="true">
               {char.display_name.slice(0, 1)}
-            </div>
+            </span>
           {/if}
-          <div class="flex-1 min-w-0">
-            <div class="text-sm font-medium truncate flex items-center gap-1.5">
-              <span>{char.display_name}</span>
+          <span class="reassign-text">
+            <span class="reassign-name">
+              <span class="truncate">{char.display_name}</span>
               {#if char.internal_name !== char.display_name}
-                <span class="text-xs text-secondary font-normal">({char.internal_name})</span>
+                <small>({char.internal_name})</small>
               {/if}
-            </div>
-            <div class="text-xs text-secondary truncate">{char.total} 个现有 Mod</div>
-          </div>
+            </span>
+            <span class="reassign-sub">{char.total} 个现有 Mod</span>
+          </span>
           {#if isCurrent}
-            <span class="text-xs text-secondary shrink-0">当前归属</span>
+            <span class="reassign-current">当前归属</span>
           {:else if isSelected}
-            <IconCheckCircle class="text-[var(--accent)] shrink-0" size={16} />
+            <IconCheckCircle class="text-[var(--lm-accent)] shrink-0" size={16} />
           {/if}
         </button>
       {/each}
       {#if filteredCharacters.length === 0 && !isNewCharacter()}
-        <div class="py-8 text-center text-secondary text-sm">
-          未找到匹配角色
-        </div>
+        <div class="reassign-empty">未找到匹配角色</div>
       {/if}
     </div>
 
-    <!-- 底部动作栏 -->
-    <div class="flex items-center justify-end gap-2 pt-2 border-t border-[var(--glass-stroke)]">
+    <footer>
+      <button type="button" class="lm-outline" onclick={onClose}>取消</button>
       <button
         type="button"
-        class="glass radius-pill px-4 h-8 text-xs font-medium cursor-pointer transition-colors"
-        onclick={onClose}
-      >
-        取消
-      </button>
-      <button
-        type="button"
-        class="accent-fill accent-text radius-pill px-4 h-8 text-xs font-medium cursor-pointer transition-transform active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
-        disabled={!selectedTarget && !isNewCharacter() || isSubmitting}
+        class="lm-primary"
+        disabled={(!selectedTarget && !isNewCharacter()) || isSubmitting}
         onclick={handleConfirm}
       >
         {isSubmitting ? "正在迁移…" : "确认迁移"}
       </button>
-    </div>
+    </footer>
   </div>
 </div>
+
+<style>
+  .reassign-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    background: var(--lm-veil);
+    backdrop-filter: blur(4px);
+  }
+  .reassign-panel {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    max-height: min(80vh, 580px);
+    gap: 12px;
+    overflow: hidden;
+  }
+  .reassign-panel header {
+    flex: none;
+    margin-bottom: 0;
+  }
+  .reassign-desc {
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--lm-sub);
+    overflow-wrap: anywhere;
+  }
+  .reassign-search {
+    position: relative;
+    flex: none;
+  }
+  :global(.reassign-searchicon) {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--lm-sub);
+    pointer-events: none;
+    width: 15px;
+    height: 15px;
+  }
+  .reassign-search .lm-field {
+    padding-left: 32px;
+    background: var(--lm-canvas);
+  }
+  .reassign-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-right: 2px;
+  }
+  .reassign-row {
+    justify-content: flex-start;
+    gap: 11px;
+    padding: 7px 9px;
+    min-height: 48px;
+    border-radius: 9px;
+  }
+  .reassign-row-on {
+    background: var(--lm-selected);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lm-accent) 50%, transparent);
+    color: var(--lm-ink);
+    opacity: 1;
+  }
+  .reassign-row-current {
+    opacity: 0.5;
+  }
+  .reassign-initial {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--lm-sub);
+  }
+  .reassign-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+    gap: 2px;
+    white-space: normal;
+    text-align: left;
+  }
+  .reassign-name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--lm-ink);
+    min-width: 0;
+  }
+  .reassign-name small {
+    font-size: 11px;
+    color: var(--lm-sub);
+  }
+  .reassign-sub {
+    font-size: 12px;
+    color: var(--lm-sub);
+  }
+  .reassign-current {
+    font-size: 11px;
+    color: var(--lm-sub);
+    flex: none;
+  }
+  .reassign-empty {
+    padding: 28px 0;
+    text-align: center;
+    font-size: 13px;
+    color: var(--lm-sub);
+  }
+  .reassign-panel footer {
+    flex: none;
+    margin-top: 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--lm-line);
+  }
+  .lm-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center top;
+    display: block;
+  }
+</style>

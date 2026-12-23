@@ -1,7 +1,7 @@
 import { render, fireEvent, screen, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import ModDetailPane from "./ModDetailPane.svelte";
-import type { ModDto } from "$lib/api";
+import { api, type ModDto } from "$lib/api";
 
 vi.mock("$lib/api", async (importOriginal) => {
   const original = await importOriginal<typeof import("$lib/api")>();
@@ -36,33 +36,76 @@ function setup(propsOverrides = {}) {
     onmove: vi.fn(),
     ...propsOverrides,
   };
-  render(ModDetailPane, { props });
-  return props;
+  const view = render(ModDetailPane, { props });
+  return { ...props, view };
 }
 
 describe("ModDetailPane", () => {
   it("渲染 Mod 名称、大图与元数据", () => {
-    setup();
+    const { view } = setup();
     expect(screen.getByText("Firefly Summer Skin")).toBeTruthy();
     expect(screen.getByText("已启用")).toBeTruthy();
     expect(screen.getByText("15.0 MB")).toBeTruthy();
     expect(screen.getByText("8 个文件")).toBeTruthy();
     expect(screen.getByText("归属角色")).toBeTruthy();
+    expect(screen.getByText("LiquiMod 托管")).toBeTruthy();
+    expect(view.container.querySelector(".lm-inspector")).not.toBeNull();
+    expect(view.container.querySelector(".lm-info")).not.toBeNull();
   });
 
   it("点击大开关触发 ontoggle", async () => {
     const p = setup();
     const sw = screen.getByRole("switch");
+    expect(sw.classList.contains("lm-sw")).toBe(true);
     await fireEvent.click(sw);
     expect(p.ontoggle).toHaveBeenCalledWith(false);
   });
 
+  it("开关提交中禁用重复提交，禁用原因作为 title", async () => {
+    const p = setup({ pending: true });
+    const sw = screen.getByRole("switch");
+    expect(sw.hasAttribute("disabled")).toBe(true);
+    await fireEvent.click(sw);
+    expect(p.ontoggle).not.toHaveBeenCalled();
+    p.view.unmount();
+
+    const p2 = setup({ disabledReason: "请先配置 Mods 目录" });
+    const sw2 = screen.getByRole("switch");
+    expect(sw2.hasAttribute("disabled")).toBe(true);
+    expect(sw2.getAttribute("title")).toBe("请先配置 Mods 目录");
+  });
+
   it("打开目录按钮只触发 onopen，不直接调用 api.openModFolder", async () => {
-    const api = await import("$lib/api") as unknown as { openModFolder: ReturnType<typeof vi.fn> };
+    const apiModule = (await import("$lib/api")) as unknown as {
+      openModFolder: ReturnType<typeof vi.fn>;
+    };
     const p = setup();
     await fireEvent.click(screen.getByText("打开目录"));
     expect(p.onopen).toHaveBeenCalledTimes(1);
-    expect(api.openModFolder).not.toHaveBeenCalled();
+    expect(apiModule.openModFolder).not.toHaveBeenCalled();
+  });
+
+  it("关闭按钮触发 onclose", async () => {
+    const onclose = vi.fn();
+    setup({ onclose });
+    await fireEvent.click(screen.getByRole("button", { name: "关闭详情" }));
+    expect(onclose).toHaveBeenCalledTimes(1);
+  });
+
+  it("无封面显示占位，封面加载失败回退占位且不残留旧图", async () => {
+    const first = setup({ mod: { ...mockMod, thumb: null } });
+    expect(first.view.container.querySelector(".lm-info-noart")).not.toBeNull();
+    screen.getByText("暂无预览图");
+    first.view.unmount();
+
+    const second = setup({ mod: { ...mockMod, thumb: "data:image/png;base64,BBB" } });
+    const img = second.view.container.querySelector(".lm-zoom img") as HTMLImageElement;
+    expect(img).not.toBeNull();
+    await fireEvent.error(img);
+    await waitFor(() =>
+      expect(second.view.container.querySelector(".lm-info-noart")).not.toBeNull(),
+    );
+    expect(second.view.container.querySelector(".lm-zoom")).toBeNull();
   });
 
   it("空态时显示未选中提示", () => {
@@ -81,7 +124,45 @@ describe("ModDetailPane", () => {
       variantLocked: true,
       onvariantchange: vi.fn(async () => {}),
     });
-    expect(screen.getByRole("radio", { name: "Option A" }).hasAttribute("disabled")).toBe(true);
+    const btn = screen.getByRole("button", { name: "Option A" });
+    expect(btn.getAttribute("aria-pressed")).toBe("true");
+    expect(btn.hasAttribute("disabled")).toBe(true);
     expect(screen.getByText(/游戏运行期间暂不可切换文件变体/)).toBeTruthy();
+  });
+
+  it("异步图集返回前核对选中 ID，晚到的旧图不显示", async () => {
+    const oldDeferred: Array<(v: any[]) => void> = [];
+    const imagesSpy = vi.spyOn(api, "getModImages").mockImplementation((id: number) => {
+      if (id === 101) {
+        return new Promise<any[]>((resolve) => oldDeferred.push(resolve));
+      }
+      return Promise.resolve([]);
+    });
+    const keysSpy = vi.spyOn(api, "getModKeys").mockResolvedValue([]);
+    const props = {
+      mod: mockMod,
+      categories: [],
+      ontoggle: vi.fn(),
+      onrename: vi.fn(async () => true),
+      onuninstall: vi.fn(async () => {}),
+      onopen: vi.fn(),
+      onmove: vi.fn(),
+    };
+    const view = render(ModDetailPane, { props });
+    await view.rerender({ ...props, mod: { ...mockMod, id: 102, name: "Second Mod" } });
+    await waitFor(() => expect(screen.getByText("Second Mod")).toBeTruthy());
+    oldDeferred[0]?.([
+      {
+        filename: "old-gallery.png",
+        relative_path: "old-gallery.png",
+        data_url: "data:image/png;base64,OLD",
+        is_cover: false,
+      },
+    ]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByAltText("old-gallery.png")).toBeNull();
+    expect(screen.getByText("Second Mod")).toBeTruthy();
+    imagesSpy.mockRestore();
+    keysSpy.mockRestore();
   });
 });

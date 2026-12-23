@@ -21,29 +21,22 @@
   import ModGalleryCard from "$lib/components/ModGalleryCard.svelte";
   import ModDetailPane from "$lib/components/ModDetailPane.svelte";
   import EnabledFilterChips from "$lib/components/EnabledFilterChips.svelte";
+  import PageHeading from "$lib/components/PageHeading.svelte";
+  import EmptyState from "$lib/components/EmptyState.svelte";
+  import MenuPopover, { type MenuOption } from "$lib/components/MenuPopover.svelte";
+  import Dialog from "$lib/components/Dialog.svelte";
+  import PresetMenu from "$lib/components/PresetMenu.svelte";
+  import { portraitVars } from "$lib/portraits";
   import { open } from "@tauri-apps/plugin-dialog";
   import { toast } from "$lib/toast.svelte";
   import { pushEscHandler } from "$lib/esc";
   import { enqueueInstalls } from "$lib/install.svelte";
   import ReassignCharacterModal from "$lib/components/ReassignCharacterModal.svelte";
   import BatchActionBar from "$lib/components/BatchActionBar.svelte";
-  import CustomSelect from "$lib/components/CustomSelect.svelte";
   import {
-    IconArrowLeft,
-    IconUpload,
-    IconFolder,
-    IconLink,
-    IconPower,
-    IconPowerOff,
-    IconClock,
-    IconSort,
-    IconZap,
-    IconSortAlpha,
-    IconSortSize,
-    IconGrip,
+    IconAlertTriangle,
     IconGrid,
     IconList,
-    IconSidebar,
   } from "$lib/components/icons";
 
   let {
@@ -57,6 +50,8 @@
     query = "",
     onback,
     onconfigured,
+    onimport,
+    onapplied,
   }: {
     character: CharacterSummary;
     categories: CategoryDto[];
@@ -68,9 +63,14 @@
     query?: string;
     onback: () => void;
     onconfigured: () => void;
+    /** 打开导入菜单：菜单与导入队列由父级提供，锚点为触发按钮 */
+    onimport?: (e: MouseEvent) => void;
+    /** 预设应用后刷新父级 */
+    onapplied?: () => void;
   } = $props();
 
   let customAvatar = $state<string | null>(null);
+  let avatarFailed = $state(false);
 
   let resolvedAvatar = $derived(
     customAvatar || (character.image ? (getCachedCharacterImage(character.image) || `/images/${character.image}`) : "")
@@ -89,16 +89,143 @@
     };
   });
 
+  $effect(() => {
+    // 角色图片变化时清除加载失败标记，避免残留旧状态
+    void character.image;
+    avatarFailed = false;
+  });
+
+  function handlePresetApplied() {
+    void refreshMods();
+    onapplied?.();
+  }
+
+  function closeMenus() {
+    sortMenuOpen = false;
+    moreMenuOpen = false;
+    importMenuOpen = false;
+  }
+
+  function openSortMenu(e: MouseEvent) {
+    const el = e.currentTarget as HTMLElement;
+    const next = !(sortMenuOpen && sortMenuAnchor === el);
+    closeMenus();
+    if (next) {
+      sortMenuAnchor = el;
+      sortMenuOpen = true;
+    }
+  }
+
+  function openMoreMenu(e: MouseEvent) {
+    const el = e.currentTarget as HTMLElement;
+    const next = !(moreMenuOpen && moreMenuAnchor === el);
+    closeMenus();
+    if (next) {
+      moreMenuAnchor = el;
+      moreMenuOpen = true;
+    }
+  }
+
+  function handleImportClick(e: MouseEvent) {
+    if (gameRunning) return;
+    if (onimport) {
+      closeMenus();
+      onimport(e);
+      return;
+    }
+    const el = e.currentTarget as HTMLElement;
+    const next = !(importMenuOpen && importMenuAnchor === el);
+    closeMenus();
+    if (next) {
+      importMenuAnchor = el;
+      importMenuOpen = true;
+    }
+  }
+
+  let importOptions = $derived<MenuOption[]>([
+    {
+      id: "import-archive",
+      label: "导入压缩包",
+      disabled: gameRunning,
+      reason: gameRunning ? "游戏运行期间暂不支持导入" : undefined,
+      action: () => void handleImportArchive(),
+    },
+    {
+      id: "import-folder",
+      label: "导入文件夹",
+      disabled: gameRunning,
+      reason: gameRunning ? "游戏运行期间暂不支持导入" : undefined,
+      action: () => void handleImportFolder(),
+    },
+    {
+      id: "import-link",
+      label: "连接外部目录",
+      disabled: gameRunning,
+      reason: gameRunning ? "游戏运行期间暂不支持连接外部目录" : undefined,
+      action: () => void handleConnectFolder(),
+    },
+  ]);
+
+  function moreOptions(): MenuOption[] {
+    return [
+      ...importOptions,
+      { id: "more-d1", label: "", divider: true },
+      {
+        id: "all-enable",
+        label: "全部启用",
+        disabled: !modsDirConfigured || shown.length === 0,
+        reason: !modsDirConfigured ? "请先配置 Mods 目录" : "当前没有可启用的 Mod",
+        action: () => void enableAll(),
+      },
+      {
+        id: "all-disable",
+        label: "全部禁用",
+        disabled: shown.length === 0,
+        reason: "当前没有可禁用的 Mod",
+        action: () => void disableAll(),
+      },
+      { id: "more-d2", label: "", divider: true },
+      {
+        id: "detail-toggle",
+        label: detailPaneOpen ? "收起详情" : "展开详情",
+        disabled: !selectedMod,
+        reason: "当前没有可查看的 Mod",
+        action: () => {
+          if (detailPaneOpen) void closeDetail();
+          else detailPaneOpen = true;
+        },
+      },
+    ];
+  }
+
+  function clearFilters() {
+    enabledFilter = "all";
+  }
+
+  async function handleEmptyImport(e: MouseEvent) {
+    if (gameRunning) return;
+    if (onimport) {
+      onimport(e);
+      return;
+    }
+    await handleImportArchive();
+  }
+
+  function getDefaultDetailWidth(): number {
+    if (typeof window === "undefined") return 390;
+    return Math.round(Math.min(390, Math.max(300, window.innerWidth * 0.28)));
+  }
+
   function getInitialDetailWidth(): number {
-    if (typeof window === "undefined") return 440;
+    if (typeof window === "undefined") return 390;
     try {
       const saved = localStorage.getItem("liquimod_detail_pane_width");
       if (saved) {
         const w = parseInt(saved, 10);
-        if (!isNaN(w) && w >= 320 && w <= 750) return w;
+        if (!isNaN(w) && w >= 300 && w <= 750) return w;
       }
     } catch {}
-    return 440;
+    return getDefaultDetailWidth();
   }
 
   function getInitialViewMode(): "gallery" | "list" {
@@ -112,9 +239,15 @@
 
   let viewMode = $state<"gallery" | "list">(getInitialViewMode());
   let detailPaneOpen = $state(false);
+  let viewportWidth = $state(typeof window !== "undefined" ? window.innerWidth : 1280);
+  /** 窗口 <1050 或网格模式下，详情以覆盖抽屉呈现 */
+  let narrow = $derived(viewportWidth < 1050);
+  let overlay = $derived(viewMode === "gallery" || narrow);
 
   function setViewMode(mode: "gallery" | "list") {
     viewMode = mode;
+    // 与预览一致：切到网格或窄窗时收起面板，避免自动盖住列表；宽窗列表再进入时停靠展开
+    detailPaneOpen = mode === "list" && !narrow;
     try {
       localStorage.setItem("liquimod_character_detail_view_mode", mode);
     } catch {}
@@ -131,6 +264,19 @@
   let selectedModId = $state<number | null>(null);
   let detailWidth = $state(getInitialDetailWidth());
   let isDragging = $state(false);
+  let pendingModIds = $state<Set<number>>(new Set());
+  let warnDialogOpen = $state(false);
+  let importMenuAnchor = $state<HTMLElement | null>(null);
+  let importMenuOpen = $state(false);
+  let moreMenuAnchor = $state<HTMLElement | null>(null);
+  let moreMenuOpen = $state(false);
+  let sortMenuAnchor = $state<HTMLElement | null>(null);
+  let sortMenuOpen = $state(false);
+  let refreshSeq = 0;
+  let loadedKey = $state<string | null>(null);
+
+  let maxDetailWidth = $derived(Math.max(300, Math.min(750, viewportWidth - 40)));
+  let effectiveWidth = $derived(Math.max(300, Math.min(maxDetailWidth, detailWidth)));
 
   let shown = $derived(sortMods(filterMods(mods, query, enabledFilter), sort));
   let enabledCount = $derived(mods.filter((mod) => mod.enabled).length);
@@ -138,21 +284,82 @@
     shown.find((m) => m.id === selectedModId) ?? (shown.length > 0 ? shown[0] : null)
   );
 
-  async function refreshMods() {
+  const sortChoices: { value: ModSort; label: string }[] = [
+    { value: "custom", label: "自定义拖拽" },
+    { value: "recent", label: "最新安装" },
+    { value: "name", label: "按名称 A-Z" },
+    { value: "enabled", label: "启用状态置顶" },
+    { value: "size", label: "按文件大小" },
+  ];
+  let sortLabel = $derived(sortChoices.find((o) => o.value === sort)?.label ?? "最新安装");
+  let sortMenuOptions = $derived<MenuOption[]>(
+    sortChoices.map((o) => ({
+      id: `sort-${o.value}`,
+      label: o.label,
+      chosen: o.value === sort,
+      action: () => (sort = o.value),
+    })),
+  );
+
+  function currentKey(): string {
+    return `${character.internal_name}\u0000${categoryId ?? ""}`;
+  }
+
+  function firstSelection(list: ModDto[]): number | null {
+    const firstEnabled = list.find((m) => m.enabled);
+    return (firstEnabled ?? list[0])?.id ?? null;
+  }
+
+  function pendingFor(id: number): boolean {
+    return pendingModIds.has(id);
+  }
+
+  function setPending(id: number, busy: boolean) {
+    const next = new Set(pendingModIds);
+    if (busy) next.add(id);
+    else next.delete(id);
+    pendingModIds = next;
+  }
+
+  function disabledReasonFor(mod: ModDto): string {
+    if (!modsDirConfigured) return "请先配置 Mods 目录";
+    if (mod.storage_kind === "external" && mod.source_available === false) return "外部源离线";
+    return "";
+  }
+
+  async function refreshMods(opts: { reset?: boolean } = {}) {
+    const seq = ++refreshSeq;
+    const key = currentKey();
     try {
-      mods = await api.listMods(character.internal_name, categoryId);
-      if (mods.length > 0) {
-        // 优先定位并展开当前启用的 Mod（若无启用项则选中第一个并打开详情）
-        const firstEnabled = mods.find((m) => m.enabled);
-        if (firstEnabled) {
-          selectedModId = firstEnabled.id;
-        } else if (!selectedModId || !mods.some((m) => m.id === selectedModId)) {
-          selectedModId = mods[0].id;
-        }
-        detailPaneOpen = true;
+      const next = await api.listMods(character.internal_name, categoryId);
+      // 晚到的旧请求不得覆盖当前角色/分类，也不得重新打开用户关闭的抽屉
+      if (seq !== refreshSeq || key !== currentKey()) return;
+      const list = Array.isArray(next) ? next : [];
+      mods = list;
+      if (list.length === 0) {
+        selectedModId = null;
+        detailPaneOpen = false;
+        return;
+      }
+      if (opts.reset) {
+        selectedModId = firstSelection(list);
+        // 停靠（列表 + 宽窗）初始展开；窄窗或网格模式不自动盖住列表
+        detailPaneOpen = !overlay;
+      } else if (selectedModId == null || !list.some((m) => m.id === selectedModId)) {
+        selectedModId = firstSelection(list);
       }
     } catch (e) {
+      if (seq !== refreshSeq || key !== currentKey()) return;
       error = String(e);
+    }
+  }
+
+  async function closeDetail() {
+    detailPaneOpen = false;
+    await tick();
+    const id = selectedModId;
+    if (id != null && listContainerEl) {
+      listContainerEl.querySelector<HTMLElement>(`[data-mod-id="${id}"]`)?.focus({ preventScroll: true });
     }
   }
 
@@ -294,28 +501,54 @@
     await refreshMods();
   }
 
-  onMount(async () => {
-    await refreshMods();
-    try {
-      allCharacters = await api.getCharacters();
-    } catch {}
+  // 首次进入与切换角色/分类时加载；旧请求由 refreshSeq + key 校验作废
+  $effect(() => {
+    const key = currentKey();
+    if (loadedKey === key) return;
+    loadedKey = key;
+    refreshSeq++;
+    mods = [];
+    selectedModId = null;
+    detailPaneOpen = false;
+    checkedModIds = new Set();
+    contextMenu = null;
+    error = "";
+    void refreshMods({ reset: true });
   });
 
   async function changeVariant(mod: ModDto, variant: string | null): Promise<void> {
+    if (pendingModIds.has(mod.id)) return;
     error = "";
-    await api.setModVariant(mod.id, variant);
-    mod.active_variant = variant;
-    await refreshMods();
-    onconfigured();
+    setPending(mod.id, true);
+    try {
+      await api.setModVariant(mod.id, variant);
+      mod.active_variant = variant;
+      await refreshMods();
+      onconfigured();
+    } catch (e) {
+      error = String(e);
+      await refreshMods();
+      throw e;
+    } finally {
+      setPending(mod.id, false);
+    }
   }
   async function toggle(mod: ModDto, next: boolean) {
+    // 调用中按 ID 禁止重复提交；连续点击只提交一次
+    if (pendingModIds.has(mod.id)) return;
     error = "";
+    setPending(mod.id, true);
     try {
       await api.setModEnabled(mod.id, next);
       mod.enabled = next;
       onconfigured();
+      await refreshMods();
     } catch (e) {
       error = String(e);
+      // 失败时重取后端真值，开关恢复真实状态
+      await refreshMods();
+    } finally {
+      setPending(mod.id, false);
     }
   }
 
@@ -397,6 +630,7 @@
       if (selectedModId === mod.id) {
         const remaining = filterMods(mods, "", enabledFilter);
         selectedModId = remaining.length > 0 ? remaining[0].id : null;
+        if (mods.length === 0) detailPaneOpen = false;
       }
       onconfigured();
       toast(mod.storage_kind === "external" ? "已断开外部 Mod，源文件保持不变" : "Mod 已卸载");
@@ -427,6 +661,7 @@
         if (selectedModId === mod.id) {
           const remaining = filterMods(mods, "", enabledFilter);
           selectedModId = remaining.length > 0 ? remaining[0].id : null;
+          if (mods.length === 0) detailPaneOpen = false;
         }
       }
       onconfigured();
@@ -738,15 +973,25 @@
   });
 
   $effect(() => {
-    if (detailPaneOpen && viewMode === "gallery" && checkedModIds.size === 0 && !contextMenu) {
+    if (detailPaneOpen && overlay && checkedModIds.size === 0 && !contextMenu && !warnDialogOpen) {
       return pushEscHandler(() => {
-        detailPaneOpen = false;
+        void closeDetail();
         return true;
       });
     }
   });
 
   onMount(() => {
+    viewportWidth = window.innerWidth;
+    const handleResize = () => {
+      // 宽度变化只切换摆放方式（停靠/覆盖），不改动抽屉开合状态
+      viewportWidth = window.innerWidth;
+    };
+    window.addEventListener("resize", handleResize);
+    void api.getCharacters().then((res) => {
+      allCharacters = res;
+    }).catch(() => {});
+
     function handleKey(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
@@ -764,7 +1009,9 @@
       }
       if (e.key === " " && selectedMod && checkedModIds.size <= 1) {
         e.preventDefault();
-        toggle(selectedMod, !selectedMod.enabled);
+        if (!disabledReasonFor(selectedMod) && !pendingFor(selectedMod.id)) {
+          toggle(selectedMod, !selectedMod.enabled);
+        }
         return;
       }
       if (e.key === "Delete") {
@@ -784,6 +1031,7 @@
     window.addEventListener("keydown", handleKey);
     return () => {
       window.removeEventListener("keydown", handleKey);
+      window.removeEventListener("resize", handleResize);
     };
   });
 
@@ -791,14 +1039,14 @@
     e.preventDefault();
     isDragging = true;
     const startX = e.clientX;
-    const startWidth = detailWidth;
+    const startWidth = effectiveWidth;
     let rafId: number | null = null;
 
     function onMouseMove(moveEvent: MouseEvent) {
       if (rafId !== null) cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
         const delta = startX - moveEvent.clientX;
-        const newWidth = Math.max(340, Math.min(750, startWidth + delta));
+        const newWidth = Math.max(300, Math.min(maxDetailWidth, startWidth + delta));
         detailWidth = newWidth;
       });
     }
@@ -806,7 +1054,9 @@
     function onMouseUp() {
       if (rafId !== null) cancelAnimationFrame(rafId);
       isDragging = false;
-      localStorage.setItem("liquimod_detail_pane_width", String(detailWidth));
+      try {
+        localStorage.setItem("liquimod_detail_pane_width", String(effectiveWidth));
+      } catch {}
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("mouseup", onMouseUp);
     }
@@ -884,286 +1134,224 @@
   }
 </script>
 
-<div class="flex flex-col h-full min-h-0 {isDragging ? 'cursor-col-resize select-none' : ''}">
-  <!-- 头部：返回与角色信息 -->
-  <div class="flex items-center justify-between gap-4 px-8 pt-2 pb-3 shrink-0">
-    <div class="flex items-center gap-3.5 min-w-0">
-      <button
-        class="glass-liquid-btn radius-pill pl-2.5 pr-3.5 h-8 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-transform hover:-translate-x-0.5 text-secondary hover:text-[var(--text)]"
-        onclick={onback}
-      >
-        <span class="z-10 flex items-center gap-1.5">
-          <IconArrowLeft size={13} />
-          <span>{categoryName ? `返回${categoryName}` : "返回角色库"}</span>
-        </span>
-      </button>
+<div class="lm-detail flex flex-col flex-1 h-full min-h-0" class:lm-dragging={isDragging}>
+  <PageHeading title={character.display_name} back={onback}>
+    {#snippet avatar()}
+      <span class="lm-avatar" style={portraitVars(character.image)}>
+        {#if character.image && !avatarFailed}
+          <img src={resolvedAvatar} alt="" draggable="false" onerror={() => (avatarFailed = true)} />
+        {:else}
+          <span class="lm-avatar-initial" aria-hidden="true">{character.display_name.slice(0, 1)}</span>
+        {/if}
+      </span>
+    {/snippet}
 
-      {#if character.image}
-        <img
-          src={resolvedAvatar}
-          alt=""
-          class="w-9 h-9 rounded-full object-cover object-top shrink-0"
-          style="box-shadow: inset 0 0 0 0.5px var(--glass-stroke)"
-          draggable="false"
-          onerror={(e) => {
-            const img = e.currentTarget as HTMLImageElement;
-            if (img && !img.dataset.fallback) {
-              img.dataset.fallback = "1";
-              img.src = "/images/Others.png";
-            }
-          }}
-        />
+    {#snippet meta()}
+      <span>{mods.length} 个 Mod · {enabledCount} 已启用</span>
+      {#if warnMultipleEnabled && enabledCount > 1}
+        <button
+          type="button"
+          class="lm-plain lm-warnText"
+          title="已同时启用多个 Mod，可能互相影响"
+          aria-label={`${enabledCount} 个 Mod 同时启用，查看风险说明`}
+          onclick={() => (warnDialogOpen = true)}
+        >
+          <IconAlertTriangle size={14} />
+          <span>多 Mod</span>
+        </button>
       {/if}
+    {/snippet}
 
-      <div class="flex items-baseline gap-2 truncate">
-        <h2 class="text-[22px] leading-7 font-bold tracking-tight truncate">{character.display_name}</h2>
-        <span class="text-xs text-secondary shrink-0">{mods.length} 个 Mod</span>
-      </div>
-    </div>
-
-    <!-- 顶部动作组：导入 Mod + 批量操作 -->
-    <div class="flex items-center gap-2 shrink-0">
-      <!-- 导入 Mod 复合动作胶囊 (精简文案与精致光泽) -->
-      <div class="flex items-center glass-liquid-capsule p-0.5">
+    {#snippet actions()}
+      <div class="lm-segment" role="group" aria-label="视图切换">
         <button
-          aria-label="导入压缩包"
-          class="h-7 px-2.5 text-xs font-medium flex items-center gap-1.5 cursor-pointer rounded-full transition-all text-secondary hover:text-[var(--text)] hover:bg-[var(--item-hover)] active:scale-95 z-10"
-          title={gameRunning ? "游戏运行期间暂不支持导入" : "选择本地 Mod 压缩包 (.zip / .7z / .rar) 导入到当前角色"}
-          disabled={gameRunning}
-          onclick={handleImportArchive}
+          type="button"
+          class="lm-icon"
+          aria-label="列表视图"
+          title="列表视图"
+          aria-pressed={viewMode === "list"}
+          onclick={() => setViewMode("list")}
         >
-          <IconUpload size={13} class="text-[var(--accent)] shrink-0" />
-          <span>压缩包</span>
+          <IconList size={16} />
         </button>
-        <span class="w-[1px] h-3 bg-[var(--glass-stroke)] opacity-50 z-10"></span>
         <button
-          aria-label="导入文件夹"
-          class="h-7 px-2.5 text-xs font-medium flex items-center gap-1.5 cursor-pointer rounded-full transition-all text-secondary hover:text-[var(--text)] hover:bg-[var(--item-hover)] active:scale-95 z-10"
-          title={gameRunning ? "游戏运行期间暂不支持导入" : "选择本地 Mod 文件夹导入到当前角色"}
-          disabled={gameRunning}
-          onclick={handleImportFolder}
+          type="button"
+          class="lm-icon"
+          aria-label="卡片网格视图"
+          title="卡片网格视图"
+          aria-pressed={viewMode === "gallery"}
+          onclick={() => setViewMode("gallery")}
         >
-          <IconFolder size={13} class="text-emerald-400 shrink-0" />
-          <span>文件夹</span>
-        </button>
-        <span class="w-[1px] h-3 bg-[var(--glass-stroke)] opacity-50 z-10"></span>
-        <button
-          aria-label="连接外部"
-          class="h-7 px-2.5 text-xs font-medium flex items-center gap-1.5 cursor-pointer rounded-full transition-all text-secondary hover:text-[var(--text)] hover:bg-[var(--item-hover)] active:scale-95 z-10"
-          title={gameRunning ? "游戏运行期间暂不支持连接外部目录" : "直接使用外部 Mod 文件夹，不复制源文件"}
-          disabled={gameRunning}
-          onclick={handleConnectFolder}
-        >
-          <IconLink size={13} class="text-amber-400/90 shrink-0" />
-          <span>关联</span>
+          <IconGrid size={16} />
         </button>
       </div>
-
-      <!-- 全开 / 全关 极客状态控制组 -->
-      <div class="flex items-center glass-liquid-capsule p-0.5">
-        <button
-          aria-label="全部启用"
-          class="h-7 px-2.5 text-xs font-medium flex items-center gap-1.5 text-secondary hover:text-emerald-400 hover:bg-emerald-500/10 rounded-full cursor-pointer transition-all active:scale-95 z-10"
-          title="启用当前筛选出的所有 Mod"
-          onclick={enableAll}
-        >
-          <IconPower size={13} class="text-emerald-400" />
-          <span>全开</span>
-        </button>
-        <span class="w-[1px] h-3 bg-[var(--glass-stroke)] opacity-50 z-10"></span>
-        <button
-          aria-label="全部禁用"
-          class="h-7 px-2.5 text-xs font-medium flex items-center gap-1.5 text-secondary hover:text-rose-400 hover:bg-rose-500/10 rounded-full cursor-pointer transition-all active:scale-95 z-10"
-          title="禁用当前筛选出的所有 Mod"
-          onclick={disableAll}
-        >
-          <IconPowerOff size={13} class="text-rose-400/90" />
-          <span>全关</span>
-        </button>
-      </div>
-    </div>
-  </div>
-
-  {#if !modsDirConfigured}
-    <div class="glass radius-panel mx-8 mb-3 px-4 py-3 flex items-center justify-between shrink-0">
-      <span class="text-sm">未配置 3Dmigoto Mods 目录，无法启用 Mod</span>
-      <button class="accent-fill accent-text radius-pill px-3.5 h-8 text-sm font-medium cursor-pointer" onclick={pickModsDir}>
-        选择目录
+      <button
+        type="button"
+        class="lm-plain lm-sort"
+        aria-haspopup="menu"
+        aria-expanded={sortMenuOpen}
+        aria-label="排序"
+        title="排序"
+        onclick={openSortMenu}
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m7 4-3 3h6L7 4ZM7 7v13M17 20l3-3h-6l3 3ZM17 17V4" />
+        </svg>
+        <span>{sortLabel}</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
       </button>
-    </div>
-  {/if}
-  {#if error}
-    <p class="mx-8 mb-2 text-sm shrink-0" style="color: var(--danger)">{error}</p>
-  {/if}
-  {#if warnMultipleEnabled && enabledCount >= 2}
-    <div
-      class="mx-8 mb-3 px-3.5 py-2.5 radius-card flex items-center gap-2.5 shrink-0 text-xs"
-      style="background: var(--warning-fill); color: var(--warning); box-shadow: inset 0 0 0 1px var(--warning-stroke)"
-      role="status"
-    >
-      <span class="w-2 h-2 rounded-full shrink-0" style="background: var(--warning)"></span>
-      <span><strong>{enabledCount} 个 Mod 同时启用</strong>，可能存在资源覆盖风险；如游戏表现异常，可优先从这里逐个排查。</span>
-    </div>
-  {/if}
+      <PresetMenu onapplied={handlePresetApplied} applyDisabled={gameRunning} />
+      <span class="lm-vline" aria-hidden="true"></span>
+      <button
+        type="button"
+        class="lm-primary"
+        disabled={gameRunning}
+        title={gameRunning ? "导入 Mod · 游戏运行中，退出后可操作" : "导入 Mod"}
+        aria-haspopup="menu"
+        aria-expanded={onimport ? undefined : importMenuOpen}
+        onclick={handleImportClick}
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+        导入 Mod
+      </button>
+      <button
+        type="button"
+        class="lm-icon lm-outline"
+        aria-label="更多操作"
+        title="更多操作"
+        aria-haspopup="menu"
+        aria-expanded={moreMenuOpen}
+        onclick={openMoreMenu}
+      >
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <circle cx="5.5" cy="12" r="1.6" />
+          <circle cx="12" cy="12" r="1.6" />
+          <circle cx="18.5" cy="12" r="1.6" />
+        </svg>
+      </button>
+    {/snippet}
+  </PageHeading>
 
-  <!-- 主体区域：左右主从分栏 + 拖拽调节器 -->
-  <div class="flex-1 min-h-0 flex flex-row px-8 pb-6 gap-0">
-    <!-- 左侧列表区 -->
+  <div class="lm-split">
     <div
       bind:this={dragOverlayHostEl}
-      class="flex-1 min-w-[280px] flex flex-col min-h-0 pr-3 relative"
+      class="lm-collection"
       data-drag-overlay-host
+      inert={overlay && detailPaneOpen ? true : undefined}
     >
-      <div class="flex items-center justify-between shrink-0 mb-3 gap-2">
+      <div class="lm-filters">
         <EnabledFilterChips bind:value={enabledFilter} />
-        <div class="flex items-center gap-2">
-          <!-- 视图模式切换胶囊：网格 ▦ / 列表 ☰ -->
-          <div class="flex items-center glass-liquid-capsule p-0.5">
-            <button
-              type="button"
-              aria-label="卡片网格视图"
-              class="w-7 h-7 flex items-center justify-center rounded-full cursor-pointer transition-all {viewMode === 'gallery' ? 'bg-[var(--accent)] text-white shadow-sm' : 'text-secondary hover:text-[var(--text)]'}"
-              title="卡片网格视图"
-              onclick={() => setViewMode("gallery")}
-            >
-              <IconGrid size={13} />
-            </button>
-            <button
-              type="button"
-              aria-label="列表视图"
-              class="w-7 h-7 flex items-center justify-center rounded-full cursor-pointer transition-all {viewMode === 'list' ? 'bg-[var(--accent)] text-white shadow-sm' : 'text-secondary hover:text-[var(--text)]'}"
-              title="列表视图"
-              onclick={() => setViewMode("list")}
-            >
-              <IconList size={13} />
-            </button>
-          </div>
-
-          <CustomSelect
-            bind:value={sort}
-            options={[
-              { value: "custom", label: "自定义拖拽", icon: IconGrip },
-              { value: "recent", label: "最新安装", icon: IconClock },
-              { value: "name", label: "按名称 A-Z", icon: IconSortAlpha },
-              { value: "enabled", label: "启用状态置顶", icon: IconZap },
-              { value: "size", label: "按文件大小", icon: IconSortSize },
-            ]}
-            size="xs"
-          />
-
-          <!-- 详情栏展开/收起切换按钮 -->
+        {#if !modsDirConfigured}
           <button
             type="button"
-            class="h-7 px-2.5 text-xs font-medium flex items-center gap-1.5 radius-pill transition-all cursor-pointer {detailPaneOpen ? 'accent-fill accent-text' : 'glass-liquid-btn text-secondary hover:text-[var(--text)]'}"
-            title={detailPaneOpen ? "收起右侧详情栏" : "展开右侧详情栏"}
-            onclick={() => (detailPaneOpen = !detailPaneOpen)}
+            class="lm-plain lm-warning"
+            title="未配置 3Dmigoto Mods 目录，点击选择目录"
+            onclick={pickModsDir}
           >
-            <IconSidebar size={13} />
-            <span>{detailPaneOpen ? "收起详情" : "展开详情"}</span>
+            <IconAlertTriangle size={14} />
+            <span>配置目录</span>
           </button>
-
-          <span class="text-xs text-secondary shrink-0">{shown.length}/{mods.length}</span>
-        </div>
+        {:else}
+          <small>{shown.length} / {mods.length}</small>
+        {/if}
       </div>
 
-      {#if viewMode === "gallery"}
-        <!-- 卡片网格视图：自适应海报卡片流 -->
-        <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
-        <div
-          role="region"
-          aria-label="Mod 卡片网格"
-          class="grid grid-cols-[repeat(auto-fill,180px)] [grid-auto-rows:210px] gap-4.5 overflow-y-auto flex-1 min-h-0 pr-1.5 p-1 -m-1 outline-none pb-16 select-none content-start will-change-scroll"
-          tabindex="0"
-          onkeydown={onListKeydown}
-        >
-          {#each shown as mod (mod.id)}
-            <ModGalleryCard
-              {mod}
-              {categories}
-              selected={selectedMod?.id === mod.id}
-              checked={checkedModIds.has(mod.id)}
-              isMultiSelectMode={checkedModIds.size > 0}
-              mutationLocked={gameRunning}
-              ontoggle={(next) => toggle(mod, next)}
-              ontogglefavorite={() => toggleFavoriteMod(mod)}
-              onselect={(e) => {
-                handleRowSelect(e, mod);
-                detailPaneOpen = true;
-              }}
-              oncheck={(checked) => handleRowCheck(mod, checked)}
-              onmenu={handleModContextMenu}
-            />
-          {/each}
-          {#if shown.length === 0}
-            <div class="col-span-full border-2 border-dashed border-[var(--glass-stroke)] radius-card flex flex-col items-center justify-center text-secondary py-16 px-6 text-center my-6">
-              <div class="w-12 h-12 rounded-full grid place-items-center mb-2" style="background: var(--glass-tint)">
-                📦
-              </div>
-              <p class="text-sm font-medium text-[var(--text)]">
-                {mods.length === 0 ? "暂无 Mod" : "无匹配项"}
-              </p>
-              <p class="text-xs text-secondary mt-1">
-                {mods.length === 0 ? "直接将压缩包（.zip / .7z / .rar）或文件夹拖入窗口即可自动安装" : "请尝试切换上面的筛选状态"}
-              </p>
-            </div>
-          {/if}
-        </div>
-      {:else}
-        <!-- 列表视图（支持自定义拖拽排序） -->
-        <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
-        <div
-          bind:this={listContainerEl}
-          role="region"
-          aria-label="Mod 列表"
-          class="flex flex-col gap-2.5 overflow-y-auto flex-1 min-h-0 pr-1.5 p-1 -m-1 outline-none pb-12 select-none {draggingModId !== null ? 'cursor-grabbing' : ''}"
-          tabindex="0"
-          onkeydown={onListKeydown}
-        >
-          {#each displayedMods as mod (mod.id)}
-            <ModRow
-              {mod}
-              {categories}
-              selected={selectedMod?.id === mod.id}
-              checked={checkedModIds.has(mod.id)}
-              isMultiSelectMode={checkedModIds.size > 0}
-              dragPlaceholder={draggingModId === mod.id}
-              mutationLocked={gameRunning}
-              onstartdrag={handleStartPointerDrag}
-              ontoggle={(next) => toggle(mod, next)}
-              ontogglefavorite={() => toggleFavoriteMod(mod)}
-              onrename={(name) => renameMod(mod, name)}
-              onuninstall={() => uninstallMod(mod)}
-              onopen={() => openModDir(mod)}
-              onmove={(cid) => moveCategory(mod, cid)}
-              onselect={(e) => {
-                handleRowSelect(e, mod);
-                detailPaneOpen = true;
-              }}
-              oncheck={(checked) => handleRowCheck(mod, checked)}
-              onmenu={handleModContextMenu}
-            />
-          {/each}
-          {#if shown.length === 0}
-            <div class="flex-1 border-2 border-dashed border-[var(--glass-stroke)] radius-card grid place-items-center text-secondary py-16 px-6 text-center">
-              <div class="flex flex-col items-center gap-2">
-                <div class="w-12 h-12 rounded-full grid place-items-center text-xl font-bold" style="background: var(--glass-tint)">
-                  📦
-                </div>
-                <p class="text-sm font-medium text-[var(--text)]">
-                  {mods.length === 0 ? "暂无 Mod" : "无匹配项"}
-                </p>
-                <p class="text-xs text-secondary">
-                  {mods.length === 0 ? "直接将压缩包（.zip / .7z / .rar）或文件夹拖入窗口即可自动安装" : "请尝试切换上面的筛选状态"}
-                </p>
-              </div>
-            </div>
-          {/if}
-        </div>
+      {#if error}
+        <p class="lm-detail-error" role="alert">{error}</p>
       {/if}
+
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
+      <div
+        bind:this={listContainerEl}
+        class="lm-modscroll lm-scroll"
+        class:lm-grabbing={draggingModId !== null}
+        role="region"
+        aria-label={viewMode === "gallery" ? "Mod 卡片网格" : "Mod 列表"}
+        tabindex="0"
+        onkeydown={onListKeydown}
+      >
+        {#if shown.length > 0}
+          <div class={viewMode === "gallery" ? "lm-gallery" : "lm-listing"}>
+            {#if viewMode === "gallery"}
+              {#each shown as mod (mod.id)}
+                <ModGalleryCard
+                  {mod}
+                  {categories}
+                  {character}
+                  selected={selectedMod?.id === mod.id}
+                  checked={checkedModIds.has(mod.id)}
+                  isMultiSelectMode={checkedModIds.size > 0}
+                  mutationLocked={gameRunning}
+                  pending={pendingFor(mod.id)}
+                  disabledReason={disabledReasonFor(mod)}
+                  ontoggle={(next) => toggle(mod, next)}
+                  ontogglefavorite={() => toggleFavoriteMod(mod)}
+                  onselect={(e) => handleRowSelect(e, mod)}
+                  oncheck={(checked) => handleRowCheck(mod, checked)}
+                  onmenu={handleModContextMenu}
+                />
+              {/each}
+            {:else}
+              {#each displayedMods as mod (mod.id)}
+                <ModRow
+                  {mod}
+                  {categories}
+                  {character}
+                  selected={selectedMod?.id === mod.id}
+                  checked={checkedModIds.has(mod.id)}
+                  isMultiSelectMode={checkedModIds.size > 0}
+                  dragPlaceholder={draggingModId === mod.id}
+                  mutationLocked={gameRunning}
+                  pending={pendingFor(mod.id)}
+                  disabledReason={disabledReasonFor(mod)}
+                  onstartdrag={handleStartPointerDrag}
+                  ontoggle={(next) => toggle(mod, next)}
+                  ontogglefavorite={() => toggleFavoriteMod(mod)}
+                  onrename={(name) => renameMod(mod, name)}
+                  onuninstall={() => uninstallMod(mod)}
+                  onopen={() => openModDir(mod)}
+                  onmove={(cid) => moveCategory(mod, cid)}
+                  onselect={(e) => handleRowSelect(e, mod)}
+                  oncheck={(checked) => handleRowCheck(mod, checked)}
+                  onmenu={handleModContextMenu}
+                />
+              {/each}
+            {/if}
+          </div>
+        {:else}
+          <EmptyState
+            title={mods.length === 0 ? "还没有 Mod" : "没有匹配的 Mod"}
+            description={mods.length === 0
+              ? (gameRunning ? "退出游戏后即可导入。" : "拖入压缩包，或选择导入方式。")
+              : "更改搜索词或恢复全部筛选。"}
+            variant={mods.length === 0 ? "lian" : "lookup"}
+          >
+            {#if mods.length === 0}
+              <button
+                type="button"
+                class="lm-outline"
+                disabled={gameRunning}
+                onclick={handleEmptyImport}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                导入 Mod
+              </button>
+            {:else}
+              <button type="button" class="lm-outline" onclick={clearFilters}>清除筛选</button>
+            {/if}
+          </EmptyState>
+        {/if}
+      </div>
 
       {#if draggedMod && dragPreviewRect}
         <div
-          class="absolute z-[100] pointer-events-none"
+          class="lm-listing lm-dragpreview absolute z-[100] pointer-events-none"
           style={`left: ${dragPreviewRect.left}px; top: ${dragPreviewTop}px; width: ${dragPreviewRect.width}px; height: ${dragPreviewRect.height}px;`}
           aria-hidden="true"
           data-drag-preview
@@ -1171,8 +1359,11 @@
           <ModRow
             mod={draggedMod}
             {categories}
+            {character}
             dragPreview={true}
             mutationLocked={gameRunning}
+            pending={pendingFor(draggedMod.id)}
+            disabledReason={disabledReasonFor(draggedMod)}
             ontoggle={() => {}}
             onrename={async () => false}
             onuninstall={async () => {}}
@@ -1182,7 +1373,6 @@
         </div>
       {/if}
 
-      <!-- 底部悬浮批量操作栏（绝对居中在列表正下方，永不跨越到右侧详情面板） -->
       <BatchActionBar
         selectedCount={checkedModIds.size}
         {categories}
@@ -1199,41 +1389,75 @@
     </div>
 
     {#if detailPaneOpen && selectedMod}
-      <!-- 自由拖拽分栏手柄 (Splitter) -->
-      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        class="w-3 -mx-1.5 shrink-0 flex items-center justify-center cursor-col-resize group z-10 select-none"
-        onmousedown={startDrag}
-        title="拖拽调节详情面板宽度"
-      >
-        <div class="w-[3px] h-12 rounded-full bg-[var(--splitter-bg)] group-hover:bg-[var(--accent)] group-hover:h-20 transition-all"></div>
-      </div>
-
-      <!-- 右侧大图与属性检查器面板 (丝滑右侧滑入与弹性展开) -->
-      <div
-        class="shrink-0 h-full flex flex-col min-h-0 pl-3 animate-in fade-in slide-in-from-right-4 duration-300 ease-out {isDragging ? '' : 'transition-[width] duration-150'}"
-        style={`width: ${detailWidth}px`}
-      >
-        <ModDetailPane
-          mod={selectedMod}
-          {categories}
-          {character}
-          variantLocked={gameRunning}
-          mutationLocked={gameRunning}
-          ontoggle={(next) => selectedMod && toggle(selectedMod, next)}
-          onrename={(name) => selectedMod ? renameMod(selectedMod, name) : Promise.resolve(false)}
-          onuninstall={() => selectedMod ? uninstallMod(selectedMod) : Promise.resolve()}
-          onopen={() => (selectedMod ? openModDir(selectedMod) : Promise.resolve())}
-          onmove={(cid) => selectedMod && moveCategory(selectedMod, cid)}
-          onvariantchange={(variant) => selectedMod ? changeVariant(selectedMod, variant) : Promise.resolve()}
-          onmodchange={updateSelectedMod}
-          onclose={() => (detailPaneOpen = false)}
-        />
-      </div>
+      {#if overlay}
+        <button
+          type="button"
+          class="lm-shade"
+          aria-label="关闭详情浮层"
+          title="关闭详情"
+          onclick={closeDetail}
+        ></button>
+      {:else}
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="拖拽调节详情面板宽度"
+          class="lm-splitter"
+          title="拖拽调节详情面板宽度"
+          onmousedown={startDrag}
+        >
+          <span></span>
+        </div>
+      {/if}
+      <ModDetailPane
+        mod={selectedMod}
+        {categories}
+        {character}
+        overlay={overlay}
+        width={effectiveWidth}
+        pending={pendingFor(selectedMod.id)}
+        disabledReason={disabledReasonFor(selectedMod)}
+        variantLocked={gameRunning}
+        mutationLocked={gameRunning}
+        ontoggle={(next) => selectedMod && toggle(selectedMod, next)}
+        onrename={(name) => selectedMod ? renameMod(selectedMod, name) : Promise.resolve(false)}
+        onuninstall={() => selectedMod ? uninstallMod(selectedMod) : Promise.resolve()}
+        onopen={() => (selectedMod ? openModDir(selectedMod) : Promise.resolve())}
+        onmove={(cid) => selectedMod && moveCategory(selectedMod, cid)}
+        onvariantchange={(variant) => selectedMod ? changeVariant(selectedMod, variant) : Promise.resolve()}
+        onmodchange={updateSelectedMod}
+        onclose={closeDetail}
+      />
     {/if}
   </div>
+
+  {#if importMenuOpen && importMenuAnchor}
+    <MenuPopover
+      anchor={importMenuAnchor}
+      options={importOptions}
+      label="导入 Mod"
+      onclose={() => (importMenuOpen = false)}
+    />
+  {/if}
+
+  {#if sortMenuOpen && sortMenuAnchor}
+    <MenuPopover
+      anchor={sortMenuAnchor}
+      options={sortMenuOptions}
+      label="排序"
+      onclose={() => (sortMenuOpen = false)}
+    />
+  {/if}
+
+  {#if moreMenuOpen && moreMenuAnchor}
+    <MenuPopover
+      anchor={moreMenuAnchor}
+      options={moreOptions()}
+      label="更多操作"
+      onclose={() => (moreMenuOpen = false)}
+    />
+  {/if}
 
   {#if contextMenu}
     <ContextMenu
@@ -1242,6 +1466,14 @@
       items={contextMenu.items}
       onclose={() => (contextMenu = null)}
     />
+  {/if}
+
+  {#if warnDialogOpen}
+    <Dialog bind:open={warnDialogOpen} title="多 Mod 风险">
+      <p>
+        {enabledCount} 个 Mod 同时启用，可能修改相同的外观或材质。如果画面异常，可在列表中依次禁用以排查。
+      </p>
+    </Dialog>
   {/if}
 
   {#if reassignTargetMod}
@@ -1266,3 +1498,79 @@
     />
   {/if}
 </div>
+
+<style>
+  .lm-detail.lm-dragging {
+    cursor: col-resize;
+    user-select: none;
+  }
+  .lm-avatar-initial {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--lm-sub);
+  }
+  .lm-collection {
+    position: relative;
+    min-height: 0;
+  }
+  .lm-modscroll {
+    outline: none;
+  }
+  .lm-listing.lm-dragpreview {
+    display: block;
+  }
+  .lm-modscroll.lm-grabbing {
+    cursor: grabbing;
+  }
+  .lm-modscroll.lm-grabbing * {
+    cursor: grabbing;
+  }
+  .lm-detail-error {
+    margin: 10px var(--lm-edge) 0;
+    font-size: 13px;
+    color: var(--lm-bad);
+    overflow-wrap: anywhere;
+    flex: none;
+  }
+  .lm-splitter {
+    width: 9px;
+    margin: 0 -4.5px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: col-resize;
+    z-index: 3;
+    user-select: none;
+  }
+  .lm-splitter span {
+    width: 3px;
+    height: 42px;
+    border-radius: 999px;
+    background: var(--lm-border);
+    transition: background 0.14s, height 0.14s;
+  }
+  .lm-splitter:hover span,
+  .lm-splitter:active span {
+    background: var(--lm-accent);
+    height: 72px;
+  }
+  .lm-shade {
+    cursor: default;
+    border: none;
+    padding: 0;
+  }
+  .lm-detail :global(.lm-warnText.lm-plain) {
+    height: 24px;
+    padding: 0 5px;
+  }
+  .lm-detail :global(.lm-warnText.lm-plain svg) {
+    width: 14px;
+    height: 14px;
+  }
+</style>

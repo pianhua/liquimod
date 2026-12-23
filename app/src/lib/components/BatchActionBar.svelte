@@ -36,105 +36,97 @@
 </script>
 
 {#if selectedCount > 0}
-  <div
-    class="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 p-1.5 glass-floating radius-pill shadow-2xl animate-slide-up select-none border border-[var(--glass-floating-stroke)] backdrop-blur-2xl whitespace-nowrap"
-    style="box-shadow: var(--glass-floating-shadow);"
-    role="toolbar"
-    aria-label="批量操作栏"
-  >
-    <!-- 选中计数徽章 -->
-    <div class="flex items-center gap-1.5 pl-3 pr-2 h-8 text-xs font-semibold text-[var(--accent)] shrink-0">
-      <span class="w-2 h-2 rounded-full bg-[var(--accent)] animate-pulse"></span>
+  <div class="lm-batch" role="toolbar" aria-label="批量操作栏">
+    <div class="lm-batch-count">
+      <span class="lm-batch-dot" aria-hidden="true"></span>
       <span>已选中 {selectedCount} 项</span>
     </div>
 
-    <span class="w-[1px] h-4 bg-[var(--glass-stroke)] opacity-60"></span>
+    <span class="lm-batch-sep" aria-hidden="true"></span>
 
-    <!-- 批量启用 -->
     <button
       type="button"
-      class="h-8 px-3 text-xs font-medium rounded-full cursor-pointer flex items-center gap-1.5 transition-all hover:bg-[var(--item-hover)] text-emerald-500 active:scale-95"
+      class="lm-plain lm-enabled"
       title="启用所有选中的 Mod"
       onclick={onEnableAll}
     >
-      <IconPower size={13} class="text-emerald-500" />
+      <IconPower size={14} />
       <span>启用</span>
     </button>
 
-    <!-- 批量禁用 -->
     <button
       type="button"
-      class="h-8 px-3 text-xs font-medium rounded-full cursor-pointer flex items-center gap-1.5 transition-all hover:bg-[var(--item-hover)] text-secondary hover:text-[var(--text)] active:scale-95"
+      class="lm-plain"
       title="禁用所有选中的 Mod"
       onclick={onDisableAll}
     >
-      <IconPowerOff size={13} />
+      <IconPowerOff size={14} />
       <span>禁用</span>
     </button>
 
-    <!-- 批量分类 -->
     <div class="relative">
       <button
         type="button"
-        class="h-8 px-3 text-xs font-medium rounded-full cursor-pointer flex items-center gap-1.5 transition-all hover:bg-[var(--item-hover)] text-secondary hover:text-[var(--text)] active:scale-95"
+        class="lm-plain"
         title="批量移动到分类"
+        aria-haspopup="menu"
+        aria-expanded={showCategoryMenu}
         onclick={() => (showCategoryMenu = !showCategoryMenu)}
       >
-        <IconTag size={13} />
+        <IconTag size={14} />
         <span>分类</span>
       </button>
 
       {#if showCategoryMenu}
-        <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-        <div
-          class="absolute bottom-full left-0 mb-2 z-50 glass radius-card p-1.5 min-w-[140px] shadow-2xl flex flex-col gap-0.5"
-          onclick={(e) => e.stopPropagation()}
-        >
+        <div class="lm-popover lm-batch-menu" role="menu" aria-label="批量移动到分类">
           <button
             type="button"
-            class="px-2.5 py-1.5 text-xs text-left rounded-lg cursor-pointer transition-colors hover:bg-[var(--item-hover)] text-[var(--text)]"
+            role="menuitem"
+            class="lm-option"
             onclick={() => {
               onMoveCategory(null);
               showCategoryMenu = false;
             }}
           >
-            角色 (默认)
+            <span>角色（默认）</span>
           </button>
           {#each categories as c (c.id)}
             <button
               type="button"
-              class="px-2.5 py-1.5 text-xs text-left rounded-lg cursor-pointer transition-colors hover:bg-[var(--item-hover)] text-[var(--text)]"
+              role="menuitem"
+              class="lm-option"
               onclick={() => {
                 onMoveCategory(c.id);
                 showCategoryMenu = false;
               }}
             >
-              {c.name}
+              <span class="truncate">{c.name}</span>
             </button>
           {/each}
+          {#if categories.length === 0}
+            <p class="lm-batch-empty" style="color: var(--lm-sub)">还没有自定义分类</p>
+          {/if}
         </div>
       {/if}
     </div>
 
-    <!-- 批量分配角色 -->
     <button
       type="button"
-      class="h-8 px-3 text-xs font-medium rounded-full cursor-pointer flex items-center gap-1.5 transition-all hover:bg-[var(--item-hover)] text-secondary hover:text-[var(--text)] active:scale-95"
+      class="lm-plain"
       title={destructiveLocked ? "游戏运行期间暂不支持重新分配角色" : "批量重新分配所属角色"}
       disabled={destructiveLocked}
       onclick={onReassignCharacter}
     >
-      <IconUser size={13} />
+      <IconUser size={14} />
       <span>换角色</span>
     </button>
 
-    <!-- 批量卸载 -->
     {#if isConfirmingDelete}
-      <div class="flex items-center gap-1 bg-red-500/10 px-1.5 py-0.5 rounded-full border border-red-500/30">
-        <span class="text-[11px] text-red-400 pl-1.5">确认卸载{selectedCount}项？</span>
+      <div class="lm-batch-confirm">
+        <span>确认卸载{selectedCount}项？</span>
         <button
           type="button"
-          class="h-7 px-2.5 text-xs font-semibold bg-red-500 hover:bg-red-600 text-white rounded-full cursor-pointer transition-colors"
+          class="lm-solid lm-batch-small"
           onclick={() => {
             isConfirmingDelete = false;
             onUninstallAll();
@@ -144,7 +136,7 @@
         </button>
         <button
           type="button"
-          class="h-7 px-2 text-xs text-secondary hover:text-[var(--text)] rounded-full cursor-pointer transition-colors"
+          class="lm-plain lm-batch-small"
           onclick={() => (isConfirmingDelete = false)}
         >
           取消
@@ -153,26 +145,99 @@
     {:else}
       <button
         type="button"
-        class="h-8 px-3 text-xs font-medium rounded-full cursor-pointer flex items-center gap-1.5 transition-all hover:bg-red-500/10 text-red-400 active:scale-95"
+        class="lm-plain lm-danger"
         title={destructiveLocked ? "游戏运行期间暂不支持卸载" : "批量卸载所有选中的 Mod"}
         disabled={destructiveLocked}
         onclick={() => (isConfirmingDelete = true)}
       >
-        <IconTrash size={13} class="text-red-400" />
+        <IconTrash size={14} />
         <span>卸载</span>
       </button>
     {/if}
 
-    <span class="w-[1px] h-4 bg-[var(--glass-stroke)] opacity-60"></span>
+    <span class="lm-batch-sep" aria-hidden="true"></span>
 
-    <!-- 取消选择 -->
     <button
       type="button"
-      class="w-7 h-7 flex items-center justify-center rounded-full text-secondary hover:text-[var(--text)] hover:bg-[var(--item-hover)] cursor-pointer transition-colors"
+      class="lm-icon"
       title="取消选择 (Esc)"
+      aria-label="取消选择 (Esc)"
       onclick={onClearSelection}
     >
-      <IconClose size={12} />
+      <IconClose size={14} />
     </button>
   </div>
 {/if}
+
+<style>
+  .lm-batch {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 6px;
+    background: var(--lm-raise);
+    border: 1px solid var(--lm-border);
+    border-radius: 99px;
+    box-shadow: var(--lm-shadow);
+    white-space: nowrap;
+    max-width: calc(100% - 24px);
+  }
+  .lm-batch-count {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px 0 10px;
+    height: 33px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--lm-accent);
+    flex: none;
+  }
+  .lm-batch-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--lm-accent);
+    flex: none;
+  }
+  .lm-batch-sep {
+    width: 1px;
+    height: 16px;
+    background: var(--lm-border);
+    margin: 0 4px;
+    flex: none;
+  }
+  .lm-batch-menu {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 0;
+    z-index: 50;
+    min-width: 156px;
+  }
+  .lm-batch-menu .lm-option {
+    justify-content: flex-start;
+  }
+  .lm-batch-empty {
+    font-size: 12px;
+    padding: 6px 10px;
+  }
+  .lm-batch-confirm {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 4px 0 10px;
+    font-size: 12px;
+    color: var(--lm-bad);
+  }
+  .lm-batch-small {
+    height: 27px;
+    padding: 0 9px;
+    font-size: 12px;
+    border-radius: 7px;
+  }
+</style>
