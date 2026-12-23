@@ -2,6 +2,7 @@ import type { ModDto } from "$lib/api";
 
 export type View =
   | { kind: "home" } // 角色网格（虚拟「角色」大类）
+  | { kind: "favorites" } // 我的收藏（会话内派生，不落库）
   | { kind: "type"; id: number; name: string } // 实体分类
   | { kind: "character"; name: string; display: string; categoryId?: number | null; categoryName?: string }; // 某角色详情
 
@@ -12,6 +13,8 @@ export function viewKey(v: View): string {
   switch (v.kind) {
     case "home":
       return "home";
+    case "favorites":
+      return "favorites";
     case "type":
       return `type:${v.id}`;
     case "character":

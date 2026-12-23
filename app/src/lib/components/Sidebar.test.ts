@@ -4,6 +4,8 @@ import Sidebar from "./Sidebar.svelte";
 import type { CategoryDto } from "$lib/api";
 import type { View } from "$lib/view";
 
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+
 const cats: CategoryDto[] = [
   { id: 1, name: "光锥", ord: 1, kind: "lightcone", mod_count: 2 },
   { id: 2, name: "立绘", ord: 2, kind: "portrait", mod_count: 0 },
@@ -17,9 +19,12 @@ type SidebarProps = {
   view: View;
   categories: CategoryDto[];
   charCatName: string;
-  charCount: number;
+  favCount?: number;
   collapsed?: boolean;
+  gameRunning?: boolean;
   onnavigate: (v: View) => void;
+  onlaunch?: () => void;
+  oncategorymenu?: (c: CategoryDto, x: number, y: number) => void;
 };
 
 function props(over: Partial<SidebarProps> = {}) {
@@ -27,7 +32,7 @@ function props(over: Partial<SidebarProps> = {}) {
     view: { kind: "home" } as const,
     categories: cats,
     charCatName: "角色",
-    charCount: 3,
+    favCount: 2,
     collapsed: false,
     onnavigate: vi.fn(),
     ...over,
@@ -35,22 +40,23 @@ function props(over: Partial<SidebarProps> = {}) {
 }
 
 describe("Sidebar", () => {
-  it("渲染核心库与分类导航", () => {
+  it("渲染角色库、收藏与分类导航", () => {
     render(Sidebar, { props: props() });
     expect(screen.getByText("角色")).toBeTruthy();
+    expect(screen.getByText("我的收藏")).toBeTruthy();
     expect(screen.getByText("光锥")).toBeTruthy();
     expect(screen.getByText("立绘")).toBeTruthy();
     expect(screen.getByText("场景")).toBeTruthy();
     expect(screen.getByText("NPC")).toBeTruthy();
     expect(screen.getByText("其他")).toBeTruthy();
     expect(screen.getByText("武器")).toBeTruthy();
+    expect(screen.getByText("诊断中心")).toBeTruthy();
+    expect(screen.getByText("设置")).toBeTruthy();
   });
 
-  it("显示各类计数", () => {
-    render(Sidebar, { props: props() });
-    expect(screen.getByText("2")).toBeTruthy();
-    expect(screen.getByText("1")).toBeTruthy();
-    expect(screen.getAllByText("3").length).toBe(2);
+  it("收藏项显示收藏数量", () => {
+    render(Sidebar, { props: props({ favCount: 7 }) });
+    expect(screen.getByText("7")).toBeTruthy();
   });
 
   it("点击角色导航到 home", async () => {
@@ -58,6 +64,13 @@ describe("Sidebar", () => {
     render(Sidebar, { props: p });
     await fireEvent.click(screen.getByText("角色"));
     expect(p.onnavigate).toHaveBeenCalledWith({ kind: "home" });
+  });
+
+  it("点击我的收藏导航到 favorites", async () => {
+    const p = props();
+    render(Sidebar, { props: p });
+    await fireEvent.click(screen.getByText("我的收藏"));
+    expect(p.onnavigate).toHaveBeenCalledWith({ kind: "favorites" });
   });
 
   it("点击实体类导航到 type", async () => {
@@ -73,4 +86,50 @@ describe("Sidebar", () => {
     expect(btn.getAttribute("aria-current")).toBe("page");
   });
 
+  it("从分类进入角色详情时分类保持高亮", () => {
+    render(Sidebar, {
+      props: props({
+        view: { kind: "character", name: "A", display: "A", categoryId: 1, categoryName: "光锥" },
+      }),
+    });
+    expect(screen.getByText("光锥").closest("button")!.getAttribute("aria-current")).toBe("page");
+  });
+
+  it("游戏运行中禁用新建分类并给出原因", () => {
+    render(Sidebar, { props: props({ gameRunning: true }) });
+    const btn = screen.getByRole("button", { name: "新建分类" });
+    expect((btn as HTMLButtonElement).disabled).toBe(true);
+    expect(btn.getAttribute("title")).toContain("游戏运行中");
+  });
+
+  it("启动区显示模组启动并在运行中禁用", async () => {
+    const onlaunch = vi.fn();
+    const { rerender } = render(Sidebar, { props: { ...props(), onlaunch } });
+    await fireEvent.click(screen.getByRole("button", { name: /模组启动/ }));
+    expect(onlaunch).toHaveBeenCalledTimes(1);
+    await rerender({ ...props(), onlaunch, gameRunning: true });
+    expect(screen.getAllByText("游戏运行中").length).toBeGreaterThan(0);
+  });
+
+  it("右键自定义分类触发分类管理菜单", async () => {
+    const oncategorymenu = vi.fn();
+    render(Sidebar, { props: { ...props(), oncategorymenu } });
+    await fireEvent.contextMenu(screen.getByText("武器").closest("button")!);
+    expect(oncategorymenu).toHaveBeenCalledTimes(1);
+    expect(oncategorymenu.mock.calls[0][0].id).toBe(9);
+  });
+
+  it("固定分类不提供分类管理菜单", async () => {
+    const oncategorymenu = vi.fn();
+    render(Sidebar, { props: { ...props(), oncategorymenu } });
+    await fireEvent.contextMenu(screen.getByText("光锥").closest("button")!);
+    expect(oncategorymenu).not.toHaveBeenCalled();
+  });
+
+  it("键盘 ContextMenu 键打开分类管理菜单", async () => {
+    const oncategorymenu = vi.fn();
+    render(Sidebar, { props: { ...props(), oncategorymenu } });
+    await fireEvent.keyDown(screen.getByText("武器").closest("button")!, { key: "ContextMenu" });
+    expect(oncategorymenu).toHaveBeenCalledTimes(1);
+  });
 });

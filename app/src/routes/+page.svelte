@@ -19,12 +19,21 @@
   import InstallOverlay from "$lib/components/InstallOverlay.svelte";
   import TitleBar from "$lib/components/TitleBar.svelte";
   import Sidebar from "$lib/components/Sidebar.svelte";
-  import Toolbar from "$lib/components/Toolbar.svelte";
+  import PageHeading from "$lib/components/PageHeading.svelte";
+  import MenuPopover, { type MenuOption } from "$lib/components/MenuPopover.svelte";
+  import Dialog from "$lib/components/Dialog.svelte";
   import CharacterGrid from "$lib/views/CharacterGrid.svelte";
   import CharacterDetail from "$lib/views/CharacterDetail.svelte";
   import Settings from "$lib/views/Settings.svelte";
   import DiagnosticsCenter from "$lib/views/DiagnosticsCenter.svelte";
   import ModCardGrid from "$lib/components/ModCardGrid.svelte";
+  import ContextMenu, { type MenuItem } from "$lib/components/ContextMenu.svelte";
+  import {
+    buildCategoryMenuItems,
+    dropCategoryFromView,
+    renameCategoryInView,
+    viewUsesCategory,
+  } from "$lib/categoryMenu";
 
   let config = $state<ConfigDto | null>(null);
   let homeCharacters = $state<CharacterSummary[]>([]);
@@ -44,32 +53,25 @@
   let launchBusy = $state(false);
   let launchStage = $state("");
   let windowMaximized = $state(false);
+  let sidebarCollapsed = $state(false);
+  let resolvedTheme = $state<"light" | "dark">("dark");
+  let settingsTabRequest = $state<{ id: string; seq: number } | undefined>(undefined);
+  let tabSeq = 0;
 
   let charCatName = $derived(config?.character_category_name ?? "角色");
-  let homeCharModTotal = $derived(homeCharacters.reduce((n, c) => n + c.total, 0));
-  let charModTotal = $derived(characters.reduce((n, c) => n + c.total, 0));
-  let crumbs = $derived.by((): string[] => {
-    switch (view.kind) {
-      case "home":
-        return [charCatName];
-      case "type":
-        return [view.name];
-      case "character":
-        return [view.categoryName ?? charCatName, view.display];
-    }
-  });
+  let favCount = $derived(homeCharacters.filter((c) => c.is_favorite).length);
+
   let isCharGrid = $derived.by((): boolean => {
     const v = view;
-    if (v.kind === "home") return true;
+    if (v.kind === "home" || v.kind === "favorites") return true;
     if (v.kind === "type") {
       const cat = categories.find((c) => c.id === v.id);
       return cat?.kind === "lightcone" || cat?.kind === "portrait";
     }
     return false;
   });
-  let showSort = $derived(view.kind === "type" && !isCharGrid);
+
   let selectedCharacter = $derived.by((): CharacterSummary | null => {
-    // view 在 navigate 等处被赋值，TS 不在闭包内收窄其属性；先快照为局部常量
     const v = view;
     if (v.kind !== "character") return null;
     return (
@@ -83,19 +85,100 @@
     );
   });
 
-  // 滚动记忆：display:none 会被浏览器重置 scrollTop，按视图显式保存/恢复
+  const searchPlaceholder = $derived.by((): string => {
+    if (view.kind === "character") return "搜索当前角色的 Mod";
+    if (view.kind === "type" && !isCharGrid) return "搜索当前分类的 Mod";
+    return "搜索角色";
+  });
+
+  // ── 滚动记忆：display:none 会重置 scrollTop，按视图显式保存/恢复 ──
   let contentEl = $state<HTMLDivElement | null>(null);
   const scrollMem = new Map<string, number>();
 
+  function scrollEl(): HTMLElement | null {
+    return (
+      contentEl?.querySelector<HTMLElement>(".lm-scroll") ??
+      contentEl?.querySelector<HTMLElement>(".lm-modscroll") ??
+      null
+    );
+  }
+
+  function currentScroll(): number {
+    return scrollEl()?.scrollTop ?? 0;
+  }
+
+  function applyScroll(top: number) {
+    const sc = scrollEl();
+    if (sc) sc.scrollTop = top;
+  }
+
   function saveScroll() {
-    const sc = contentEl?.querySelector(".overflow-y-auto");
-    if (sc) scrollMem.set(viewKey(view), sc.scrollTop);
+    scrollMem.set(viewKey(view), currentScroll());
   }
 
   async function restoreScroll() {
     await tick();
-    const sc = contentEl?.querySelector(".overflow-y-auto");
-    if (sc) sc.scrollTop = scrollMem.get(viewKey(view)) ?? 0;
+    applyScroll(scrollMem.get(viewKey(view)) ?? 0);
+  }
+
+  // ── 会话内前进/后退历史：只存视图标识、搜索词、滚动与触发控件标识 ──
+  type Panel = "settings" | "diagnostics" | null;
+  interface Snapshot {
+    view: View;
+    query: string;
+    scroll: number;
+    focusId: string | null;
+    panel: Panel;
+  }
+
+  let backStack = $state<Snapshot[]>([]);
+  let forwardStack = $state<Snapshot[]>([]);
+
+  function activeNavId(): string | null {
+    const el = document.activeElement as HTMLElement | null;
+    return el?.closest("[data-nav-id]")?.getAttribute("data-nav-id") ?? null;
+  }
+
+  function snapshot(): Snapshot {
+    const panel: Panel = showSettings ? "settings" : showDiagnostics ? "diagnostics" : null;
+    return {
+      view,
+      query,
+      scroll: panel ? (scrollMem.get(viewKey(view)) ?? 0) : currentScroll(),
+      focusId: activeNavId(),
+      panel,
+    };
+  }
+
+  function pushSnapshot() {
+    backStack.push(snapshot());
+    forwardStack = [];
+  }
+
+  async function applySnapshot(s: Snapshot) {
+    showSettings = s.panel === "settings";
+    showDiagnostics = s.panel === "diagnostics";
+    view = s.view;
+    viewMods = [];
+    query = s.query;
+    await refresh();
+    await tick();
+    applyScroll(s.scroll);
+    if (s.focusId) {
+      document
+        .querySelector<HTMLElement>(`[data-nav-id="${CSS.escape(s.focusId)}"]`)
+        ?.focus({ preventScroll: true });
+    }
+  }
+
+  async function travel(back: boolean) {
+    const from = back ? backStack : forwardStack;
+    const to = back ? forwardStack : backStack;
+    if (!from.length) return;
+    to.push(snapshot());
+    const next = from.pop();
+    if (!next) return;
+    await applySnapshot(next);
   }
 
   async function loadViewMods() {
@@ -117,6 +200,9 @@
       if (seq !== refreshSeq) return;
       gameRunning = gameStatus.running;
       applyTheme(config.theme);
+      try {
+        localStorage.setItem("liquimod_theme", config.theme);
+      } catch {}
 
       const cats = await api.listCategories();
       if (seq !== refreshSeq) return;
@@ -126,14 +212,14 @@
       if (seq !== refreshSeq) return;
       homeCharacters = homeChars;
 
-      const catId = view.kind === "type" ? view.id : (view.kind === "character" ? (view.categoryId ?? null) : null);
-      const curChars = (catId == null) ? homeChars : await api.getCharacters(catId);
+      const catId =
+        view.kind === "type" ? view.id : view.kind === "character" ? (view.categoryId ?? null) : null;
+      const curChars = catId == null ? homeChars : await api.getCharacters(catId);
       if (seq !== refreshSeq) return;
       characters = curChars;
 
       await loadViewMods();
       if (seq !== refreshSeq) return;
-
     } catch (e) {
       if (seq === refreshSeq) {
         error = String(e);
@@ -145,30 +231,32 @@
 
   $effect(() => {
     // 持续记录当前视图的搜索词
-    const k = viewKey(view);
-    viewSearchMemory.set(k, query);
+    viewSearchMemory.set(viewKey(view), query);
   });
 
   async function navigate(v: View) {
-    if (!showSettings && !showDiagnostics) saveScroll();
+    pushSnapshot();
     showSettings = false;
     showDiagnostics = false;
-    // 保存当前视图搜索词
+    saveScroll();
     viewSearchMemory.set(viewKey(view), query);
     view = v;
     viewMods = [];
-    // 恢复目标视图之前所保存的搜索词
     query = viewSearchMemory.get(viewKey(v)) ?? "";
-    restoreScroll();
     await refresh();
     await restoreScroll();
   }
 
-  function onBackFromCharacter(v: View) {
+  async function onBackFromCharacter() {
+    if (backStack.length) {
+      await travel(true);
+      return;
+    }
+    const v = view;
     if (v.kind === "character" && v.categoryId != null) {
-      navigate({ kind: "type", id: v.categoryId, name: v.categoryName ?? "分类" });
+      await navigate({ kind: "type", id: v.categoryId, name: v.categoryName ?? "分类" });
     } else {
-      navigate({ kind: "home" });
+      await navigate({ kind: "home" });
     }
   }
 
@@ -180,26 +268,36 @@
     }
   }
 
-  function openSettings() {
-    // 仅在非设置页时采样滚动（设置打开时内容区可能已隐藏，scrollTop 已被浏览器归零）
-    if (!showSettings && !showDiagnostics) saveScroll();
+  function openSettings(tab?: string) {
+    if (!showSettings) pushSnapshot();
+    saveScroll();
     showDiagnostics = false;
     showSettings = true;
+    if (tab) settingsTabRequest = { id: tab, seq: ++tabSeq };
   }
 
   async function closeSettings() {
+    if (backStack.length) {
+      await travel(true);
+      return;
+    }
     showSettings = false;
     await refresh();
     await restoreScroll();
   }
 
   function openDiagnostics() {
-    if (!showSettings && !showDiagnostics) saveScroll();
+    if (!showDiagnostics) pushSnapshot();
+    saveScroll();
     showSettings = false;
     showDiagnostics = true;
   }
 
   async function closeDiagnostics() {
+    if (backStack.length) {
+      await travel(true);
+      return;
+    }
     showDiagnostics = false;
     await refresh();
     await restoreScroll();
@@ -212,7 +310,7 @@
 
   /** 当前视图的安装目标：某角色详情 → 该角色名；实体分类视图 → 该分类 kind；home → null（弹窗选）。 */
   let installTarget = $derived.by((): string | null => {
-    const v = view; // 快照以让 TS 收窄属性
+    const v = view;
     if (v.kind === "character") return v.name;
     if (v.kind === "type") {
       const c = categories.find((x) => x.id === v.id);
@@ -267,19 +365,18 @@
     }
   }
 
-  async function toggleWorkMode() {
-    const current = config?.work_mode ?? "play";
-    const next = current === "play" ? "dev" : "play";
+  async function setWorkMode(mode: "play" | "dev") {
+    if ((config?.work_mode ?? "play") === mode) return;
     try {
-      config = await api.setWorkMode(next);
-      if (next === "dev") {
-        toast("🛠️ 已切换为【抓取开发模式】：已启用 Hash 捕获与剪贴板 Dump，可在小键盘抓取");
-      } else {
-        toast("🎮 已切换为【游玩模式】：纯净流畅零开销，不产生 Dump 缓存");
-      }
+      config = await api.setWorkMode(mode);
+      toast(mode === "dev" ? "已切换为抓取模式" : "已切换为游玩模式");
     } catch (e) {
-      toast(`切换模式失败：${e}`);
+      toast("切换模式失败：" + e);
     }
+  }
+
+  async function toggleWorkMode() {
+    await setWorkMode((config?.work_mode ?? "play") === "play" ? "dev" : "play");
   }
 
   async function launchGame() {
@@ -288,8 +385,8 @@
     launchStage = "准备启动";
     try {
       const res = await api.launchGame();
-      const modeLabel = config?.work_mode === "dev" ? "🛠️ 抓取开发模式" : "🎮 游玩模式";
-      toast(`✨ ${res.message} (${modeLabel})`);
+      const modeLabel = config?.work_mode === "dev" ? "抓取模式" : "游玩模式";
+      toast(`${res.message} (${modeLabel})`);
     } catch (e) {
       toast(String(e));
       if (String(e).includes("未配置")) openSettings();
@@ -302,7 +399,7 @@
   async function launchGameNative() {
     try {
       const res = await api.launchGameNative();
-      toast(`🕹️ ${res.message}`);
+      toast(res.message);
     } catch (e) {
       toast(String(e));
       if (String(e).includes("未配置")) openSettings();
@@ -312,7 +409,7 @@
   async function launchOfficialLauncher() {
     try {
       const res = await api.launchOfficialLauncher();
-      toast(`🌐 ${res.message}`);
+      toast(res.message);
     } catch (e) {
       toast(String(e));
     }
@@ -327,11 +424,21 @@
     }
   }
 
+  // ── 导入：压缩包 / 文件夹 / 外部目录 ──
+  let importAnchor = $state<HTMLElement | null>(null);
+  let importOpen = $state(false);
+  let newCategoryOpen = $state(false);
+  let externalDir = $state<string | null>(null);
+  let externalTargetOpen = $state(false);
+
+  function requireTauri(): boolean {
+    if (isTauri()) return true;
+    toast("浏览器预览不支持原生文件选择，请在桌面版操作");
+    return false;
+  }
+
   async function importModPackage() {
-    if (!isTauri()) {
-      toast("浏览器预览不支持原生文件选择，请在桌面版操作");
-      return;
-    }
+    if (!requireTauri()) return;
     try {
       const selected = await open({
         multiple: true,
@@ -347,13 +454,168 @@
     }
   }
 
-  import ContextMenu, { type MenuItem } from "$lib/components/ContextMenu.svelte";
+  async function importModFolder() {
+    if (!requireTauri()) return;
+    try {
+      const selected = await open({ multiple: true, directory: true, title: "选择 Mod 文件夹" });
+      if (!selected) return;
+      const paths = Array.isArray(selected) ? selected : [selected];
+      enqueueInstalls(paths, installTarget, refresh);
+    } catch (e) {
+      toast(String(e));
+    }
+  }
 
-  let contextMenu = $state<{
-    x: number;
-    y: number;
-    items: MenuItem[];
-  } | null>(null);
+  async function connectExternalDir() {
+    if (!requireTauri()) return;
+    try {
+      const selected = await open({ multiple: false, directory: true, title: "选择外部 Mod 目录" });
+      if (!selected || Array.isArray(selected)) return;
+      if (installTarget) {
+        await connectExternal(selected, installTarget);
+      } else {
+        externalDir = selected;
+        externalTargetOpen = true;
+      }
+    } catch (e) {
+      toast(String(e));
+    }
+  }
+
+  async function connectExternal(path: string, target: string | null) {
+    try {
+      const res = await api.connectExternalMod(path, target);
+      if (res.status === "needs_password") {
+        toast("外部目录需要密码，暂不支持");
+        return;
+      }
+      toast(`已连接外部目录：${res.character}`);
+      await refresh();
+    } catch (e) {
+      toast(String(e));
+    }
+  }
+
+  function openImportMenu(e: MouseEvent) {
+    const el = e.currentTarget as HTMLElement;
+    if (importOpen && importAnchor === el) {
+      importOpen = false;
+      el.setAttribute("aria-expanded", "false");
+      return;
+    }
+    importAnchor?.setAttribute("aria-expanded", "false");
+    importAnchor = el;
+    importOpen = true;
+    el.setAttribute("aria-expanded", "true");
+  }
+
+  const importMenu = $derived.by((): MenuOption[] => {
+    const locked = gameRunning ? "游戏运行中，退出后可操作" : "";
+    return [
+      { id: "archive", label: "导入压缩包", disabled: gameRunning, reason: locked, action: importModPackage },
+      { id: "folder", label: "导入文件夹", disabled: gameRunning, reason: locked, action: importModFolder },
+      { id: "external", label: "连接外部目录", disabled: gameRunning, reason: locked, action: connectExternalDir },
+    ];
+  });
+
+  async function handleCreateCategory(data: FormData) {
+    const name = String(data.get("name") ?? "").trim();
+    if (!name) return;
+    try {
+      await api.createCategory(name);
+      await refresh();
+      toast(`已新建分类「${name}」`);
+    } catch (e) {
+      toast(String(e));
+    }
+  }
+
+  let categoryTarget = $state<CategoryDto | null>(null);
+  let renameCategoryOpen = $state(false);
+  let deleteCategoryOpen = $state(false);
+
+  function handleCategoryContextMenu(c: CategoryDto, x: number, y: number) {
+    contextMenu = {
+      x,
+      y,
+      items: buildCategoryMenuItems({
+        category: c,
+        categories,
+        locked: gameRunning,
+        onRename: () => {
+          categoryTarget = c;
+          renameCategoryOpen = true;
+        },
+        onMove: (delta) => void moveCategoryOrder(c, delta),
+        onDelete: () => {
+          categoryTarget = c;
+          deleteCategoryOpen = true;
+        },
+      }),
+    };
+  }
+
+  async function moveCategoryOrder(c: CategoryDto, delta: -1 | 1) {
+    try {
+      await api.moveCategory(c.id, delta);
+      await refresh();
+    } catch (e) {
+      toast(String(e));
+    }
+  }
+
+  async function handleRenameCategory(data: FormData) {
+    const target = categoryTarget;
+    const name = String(data.get("name") ?? "").trim();
+    if (!target || !name || name === target.name) return;
+    try {
+      await api.renameCategory(target.id, name);
+      view = renameCategoryInView(view, target.id, name);
+      backStack = backStack.map((s) => ({ ...s, view: renameCategoryInView(s.view, target.id, name) }));
+      forwardStack = forwardStack.map((s) => ({ ...s, view: renameCategoryInView(s.view, target.id, name) }));
+      await refresh();
+      toast("已重命名为「" + name + "」");
+    } catch (e) {
+      toast(String(e));
+    }
+  }
+
+  async function handleDeleteCategory() {
+    const target = categoryTarget;
+    if (!target) return;
+    try {
+      await api.deleteCategory(target.id);
+      const affected = viewUsesCategory(view, target.id);
+      view = dropCategoryFromView(view, target.id);
+      backStack = backStack.map((s) => ({ ...s, view: dropCategoryFromView(s.view, target.id) }));
+      forwardStack = forwardStack.map((s) => ({ ...s, view: dropCategoryFromView(s.view, target.id) }));
+      if (affected) {
+        viewMods = [];
+        query = viewSearchMemory.get(viewKey(view)) ?? "";
+      }
+      await refresh();
+      toast("已删除分类「" + target.name + "」，其中的 Mod 已回到角色库");
+    } catch (e) {
+      toast(String(e));
+    } finally {
+      categoryTarget = null;
+    }
+  }
+
+  async function toggleTheme() {
+    const next = resolvedTheme === "dark" ? "light" : "dark";
+    try {
+      config = await api.setTheme(next);
+      applyTheme(config.theme);
+      try {
+        localStorage.setItem("liquimod_theme", config.theme);
+      } catch {}
+    } catch (e) {
+      toast(String(e));
+    }
+  }
+
+  let contextMenu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
 
   async function handleRescanLibrary() {
     try {
@@ -372,13 +634,13 @@
       items: [
         {
           id: "toggle-fav",
-          label: c.is_favorite ? "取消标为喜爱" : "标为喜爱（置顶）",
-          icon: c.is_favorite ? "💔" : "💖",
+          label: c.is_favorite ? "取消收藏" : "收藏（置顶）",
+          icon: c.is_favorite ? "unfav" : "fav",
           action: async () => {
             try {
               const next = await api.toggleFavoriteCharacter(c.internal_name);
               c.is_favorite = next;
-              toast(next ? `已将 ${c.display_name} 标为喜爱` : `已取消 ${c.display_name} 的喜爱`);
+              toast(next ? `已收藏 ${c.display_name}` : `已取消收藏 ${c.display_name}`);
               await refresh();
             } catch (err) {
               toast(String(err));
@@ -388,14 +650,14 @@
         { id: "d0", label: "", divider: true },
         {
           id: "open-detail",
-          label: `进入 ${c.display_name} 工作台`,
-          icon: "🎯",
+          label: `进入 ${c.display_name}`,
+          icon: "detail",
           action: () => onSelectCharacter(view, c),
         },
         {
           id: "enable-all",
           label: `全开 ${c.display_name} Mod`,
-          icon: "⚡",
+          icon: "enable",
           action: async () => {
             try {
               const list = await api.listMods(c.internal_name);
@@ -416,7 +678,7 @@
         {
           id: "disable-all",
           label: `全关 ${c.display_name} Mod`,
-          icon: "🚫",
+          icon: "disable",
           action: async () => {
             try {
               const list = await api.listMods(c.internal_name);
@@ -438,7 +700,7 @@
         {
           id: "open-folder",
           label: "在资源管理器中打开角色目录",
-          icon: "📂",
+          icon: "open",
           action: async () => {
             if (config?.library_root) {
               const p = `${config.library_root}\\mods\\${c.internal_name}`;
@@ -471,26 +733,26 @@
         {
           id: "toggle",
           label: mod.enabled ? "禁用此 Mod" : "启用此 Mod",
-          icon: mod.enabled ? "🚫" : "⚡",
+          icon: mod.enabled ? "disable" : "enable",
           shortcut: "Space",
           action: () => toggleViewMod(mod, !mod.enabled),
         },
         {
           id: "open",
           label: "在资源管理器中定位",
-          icon: "📂",
+          icon: "open",
           action: () => openViewMod(mod),
         },
         {
           id: "move",
           label: "移动到分类…",
-          icon: "🏷️",
+          icon: "tag",
           children: categoryItems,
         },
         {
           id: "rename",
           label: "重命名…",
-          icon: "✏️",
+          icon: "rename",
           action: () => {
             const newName = window.prompt("请输入新 Mod 名称：", mod.name);
             if (newName && newName.trim() && newName.trim() !== mod.name) {
@@ -502,7 +764,7 @@
         {
           id: "uninstall",
           label: "卸载此 Mod",
-          icon: "🗑️",
+          icon: "uninstall",
           danger: true,
           shortcut: "Del",
           action: () => uninstallViewMod(mod),
@@ -511,12 +773,7 @@
     };
   }
 
-  let sidebarCollapsed = $state(false);
-
   function handleKeydown(e: KeyboardEvent) {
-    const target = e.target as HTMLElement | null;
-    const inInput = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
-
     if (e.key === "F10") {
       e.preventDefault();
       refreshGame();
@@ -536,30 +793,36 @@
       }
       return;
     }
+    if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      e.preventDefault();
+      void travel(e.key === "ArrowLeft");
+      return;
+    }
     if (e.key === "Escape") {
       if (dispatchEscape()) {
         e.preventDefault();
         return;
       }
+      // 原生对话框自行处理 Esc，避免同时退出一层
+      if (document.querySelector("dialog[open]")) return;
       if (contextMenu) {
         contextMenu = null;
         return;
       }
-      if (showSettings) {
-        closeSettings();
+      if (query) {
+        query = "";
         return;
       }
-      const searchInput = document.querySelector('input[type="search"]') as HTMLInputElement | null;
-      if (searchInput && document.activeElement === searchInput) {
-        searchInput.blur();
+      if (showSettings) {
+        void closeSettings();
+        return;
+      }
+      if (showDiagnostics) {
+        void closeDiagnostics();
         return;
       }
       if (view.kind === "character") {
-        onBackFromCharacter(view);
-        return;
-      }
-      if (query) {
-        query = "";
+        void onBackFromCharacter();
         return;
       }
     }
@@ -568,7 +831,23 @@
   onMount(() => {
     window.addEventListener("keydown", handleKeydown);
     void refresh();
-    if (!isTauri()) return;
+
+    // 主题由 applyTheme 写到 html[data-theme]，这里只跟随解析结果
+    const syncTheme = () => {
+      const t = document.documentElement.dataset.theme;
+      resolvedTheme = t === "light" ? "light" : "dark";
+    };
+    syncTheme();
+    const themeObserver = new MutationObserver(syncTheme);
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+    if (!isTauri()) {
+      return () => {
+        window.removeEventListener("keydown", handleKeydown);
+        themeObserver.disconnect();
+      };
+    }
+
     let cancelled = false;
     let unlisten: (() => void) | undefined;
     import("@tauri-apps/api/webviewWindow").then(({ getCurrentWebviewWindow }) => {
@@ -589,7 +868,7 @@
         })
         .catch((e) => {
           console.error("[file-drop] native listener registration failed", e);
-          toast("系统拖放不可用，请使用顶部“导入”按钮选择 Mod 压缩包");
+          toast("系统拖放不可用，请使用「导入 Mod」按钮选择 Mod 压缩包");
         });
     });
     let unlistenChanged: (() => void) | undefined;
@@ -620,7 +899,6 @@
     listen<string>("launch-progress", (e) => {
       if (cancelled) return;
       launchStage = e.payload;
-      toast(`启动进度：${e.payload}`, 1800);
     })
       .then((u) => {
         if (cancelled) u();
@@ -647,6 +925,7 @@
       .catch(() => {});
     return () => {
       window.removeEventListener("keydown", handleKeydown);
+      themeObserver.disconnect();
       cancelled = true;
       unlisten?.();
       unlistenChanged?.();
@@ -658,118 +937,254 @@
   });
 </script>
 
-<div class="window-shell flex flex-col h-screen overflow-hidden" class:window-shell-maximized={windowMaximized}>
-  <div class="app-ambient-aurora" aria-hidden="true">
-    <div class="aurora-blob aurora-blob-1"></div>
-    <div class="aurora-blob aurora-blob-2"></div>
-    <div class="aurora-blob aurora-blob-3"></div>
-    <div class="aurora-blob aurora-blob-4"></div>
-  </div>
-  <div class="window-glass glass-island flex flex-col h-full min-h-0 overflow-hidden">
-    <TitleBar onmaximizedchange={(maximized) => (windowMaximized = maximized)} />
+<div class="lm-app" class:lm-compact={sidebarCollapsed} class:lm-maximized={windowMaximized}>
+  <TitleBar
+    bind:query
+    searchVisible={!showSettings && !showDiagnostics}
+    searchPlaceholder={searchPlaceholder}
+    canBack={backStack.length > 0}
+    canForward={forwardStack.length > 0}
+    onback={() => void travel(true)}
+    onforward={() => void travel(false)}
+    onabout={() => openSettings("关于")}
+    collapsed={sidebarCollapsed}
+    ontogglesidebar={() => (sidebarCollapsed = !sidebarCollapsed)}
+    theme={resolvedTheme}
+    ontoggletheme={toggleTheme}
+    {gameRunning}
+    onreload={refreshGame}
+    onmaximizedchange={(maximized) => (windowMaximized = maximized)}
+  />
+
+  <Sidebar
+    {view}
+    {categories}
+    {charCatName}
+    {favCount}
+    collapsed={sidebarCollapsed}
+    {showSettings}
+    {showDiagnostics}
+    {gameRunning}
+    {launchBusy}
+    {launchStage}
+    workMode={config?.work_mode ?? "play"}
+    onnavigate={(v) => void navigate(v)}
+    onopensettings={() => openSettings()}
+    onopendiagnostics={openDiagnostics}
+    onnewcategory={() => (newCategoryOpen = true)}
+    oncategorymenu={handleCategoryContextMenu}
+    ontoggleworkmode={toggleWorkMode}
+    onlaunch={launchGame}
+    onlaunchnative={launchGameNative}
+    onlaunchofficial={launchOfficialLauncher}
+  />
+
+  <main class="lm-main">
     {#if error}
-      <div class="glass radius-panel mx-4 mt-1 px-4 py-2.5 text-sm shrink-0" style="color: var(--danger)">
-        {error}
+      <div class="lm-errorbar" role="alert">
+        <span>{error}</span>
+        <button type="button" class="lm-icon" aria-label="关闭错误提示" title="关闭" onclick={() => (error = "")}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
       </div>
     {/if}
-    <div class="flex flex-1 min-h-0" style="contain: layout style">
-      <Sidebar
-        {view}
-        {categories}
-        {charCatName}
-        charCount={homeCharModTotal}
-        bind:collapsed={sidebarCollapsed}
-        onnavigate={navigate}
-      />
-      <div bind:this={contentEl} class="relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden" style="contain: layout style">
-      <!-- 正常工作区 (保活：通过 class:hidden 隐藏，杜绝 DOM 销毁与返回滚动抖动，同时彻底阻止透底重叠) -->
-      <div class="flex flex-col flex-1 min-w-0 min-h-0" class:hidden={showSettings || showDiagnostics}>
-        <Toolbar
-          {crumbs}
-          bind:query
-          bind:sort
-          bind:charSort
-          {isCharGrid}
-          {showSort}
-          {showSettings}
-          showDiagnostics={showDiagnostics}
+
+    <!-- 正常工作区：隐藏保活，避免 DOM 销毁与返回滚动抖动；display:none 也不会被 Tab 聚焦 -->
+    <div bind:this={contentEl} class="lm-workarea" class:hidden={showSettings || showDiagnostics}>
+      {#if isCharGrid}
+        <CharacterGrid
+          {characters}
+          {query}
+          bind:sort={charSort}
+          warnMultipleEnabled={config?.warn_multiple_mods ?? true}
+          viewId={viewKey(view)}
+          favoritesOnly={view.kind === "favorites"}
+          title={charCatName}
           {gameRunning}
-          {launchBusy}
-          workMode={config?.work_mode ?? "play"}
-          ontoggleworkmode={toggleWorkMode}
-          onlaunchmodgame={launchGame}
-          onlaunchnativegame={launchGameNative}
-          onlaunchofficial={launchOfficialLauncher}
-          onrefreshgame={refreshGame}
-          onimport={importModPackage}
-          ontogglesettings={() => (showSettings ? closeSettings() : openSettings())}
-          onshowdiagnostics={openDiagnostics}
+          onimport={openImportMenu}
+          onapplied={refresh}
+          onselect={(c) => onSelectCharacter(view, c)}
+          onmenu={handleCharacterContextMenu}
+          ontogglefavorite={refresh}
+          onbrowsehome={() => void navigate({ kind: "home" })}
+        />
+      {:else if view.kind === "character" && selectedCharacter}
+        <CharacterDetail
+          character={selectedCharacter}
+          {categories}
+          categoryId={view.categoryId}
+          categoryName={view.categoryName}
+          modsDirConfigured={config?.mods_dir != null}
+          warnMultipleEnabled={config?.warn_multiple_mods ?? true}
+          {gameRunning}
+          {query}
+          onback={() => void onBackFromCharacter()}
+          onconfigured={refresh}
+          onimport={openImportMenu}
           onapplied={refresh}
         />
-        {#if isCharGrid}
-          <CharacterGrid
-            {characters}
-            {query}
-            sort={charSort}
-            warnMultipleEnabled={config?.warn_multiple_mods ?? true}
-            onselect={(c) => onSelectCharacter(view, c)}
-            onmenu={handleCharacterContextMenu}
-            ontogglefavorite={refresh}
-          />
-        {:else if view.kind === "character" && selectedCharacter}
-          <CharacterDetail
-            character={selectedCharacter}
-            {categories}
-            categoryId={view.categoryId}
-            categoryName={view.categoryName}
-            modsDirConfigured={config?.mods_dir != null}
-            warnMultipleEnabled={config?.warn_multiple_mods ?? true}
-            {gameRunning}
-            {query}
-            onback={() => onBackFromCharacter(view)}
-            onconfigured={refresh}
-          />
-        {:else if view.kind === "type"}
-          <ModCardGrid
-            mods={viewMods}
-            {categories}
-            {sort}
-            {query}
-            bind:enabledFilter
-            {catLabelOf}
-            ontoggle={toggleViewMod}
-            onrename={renameViewMod}
-            onuninstall={uninstallViewMod}
-            onopen={openViewMod}
-            onmove={moveViewMod}
-            onmenu={handleViewModContextMenu}
-          />
-        {/if}
-      </div>
-
-      <!-- 专属全屏设置视图 (独占工作区，0 重叠，完美适配亮暗主题) -->
-      {#if showSettings}
-        <div class="flex flex-col flex-1 min-w-0 min-h-0 view-transition">
-          <Settings {config} onback={closeSettings} onchanged={refresh} />
-        </div>
-      {:else if showDiagnostics}
-        <DiagnosticsCenter onback={closeDiagnostics} onchanged={refresh} />
+      {:else if view.kind === "type"}
+        <PageHeading title={view.name}>
+          {#snippet meta()}
+            <span>{viewMods.length} 个 Mod</span>
+          {/snippet}
+          {#snippet actions()}
+            <button
+              type="button"
+              class="lm-primary"
+              disabled={gameRunning}
+              aria-haspopup="menu"
+              aria-expanded={importOpen}
+              title={gameRunning ? "导入 Mod · 游戏运行中，退出后可操作" : "导入 Mod"}
+              onclick={openImportMenu}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              导入 Mod
+            </button>
+          {/snippet}
+        </PageHeading>
+        <ModCardGrid
+          mods={viewMods}
+          {categories}
+          {sort}
+          {query}
+          bind:enabledFilter
+          {catLabelOf}
+          ontoggle={toggleViewMod}
+          onrename={renameViewMod}
+          onuninstall={uninstallViewMod}
+          onopen={openViewMod}
+          onmove={moveViewMod}
+          onmenu={handleViewModContextMenu}
+        />
       {/if}
-      </div>
     </div>
-  </div>
-  {#if dragHover}
-    <div class="fixed inset-3 z-40 pointer-events-none radius-panel"
-      style="border: 2px dashed var(--accent, #409CFF); background: rgba(64,156,255,0.06)"></div>
-  {/if}
-  <InstallOverlay jobs={installJobs} {characters} {categories} onInstalled={refresh} />
 
-  {#if contextMenu}
-    <ContextMenu
-      x={contextMenu.x}
-      y={contextMenu.y}
-      items={contextMenu.items}
-      onclose={() => (contextMenu = null)}
-    />
-  {/if}
+    {#if showSettings}
+      <Settings
+        {config}
+        onback={() => void closeSettings()}
+        onchanged={refresh}
+        openTab={settingsTabRequest}
+        ondiagnose={openDiagnostics}
+        onworkmode={(m) => void setWorkMode(m)}
+        {gameRunning}
+      />
+    {:else if showDiagnostics}
+      <DiagnosticsCenter onback={() => void closeDiagnostics()} onchanged={refresh} />
+    {/if}
+  </main>
 </div>
+
+{#if dragHover}
+  <div class="lm-drop">松开以导入 Mod</div>
+{/if}
+
+<InstallOverlay jobs={installJobs} {characters} {categories} onInstalled={refresh} />
+
+{#if contextMenu}
+  <ContextMenu
+    x={contextMenu.x}
+    y={contextMenu.y}
+    items={contextMenu.items}
+    onclose={() => (contextMenu = null)}
+  />
+{/if}
+
+{#if importOpen}
+  <MenuPopover
+    anchor={importAnchor}
+    options={importMenu}
+    label="导入 Mod"
+    onclose={() => {
+      importOpen = false;
+      importAnchor?.setAttribute("aria-expanded", "false");
+      importAnchor?.focus({ preventScroll: true });
+    }}
+  />
+{/if}
+
+<Dialog bind:open={newCategoryOpen} title="新建分类" confirmLabel="保存" onconfirm={handleCreateCategory}>
+  <label>
+    分类名称
+    <input class="lm-field" name="name" required pattern=".*\S.*" maxlength="20" aria-label="分类名称" />
+  </label>
+</Dialog>
+
+<Dialog bind:open={renameCategoryOpen} title="重命名分类" confirmLabel="保存" onconfirm={handleRenameCategory}>
+  {#if categoryTarget}
+    {#key categoryTarget.id}
+      <label>
+        分类名称
+        <input class="lm-field" name="name" required pattern=".*\S.*" maxlength="20" value={categoryTarget.name} aria-label="分类名称" />
+      </label>
+    {/key}
+  {/if}
+</Dialog>
+
+<Dialog
+  bind:open={deleteCategoryOpen}
+  title={"删除分类「" + (categoryTarget?.name ?? "") + "」"}
+  confirmLabel="删除"
+  danger
+  onconfirm={handleDeleteCategory}
+>
+  <p>分类内的 Mod 会回到角色库，Mod 文件不会被删除。</p>
+</Dialog>
+
+<Dialog
+  bind:open={externalTargetOpen}
+  title="连接外部目录"
+  confirmLabel="连接"
+  onconfirm={(data) => {
+    const target = String(data.get("target") ?? "");
+    if (externalDir) void connectExternal(externalDir, target || null);
+    externalDir = null;
+  }}
+>
+  <p>外部目录只建立索引，源文件保持原样。</p>
+  <label>
+    归属角色或分类
+    <select class="lm-field" name="target" aria-label="归属角色或分类">
+      {#each characters as c (c.internal_name)}
+        <option value={c.internal_name}>{c.display_name}</option>
+      {/each}
+      {#each categories as c (c.id)}
+        <option value={c.kind ?? ""}>{c.name}</option>
+      {/each}
+    </select>
+  </label>
+</Dialog>
+
+<style>
+  .lm-workarea {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+  /* 未分层样式优先于 Tailwind 的 .hidden 工具类，这里显式隐藏保活工作区 */
+  .lm-workarea.hidden {
+    display: none;
+  }
+
+  .lm-errorbar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 10px var(--lm-edge) 0;
+    padding: 8px 8px 8px 12px;
+    border: 1px solid color-mix(in srgb, var(--lm-bad) 40%, transparent);
+    border-radius: 8px;
+    color: var(--lm-bad);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+</style>
