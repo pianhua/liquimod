@@ -135,4 +135,29 @@ describe("主窗口整合", () => {
       path: "C:/test/mod.zip", character: "Firefly", password: null,
     });
   });
+
+  it("重命名输入框按 Esc 不离开角色详情，停靠详情按 Esc 先收起再返回", async () => {
+    localStorage.setItem("liquimod_character_detail_view_mode", "list");
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1280 });
+    render(Page);
+    await screen.findByRole("button", { name: /^流萤/ });
+    await click(/^流萤/);
+    await screen.findAllByRole("switch", { name: /启用 原有外观/ });
+    await waitFor(() => expect(screen.getByRole("separator", { name: "拖拽调节详情面板宽度" })).toBeTruthy());
+
+    const renameButtons = screen.getAllByRole("button", { name: "重命名 原有外观" });
+    await fireEvent.click(renameButtons[0]);
+    const input = await screen.findByLabelText("新名字 原有外观");
+    input.focus();
+    await fireEvent.keyDown(input, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByLabelText("新名字 原有外观")).toBeNull());
+    expect(screen.getByRole("heading", { name: "流萤" })).toBeTruthy();
+
+    await fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("separator", { name: "拖拽调节详情面板宽度" })).toBeNull());
+    expect(screen.getByRole("heading", { name: "流萤" })).toBeTruthy();
+    await fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.getByRole("button", { name: /^流萤/ })).toBeTruthy());
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1024 });
+  });
 });

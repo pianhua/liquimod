@@ -119,9 +119,11 @@
   }
 
   // 当 mod 切换时自动重置面板内部状态并拉取热键绑定与内置图集
-  // 只以 mod.id 作为依赖：回填数据前核对选中 ID，避免晚到的图片/按键响应串到别的 Mod
+  // 只以 modId 作为依赖：后台刷新产生同 id 的新对象时不重置正在进行的重命名/确认
+  // 回填数据前核对选中 ID，避免晚到的图片/按键响应串到别的 Mod
+  let modId = $derived(mod?.id ?? null);
   $effect(() => {
-    const id = mod?.id ?? null;
+    const id = modId;
     let active = true;
     confirming = false;
     renaming = false;
@@ -241,8 +243,12 @@
 
   function onInputKeydown(e: KeyboardEvent) {
     if (e.key === "Enter") {
-      commitRename();
+      e.preventDefault();
+      e.stopPropagation();
+      void commitRename();
     } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
       cancelRename();
     }
   }

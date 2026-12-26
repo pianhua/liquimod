@@ -817,14 +817,10 @@
   }
 
   function handleKeydown(e: KeyboardEvent) {
+    if (document.querySelector("dialog[open]")) return;
     if (e.key === "F10") {
       e.preventDefault();
       refreshGame();
-      return;
-    }
-    if (e.key === "F5") {
-      e.preventDefault();
-      handleRescanLibrary();
       return;
     }
     if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "k" || e.key.toLowerCase() === "f")) {
@@ -834,6 +830,16 @@
         input.focus();
         input.select();
       }
+      return;
+    }
+    // 输入框/可编辑区域内的按键交给控件自行处理，避免 F5 重扫、Alt+方向导航或 Esc 退出当前视图
+    const target = e.target as HTMLElement | null;
+    if (target?.closest?.("input, textarea, select, [contenteditable='true']")) {
+      return;
+    }
+    if (e.key === "F5") {
+      e.preventDefault();
+      handleRescanLibrary();
       return;
     }
     if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {

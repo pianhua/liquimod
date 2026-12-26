@@ -1005,7 +1005,7 @@
   });
 
   $effect(() => {
-    if (detailPaneOpen && overlay && checkedModIds.size === 0 && !contextMenu && !warnDialogOpen) {
+    if (detailPaneOpen && checkedModIds.size === 0 && !contextMenu && !warnDialogOpen) {
       return pushEscHandler(() => {
         void closeDetail();
         return true;
@@ -1025,11 +1025,23 @@
     }).catch(() => {});
 
     function handleKey(e: KeyboardEvent) {
+      // 模态对话框打开时由对话框接管按键，避免触发底层列表的快捷键
+      if (document.querySelector("dialog[open]")) return;
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
         return;
       }
+      const onControl = Boolean(
+        target?.closest?.("button, a, [role='button'], [role='switch'], [role='menuitem'], [role='option']"),
+      );
       if ((e.ctrlKey || e.metaKey) && (e.key === "a" || e.key === "A")) {
+        if (onControl) return;
         e.preventDefault();
         selectAll();
         return;
@@ -1040,6 +1052,8 @@
         return;
       }
       if (e.key === " " && selectedMod && checkedModIds.size <= 1) {
+        // 焦点在按钮/开关上时保留原生 Space 激活，不再误切换“选中行”
+        if (onControl) return;
         e.preventDefault();
         if (!disabledReasonFor(selectedMod) && !pendingFor(selectedMod.id)) {
           toggle(selectedMod, !selectedMod.enabled);
@@ -1047,6 +1061,7 @@
         return;
       }
       if (e.key === "Delete") {
+        if (onControl) return;
         e.preventDefault();
         if (gameRunning) return;
         if (checkedModIds.size > 1) {

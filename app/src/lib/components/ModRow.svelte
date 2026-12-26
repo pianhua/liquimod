@@ -248,8 +248,13 @@
             class="lm-field"
             style="height: 30px; padding: 0 9px; font-size: 13px"
             onkeydown={(e) => {
-              if (e.key === "Enter") commitRename();
-              else if (e.key === "Escape") {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                e.stopPropagation();
+                void commitRename();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
                 cancelled = true;
                 renaming = false;
               }

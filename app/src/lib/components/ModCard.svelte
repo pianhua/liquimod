@@ -137,8 +137,13 @@
           aria-label={`新名字 ${mod.name}`}
           class="lm-field lm-modcard-rename"
           onkeydown={(e) => {
-            if (e.key === "Enter") commitRename();
-            else if (e.key === "Escape") {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              e.stopPropagation();
+              void commitRename();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
               cancelled = true;
               renaming = false;
             }

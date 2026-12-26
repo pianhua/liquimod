@@ -165,4 +165,24 @@ describe("ModDetailPane", () => {
     imagesSpy.mockRestore();
     keysSpy.mockRestore();
   });
+
+  it("后台刷新返回同一 id 的新 Mod 对象时保留正在输入的重命名", async () => {
+    const imagesSpy = vi.spyOn(api, "getModImages").mockResolvedValue([]);
+    const keysSpy = vi.spyOn(api, "getModKeys").mockResolvedValue([]);
+    const p = setup({ mod: { ...mockMod, enabled: false } });
+    await fireEvent.click(screen.getByRole("button", { name: "重命名 Firefly Summer Skin" }));
+    expect(screen.getByLabelText("新名字 Firefly Summer Skin")).toBeTruthy();
+    await p.view.rerender({
+      mod: { ...mockMod, enabled: false, size_bytes: 16 * 1024 * 1024 },
+      categories: [],
+      ontoggle: vi.fn(),
+      onrename: vi.fn(async () => true),
+      onuninstall: vi.fn(async () => {}),
+      onopen: vi.fn(),
+      onmove: vi.fn(),
+    });
+    expect(screen.getByLabelText("新名字 Firefly Summer Skin")).toBeTruthy();
+    imagesSpy.mockRestore();
+    keysSpy.mockRestore();
+  });
 });

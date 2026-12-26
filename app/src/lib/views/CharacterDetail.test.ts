@@ -500,4 +500,32 @@ describe("CharacterDetail", () => {
     await fireEvent.click(screen.getByRole("button", { name: "全部卸载" }));
     await waitFor(() => expect(deleted.sort()).toEqual([82, 83]));
   });
+
+  it("焦点在开关或按钮上按 Space 不切换选中行，列表行上仍可切换", async () => {
+    localStorage.setItem("liquimod_character_detail_view_mode", "list");
+    setViewport(1280);
+    mockedInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_mods") {
+        return [
+          makeMod({ id: 91, name: "Selected Mod", enabled: false }),
+          makeMod({ id: 92, name: "Focused Mod", enabled: false }),
+        ];
+      }
+      if (cmd === "set_mod_enabled") return undefined;
+      if (cmd === "get_characters") return [];
+      return null;
+    });
+    render(CharacterDetail, { props: baseProps() });
+    await waitFor(() => expect(screen.getAllByRole("switch").length).toBeGreaterThan(1));
+    const focusedSwitch = screen.getByRole("switch", { name: "启用 Focused Mod" });
+    focusedSwitch.focus();
+    await fireEvent.keyDown(focusedSwitch, { key: " " });
+    expect(mockedInvoke.mock.calls.filter((c) => c[0] === "set_mod_enabled")).toHaveLength(0);
+
+    await fireEvent.click(screen.getByRole("listitem", { name: "Selected Mod" }));
+    const row = screen.getByRole("listitem", { name: "Selected Mod" });
+    row.focus();
+    await fireEvent.keyDown(row, { key: " " });
+    expect(mockedInvoke).toHaveBeenCalledWith("set_mod_enabled", { id: 91, enabled: true });
+  });
 });
