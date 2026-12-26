@@ -738,7 +738,7 @@
           <div class="lm-setting">
             <div>
               <b>安装后自动启用</b>
-              <p>解压并导入 Mod 成功后，立即创建软链接部署到游戏。</p>
+              <p>解压并导入 Mod 成功后，立即创建 Junction 部署到游戏。</p>
             </div>
             <div>
               <button
@@ -920,7 +920,7 @@
           <div class="lm-setting">
             <div>
               <b>初始化延迟</b>
-              <p>按官方 XXMI 方式写入 d3dx.ini 的 [System]，仅在启动时机过早时调整（默认 500ms）。</p>
+              <p>按官方 XXMI 方式写入 d3dx.ini 的 [System]，仅在启动时机过早时调整（默认 0 ms）。</p>
             </div>
             <div class="lm-delay">
               <input
@@ -1176,16 +1176,6 @@
                 class="lm-outline"
                 onclick={() => config?.library_root && api.openPathInExplorer(config.library_root)}
               >打开仓库</button>
-            </div>
-          </div>
-
-          <div class="lm-setting">
-            <div>
-              <b>本地运行时</b>
-              <p>只创建标准 3Dmigoto 入口，不复制 Mod；运行中受状态限制。</p>
-            </div>
-            <div>
-              <button type="button" class="lm-outline" onclick={handleInitMigoto}>初始化本地运行时</button>
             </div>
           </div>
 

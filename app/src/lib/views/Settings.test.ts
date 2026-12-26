@@ -118,6 +118,17 @@ describe("Settings", () => {
     expect(screen.queryByText("v0.1.0-beta.4")).toBeNull();
   });
 
+  it("文案与部署实现一致且不重复本地运行时入口", async () => {
+    render(Settings, { props: { config, onback: vi.fn(), onchanged: vi.fn() } });
+    expect(screen.getByText(/立即创建 Junction 部署到游戏/)).toBeTruthy();
+    await openTab("游戏与核心");
+    expect(screen.getByText(/默认 0 ms/)).toBeTruthy();
+    await openTab("存储与外部源");
+    expect(screen.queryByText("本地运行时")).toBeNull();
+    expect(screen.queryByRole("button", { name: "初始化本地运行时" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "修复入口" })).toHaveLength(1);
+  });
+
   it("显示目录配置", async () => {
     render(Settings, { props: { config, onback: () => {}, onchanged: () => {} } });
     await openTab("存储与外部源");

@@ -84,7 +84,7 @@
       <EmptyState
         title={mods.length === 0 ? "暂无 Mod" : "没有匹配的 Mod"}
         description={mods.length === 0
-          ? "直接将压缩包（.zip / .7z）拖入窗口即可自动安装至此分类"
+          ? "直接将压缩包（.zip / .7z / .rar）拖入窗口即可自动安装至此分类"
           : "请尝试调整上方筛选状态或搜索关键词"}
         variant={mods.length === 0 ? "lian" : "lookup"}
       />
