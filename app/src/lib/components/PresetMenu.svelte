@@ -75,6 +75,7 @@
       toastError(String(e));
     } finally {
       busy = false;
+      open = false;
       onapplied(); // 成功与部分失败都刷新（后端可能已部分应用）
     }
   }
