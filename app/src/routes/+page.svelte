@@ -426,7 +426,7 @@
       toast(`${res.message} (${modeLabel})`);
     } catch (e) {
       toastError(String(e));
-      if (String(e).includes("未配置")) openSettings();
+      if (String(e).includes("未配置")) openSettings("游戏与核心");
     } finally {
       launchBusy = false;
       launchStage = "";
@@ -439,7 +439,7 @@
       toast(res.message);
     } catch (e) {
       toastError(String(e));
-      if (String(e).includes("未配置")) openSettings();
+      if (String(e).includes("未配置")) openSettings("游戏与核心");
     }
   }
 
