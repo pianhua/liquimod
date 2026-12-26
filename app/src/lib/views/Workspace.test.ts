@@ -60,12 +60,16 @@ beforeEach(() => {
       case "list_categories": return [
         { id: 1, name: "场景", kind: "scene", ord: 1 },
         { id: 2, name: "道具", kind: null, ord: 2 },
+        { id: 3, name: "光锥", kind: "lightcone", ord: 0 },
       ] as never;
-      case "get_characters": return [
-        { internal_name: "Firefly", display_name: "流萤", image: null, total: mods.length, enabled: 0, element: "Fire" },
-        { internal_name: "Himeko", display_name: "姬子", image: null, total: 0, enabled: 0, element: "Fire" },
-        { internal_name: "Acheron", display_name: "黄泉", image: null, total: 1, enabled: 0, element: "Lightning" },
-      ] as never;
+      case "get_characters": {
+        if ((args as { categoryId?: number | null } | undefined)?.categoryId === 3) return [] as never;
+        return [
+          { internal_name: "Firefly", display_name: "流萤", image: null, total: mods.length, enabled: 0, element: "Fire" },
+          { internal_name: "Himeko", display_name: "姬子", image: null, total: 0, enabled: 0, element: "Fire" },
+          { internal_name: "Acheron", display_name: "黄泉", image: null, total: 1, enabled: 0, element: "Lightning" },
+        ] as never;
+      }
       case "list_category_mods": return await categoryMods((args as { categoryId: number }).categoryId) as never;
       case "list_mods": return mods as never;
       case "install_mod":
@@ -159,5 +163,15 @@ describe("主窗口整合", () => {
     await fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.getByRole("button", { name: /^流萤/ })).toBeTruthy());
     Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1024 });
+  });
+
+  it("光锥分类以分类标题展示，空分类给出专属提示", async () => {
+    render(Page);
+    await screen.findByRole("button", { name: /^流萤/ });
+    await click("光锥");
+    await screen.findByRole("heading", { name: "光锥" });
+    expect(screen.getByRole("searchbox")).toHaveAttribute("placeholder", "搜索当前分类");
+    await screen.findByText("此分类暂无 Mod");
+    expect(screen.queryByText("没有匹配的角色")).toBeNull();
   });
 });

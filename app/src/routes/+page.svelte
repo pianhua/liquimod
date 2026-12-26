@@ -61,6 +61,7 @@
   let tabSeq = 0;
 
   let charCatName = $derived(config?.character_category_name ?? "角色");
+  let charGridTitle = $derived(view.kind === "type" ? view.name : charCatName);
   let favCount = $derived(homeCharacters.filter((c) => c.is_favorite).length);
 
   let isCharGrid = $derived.by((): boolean => {
@@ -89,7 +90,7 @@
 
   const searchPlaceholder = $derived.by((): string => {
     if (view.kind === "character") return "搜索当前角色的 Mod";
-    if (view.kind === "type" && !isCharGrid) return "搜索当前分类的 Mod";
+    if (view.kind === "type") return isCharGrid ? "搜索当前分类" : "搜索当前分类的 Mod";
     return "搜索角色";
   });
 
@@ -1055,7 +1056,9 @@
           viewId={viewKey(view)}
           filterMemory={gridFilters}
           favoritesOnly={view.kind === "favorites"}
-          title={charCatName}
+          title={charGridTitle}
+          emptyTitle={view.kind === "type" ? "此分类暂无 Mod" : undefined}
+          emptyDescription={view.kind === "type" ? "导入 Mod 后会显示在这里。" : undefined}
           {gameRunning}
           onimport={openImportMenu}
           onapplied={refresh}

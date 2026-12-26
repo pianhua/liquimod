@@ -22,6 +22,8 @@
     filterMemory = new Map(),
     favoritesOnly = false,
     title = "角色库",
+    emptyTitle = undefined,
+    emptyDescription = undefined,
     gameRunning = false,
     onimport,
     onapplied,
@@ -39,6 +41,8 @@
     filterMemory?: Map<string, { element: string; owned: boolean }>;
     favoritesOnly?: boolean;
     title?: string;
+    emptyTitle?: string;
+    emptyDescription?: string;
     gameRunning?: boolean;
     onimport?: (e: MouseEvent) => void;
     onapplied?: () => void;
@@ -212,6 +216,8 @@
     <EmptyState title="还没有收藏" description="点击角色卡片上的心形图标，收藏常用角色。">
       <button type="button" class="lm-outline" onclick={() => onbrowsehome?.()}>浏览角色库</button>
     </EmptyState>
+  {:else if emptyTitle && characters.length === 0}
+    <EmptyState variant="lian" title={emptyTitle} description={emptyDescription ?? ""} />
   {:else}
     <EmptyState variant="lookup" title="没有匹配的角色" description="试试其他角色名或清除筛选。">
       <button type="button" class="lm-outline" onclick={resetFilters}>清除筛选</button>

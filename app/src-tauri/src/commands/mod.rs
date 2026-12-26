@@ -311,7 +311,8 @@ pub struct StorageMigrationDto {
     pub deployment_warning: Option<String>,
 }
 
-/// 角色网格汇总：支持指定分类（如光锥/立绘/默认皮肤等）。
+/// 角色网格汇总：默认分类返回全部角色；指定实体分类（如光锥/立绘）时仅返回该分类下有 Mod 的角色
+/// 与虚拟「未归属角色 / 通用」卡片。
 pub fn character_summaries(
     lib: &Library,
     game: &dyn Game,
@@ -333,6 +334,9 @@ pub fn character_summaries(
                     }
             })
             .collect();
+        if category_id.is_some() && group.is_empty() {
+            continue;
+        }
         let is_fav = fav_set.contains(c.internal_name.as_str());
         out.push(summary(
             c,
@@ -1483,6 +1487,23 @@ mod tests {
             .find(|x| x.internal_name == "Acheron")
             .unwrap();
         assert_eq!(cat_acheron.total, 1);
+    }
+
+    #[test]
+    fn summaries_in_fixed_category_only_list_roles_with_mods() {
+        let (_d, lib) = temp_lib();
+        let src = tempfile::tempdir().unwrap();
+        lib.add_folder(src.path(), "Acheron", "M1").unwrap();
+        lib.add_folder(src.path(), "lightcone", "L1").unwrap();
+        sync_mod_categories(&lib, Hsr::shared()).unwrap();
+        let lc = lib.db.category_id_by_kind("lightcone").unwrap().unwrap();
+        let out = character_summaries(&lib, Hsr::shared(), Some(lc), &[]).unwrap();
+        assert!(!out.iter().any(|c| c.internal_name == "Acheron"));
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].internal_name, "others");
+        assert_eq!(out[0].total, 1);
+        let home = character_summaries(&lib, Hsr::shared(), None, &[]).unwrap();
+        assert_eq!(home.len(), Hsr::shared().characters().len());
     }
 
     #[test]
