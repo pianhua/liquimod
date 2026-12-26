@@ -7,7 +7,7 @@
     type ModDeploymentState,
     type ModDiagnosticDto,
   } from "$lib/api";
-  import { toast } from "$lib/toast.svelte";
+  import { toast, toastError } from "$lib/toast.svelte";
   import PageHeading from "$lib/components/PageHeading.svelte";
   import {
     IconAlertCircle,
@@ -163,14 +163,14 @@
       if (result.remaining_attention === 0 && result.pending_operations === 0) {
         toast(`部署对账完成：已处理 ${result.repaired_mods} 个 Mod`);
       } else {
-        toast(
+        toastError(
           `已检查 ${result.attempted_mods} 个 Mod，修复 ${result.repaired_mods} 个；仍有 ${result.remaining_attention} 个需处理`,
         );
       }
       await refresh(false);
       onchanged();
     } catch (e) {
-      toast(`部署修复失败：${e}`);
+      toastError(`部署修复失败：${e}`);
     } finally {
       repairBusy = false;
     }
@@ -182,7 +182,7 @@
     try {
       await api.openModFolder(mod.id);
     } catch (e) {
-      toast(`无法打开源目录：${e}`);
+      toastError(`无法打开源目录：${e}`);
     } finally {
       pathBusy = null;
     }
@@ -195,7 +195,7 @@
     try {
       await api.openPathInExplorer(path);
     } catch (e) {
-      toast(`无法打开 Mods 目录：${e}`);
+      toastError(`无法打开 Mods 目录：${e}`);
     } finally {
       pathBusy = null;
     }

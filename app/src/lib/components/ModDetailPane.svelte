@@ -8,7 +8,7 @@
     type ModKeyBindingDto,
     type ModImageDto,
   } from "$lib/api";
-  import { toast } from "$lib/toast.svelte";
+  import { toast, toastError } from "$lib/toast.svelte";
   import { portraitVars } from "$lib/portraits";
   import OrbitArt from "./OrbitArt.svelte";
   import Toggle from "./Toggle.svelte";
@@ -103,7 +103,7 @@
   async function selectVariant(value: string | null) {
     if (!mod || busy || variantLocked || value === (mod.active_variant ?? null)) return;
     if (isExternal) {
-      toast("外部 Mod 为只读来源，不能在库内改写文件变体");
+      toastError("外部 Mod 为只读来源，不能在库内改写文件变体");
       return;
     }
     busy = true;
@@ -112,7 +112,7 @@
       onmodchange?.({ active_variant: value });
       toast(`已切换变体：${value || "默认资源"}`);
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
     }
@@ -267,7 +267,7 @@
   async function openModFolder() {
     if (!mod) return;
     if (sourceOffline) {
-      toast("外部 Mod 源目录当前不可访问");
+      toastError("外部 Mod 源目录当前不可访问");
       return;
     }
     try {
@@ -280,7 +280,7 @@
   async function pickCustomCover() {
     if (!mod || busy) return;
     if (isExternal) {
-      toast("外部 Mod 为只读来源，不能写入自定义封面");
+      toastError("外部 Mod 为只读来源，不能写入自定义封面");
       return;
     }
     try {
@@ -298,7 +298,7 @@
         toast("已更换 Mod 封面");
       }
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
     }
@@ -307,7 +307,7 @@
   async function setCoverFromGallery(img: ModImageDto) {
     if (!mod || busy) return;
     if (isExternal) {
-      toast("外部 Mod 为只读来源，不能写入封面");
+      toastError("外部 Mod 为只读来源，不能写入封面");
       return;
     }
     busy = true;
@@ -318,7 +318,7 @@
       images = updatedImgs;
       toast(`已将「${img.filename}」设为 Mod 封面`);
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
     }
@@ -327,7 +327,7 @@
   async function resetCover() {
     if (!mod || busy) return;
     if (isExternal) {
-      toast("外部 Mod 为只读来源，不能修改封面");
+      toastError("外部 Mod 为只读来源，不能修改封面");
       return;
     }
     busy = true;
@@ -338,7 +338,7 @@
       images = updatedImgs;
       toast("已恢复 Mod 默认封面");
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
     }

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { toast, toasts } from "./toast.svelte";
+import { toast, toastError, toasts } from "./toast.svelte";
 
 describe("toast store", () => {
   beforeEach(() => {
@@ -27,5 +27,10 @@ describe("toast store", () => {
     toast("normal", 1000);
     expect(toasts[0].kind).toBe("warn");
     expect(toasts[1].kind).toBe("info");
+  });
+
+  it("toastError 显式记录 warning 类型", () => {
+    toastError("失败", 1000);
+    expect(toasts[0].kind).toBe("warn");
   });
 });

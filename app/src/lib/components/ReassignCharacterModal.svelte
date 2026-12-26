@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { pushEscHandler } from "$lib/esc";
-  import { toast } from "$lib/toast.svelte";
+  import { toast, toastError } from "$lib/toast.svelte";
   import { portraitVars } from "$lib/portraits";
   import {
     api,
@@ -82,7 +82,7 @@
       onReassigned(target);
       onClose();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       isSubmitting = false;
     }

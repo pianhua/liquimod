@@ -35,4 +35,13 @@ describe("Toast 组件", () => {
     });
     expect(screen.getByRole("status").classList.contains("lm-warning")).toBe(true);
   });
+
+  it("成功文案包含否定词时仍保持普通样式", async () => {
+    toasts.length = 0;
+    render(Toast);
+    await act(() => {
+      toast("已解除外部 Mod 源连接，源文件未删除");
+    });
+    expect(screen.getByRole("status").classList.contains("lm-warning")).toBe(false);
+  });
 });

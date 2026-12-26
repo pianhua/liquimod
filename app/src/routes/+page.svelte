@@ -11,7 +11,7 @@
     type ModDto,
     type CharacterSortOption,
   } from "$lib/api";
-  import { toast } from "$lib/toast.svelte";
+  import { toast, toastError } from "$lib/toast.svelte";
   import { applyTheme } from "$lib/theme";
   import { viewKey, type EnabledFilter, type ModSort, type View } from "$lib/view";
   import { dispatchEscape } from "$lib/esc";
@@ -335,7 +335,7 @@
       await api.setModEnabled(m.id, next);
       m.enabled = next;
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -345,7 +345,7 @@
       m.name = name;
       return true;
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
       return false;
     }
   }
@@ -380,7 +380,7 @@
       await api.uninstallMod(m.id);
       await refresh();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -388,7 +388,7 @@
     try {
       await api.openModFolder(m.id);
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -397,7 +397,7 @@
       await api.setModCategory(m.id, categoryId);
       await refresh();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -407,7 +407,7 @@
       config = await api.setWorkMode(mode);
       toast(mode === "dev" ? "已切换为抓取模式" : "已切换为游玩模式");
     } catch (e) {
-      toast("切换模式失败：" + e);
+      toastError("切换模式失败：" + e);
     }
   }
 
@@ -424,7 +424,7 @@
       const modeLabel = config?.work_mode === "dev" ? "抓取模式" : "游玩模式";
       toast(`${res.message} (${modeLabel})`);
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
       if (String(e).includes("未配置")) openSettings();
     } finally {
       launchBusy = false;
@@ -437,7 +437,7 @@
       const res = await api.launchGameNative();
       toast(res.message);
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
       if (String(e).includes("未配置")) openSettings();
     }
   }
@@ -447,7 +447,7 @@
       const res = await api.launchOfficialLauncher();
       toast(res.message);
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -456,7 +456,7 @@
       await api.triggerRefreshGame();
       toast("已发送 F10 游戏刷新信号");
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -469,7 +469,7 @@
 
   function requireTauri(): boolean {
     if (isTauri()) return true;
-    toast("浏览器预览不支持原生文件选择，请在桌面版操作");
+    toastError("浏览器预览不支持原生文件选择，请在桌面版操作");
     return false;
   }
 
@@ -477,7 +477,7 @@
 
   function canImport(): boolean {
     if (!gameRunning) return true;
-    toast(importLockedMessage);
+    toastError(importLockedMessage);
     return false;
   }
 
@@ -495,7 +495,7 @@
       const paths = Array.isArray(selected) ? selected : [selected];
       enqueueInstalls(paths, target, refreshLibrary);
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -508,7 +508,7 @@
       const paths = Array.isArray(selected) ? selected : [selected];
       enqueueInstalls(paths, target, refreshLibrary);
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -525,7 +525,7 @@
         externalTargetOpen = true;
       }
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -534,13 +534,13 @@
     try {
       const res = await api.connectExternalMod(path, target);
       if (res.status === "needs_password") {
-        toast("外部目录需要密码，暂不支持");
+        toastError("外部目录需要密码，暂不支持");
         return;
       }
       toast(`已连接外部目录：${res.character}`);
       await refreshLibrary();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -574,7 +574,7 @@
       await refresh();
       toast(`已新建分类「${name}」`);
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -608,7 +608,7 @@
       await api.moveCategory(c.id, delta);
       await refresh();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -624,7 +624,7 @@
       await refresh();
       toast("已重命名为「" + name + "」");
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -644,7 +644,7 @@
       await refresh();
       toast("已删除分类「" + target.name + "」，其中的 Mod 已回到角色库");
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       categoryTarget = null;
     }
@@ -659,7 +659,7 @@
         localStorage.setItem("liquimod_theme", config.theme);
       } catch {}
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -671,7 +671,7 @@
       toast(`全库已对齐：+${res.added} / -${res.removed}`);
       await refreshLibrary();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -691,7 +691,7 @@
               toast(next ? `已收藏 ${c.display_name}` : `已取消收藏 ${c.display_name}`);
               await refresh();
             } catch (err) {
-              toast(String(err));
+              toastError(String(err));
             }
           },
         },
@@ -719,7 +719,7 @@
               toast(`已为 ${c.display_name} 启用 ${count} 个 Mod`);
               await refresh();
             } catch (err) {
-              toast(String(err));
+              toastError(String(err));
             }
           },
         },
@@ -740,7 +740,7 @@
               toast(`已为 ${c.display_name} 禁用 ${count} 个 Mod`);
               await refresh();
             } catch (err) {
-              toast(String(err));
+              toastError(String(err));
             }
           },
         },
@@ -918,7 +918,7 @@
         })
         .catch((e) => {
           console.error("[file-drop] native listener registration failed", e);
-          toast("系统拖放不可用，请使用「导入 Mod」按钮选择 Mod 压缩包");
+          toastError("系统拖放不可用，请使用「导入 Mod」按钮选择 Mod 压缩包");
         });
     });
     let unlistenChanged: (() => void) | undefined;
@@ -939,7 +939,8 @@
       .catch(() => {});
     listen<string>("liquimod-toast", (e) => {
       if (cancelled) return;
-      toast(e.payload);
+      if (/失败|损坏|无法|不能|不支持|未配置/.test(e.payload)) toastError(e.payload);
+      else toast(e.payload);
     })
       .then((u) => {
         if (cancelled) u();

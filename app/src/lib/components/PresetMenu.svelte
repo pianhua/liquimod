@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, type PresetDto } from "$lib/api";
-  import { toast } from "$lib/toast.svelte";
+  import { toast, toastError } from "$lib/toast.svelte";
   import { pushEscHandler, registerPopover, notifyPopoverOpened } from "$lib/esc";
   import { IconBookmark, IconClose } from "$lib/components/icons";
 
@@ -41,7 +41,7 @@
     try {
       presets = await api.listPresets();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -60,7 +60,7 @@
       await load();
       toast(`已保存预设「${name}」`);
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
     }
@@ -72,7 +72,7 @@
     try {
       await api.applyPreset(p.id, p.name);
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
       onapplied(); // 成功与部分失败都刷新（后端可能已部分应用）
@@ -86,7 +86,7 @@
       await api.deletePreset(p.id);
       await load();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
     }

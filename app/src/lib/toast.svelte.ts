@@ -34,3 +34,8 @@ export function toast(message: string, durationMs = 4000, kind: ToastKind = "inf
   }, durationMs);
   timers.set(id, timer);
 }
+
+/** 展示一条警告或错误 Toast。 */
+export function toastError(message: string, durationMs = 4000): void {
+  toast(message, durationMs, "warn");
+}

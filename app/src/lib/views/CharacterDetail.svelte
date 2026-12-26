@@ -28,7 +28,7 @@
   import PresetMenu from "$lib/components/PresetMenu.svelte";
   import { portraitVars } from "$lib/portraits";
   import { open } from "@tauri-apps/plugin-dialog";
-  import { toast } from "$lib/toast.svelte";
+  import { toast, toastError } from "$lib/toast.svelte";
   import { pushEscHandler } from "$lib/esc";
   import { enqueueInstalls } from "$lib/install.svelte";
   import ReassignCharacterModal from "$lib/components/ReassignCharacterModal.svelte";
@@ -440,7 +440,7 @@
     if (failed === 0) {
       toast(`已批量启用 ${success} 个 Mod`);
     } else {
-      toast(`已启用 ${success} 个 Mod，${failed} 个失败`);
+      toastError(`已启用 ${success} 个 Mod，${failed} 个失败`);
     }
     onconfigured();
   }
@@ -462,7 +462,7 @@
     if (failed === 0) {
       toast(`已批量禁用 ${success} 个 Mod`);
     } else {
-      toast(`已禁用 ${success} 个 Mod，${failed} 个失败`);
+      toastError(`已禁用 ${success} 个 Mod，${failed} 个失败`);
     }
     onconfigured();
   }
@@ -484,7 +484,7 @@
     if (failed === 0) {
       toast(`已批量移动 ${success} 个 Mod 分类`);
     } else {
-      toast(`已移动 ${success} 个 Mod 分类，${failed} 个失败`);
+      toastError(`已移动 ${success} 个 Mod 分类，${failed} 个失败`);
     }
     await refreshMods();
   }
@@ -505,7 +505,7 @@
     if (failed === 0) {
       toast(`已成功卸载 ${success} 个 Mod`);
     } else {
-      toast(`已卸载 ${success} 个 Mod，${failed} 个失败`);
+      toastError(`已卸载 ${success} 个 Mod，${failed} 个失败`);
     }
     clearSelection();
     await refreshMods();
@@ -585,7 +585,7 @@
     if (failed === 0) {
       toast(`已批量启用 ${success} 个 Mod`);
     } else {
-      toast(`已启用 ${success} 个 Mod，${failed} 个失败`);
+      toastError(`已启用 ${success} 个 Mod，${failed} 个失败`);
     }
     onconfigured();
   }
@@ -608,7 +608,7 @@
     if (failed === 0) {
       toast(`已批量禁用 ${success} 个 Mod`);
     } else {
-      toast(`已禁用 ${success} 个 Mod，${failed} 个失败`);
+      toastError(`已禁用 ${success} 个 Mod，${failed} 个失败`);
     }
     onconfigured();
   }
@@ -879,7 +879,7 @@
       mod.is_favorite = next;
       toast(next ? `已将「${mod.name}」标为喜爱并置顶` : `已取消「${mod.name}」的喜爱`);
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -956,7 +956,7 @@
           await api.reorderMods(fullIds);
           toast("已更新 Mod 自定义排序");
         } catch (err) {
-          toast(String(err));
+          toastError(String(err));
           await refreshMods();
         }
       } else {
@@ -1123,7 +1123,7 @@
         enqueueInstalls(paths, character.internal_name, refreshMods);
       }
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -1139,13 +1139,13 @@
         enqueueInstalls(paths, character.internal_name, refreshMods);
       }
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
   async function handleConnectFolder() {
     if (!isTauri()) {
-      toast("浏览器预览不支持原生目录选择，请在桌面版操作");
+      toastError("浏览器预览不支持原生目录选择，请在桌面版操作");
       return;
     }
     try {
@@ -1171,10 +1171,10 @@
       if (failures.length === 0) {
         toast(`已连接 ${connected} 个外部 Mod，源文件不会被复制`);
       } else {
-        toast(`已连接 ${connected} 个，${failures.length} 个失败：${failures[0]}`);
+        toastError(`已连接 ${connected} 个，${failures.length} 个失败：${failures[0]}`);
       }
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 </script>

@@ -1,15 +1,11 @@
 <script lang="ts">
   import { toasts } from "$lib/toast.svelte";
   import { IconCheckCircle, IconAlertTriangle } from "$lib/components/icons";
-
-  function looksWarn(message: string): boolean {
-    return /失败|错误|不能|未/.test(message);
-  }
 </script>
 
 <div class="lm-toast-stack" aria-live="polite">
   {#each toasts as t (t.id)}
-    {@const warn = t.kind === "warn" || looksWarn(t.message)}
+    {@const warn = t.kind === "warn"}
     <div class="lm-toast lm-visible" class:lm-warning={warn} role="status">
       {#if warn}
         <IconAlertTriangle size={15} />

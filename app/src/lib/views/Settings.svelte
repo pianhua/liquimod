@@ -10,7 +10,7 @@
     type CorePackageStatusDto,
   } from "$lib/api";
   import { applyTheme } from "$lib/theme";
-  import { toast } from "$lib/toast.svelte";
+  import { toast, toastError } from "$lib/toast.svelte";
   import { open } from "@tauri-apps/plugin-dialog";
   import PageHeading from "$lib/components/PageHeading.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
@@ -130,7 +130,7 @@
       try {
         passwords = await api.listPasswords();
       } catch (e) {
-        toast(String(e));
+        toastError(String(e));
       }
       try {
         logText = await api.readLog();
@@ -195,7 +195,7 @@
       applyTheme(c.theme);
       onchanged();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -207,7 +207,7 @@
       toast("已更新分类名称");
       onchanged();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -216,7 +216,7 @@
       await api.setAutoEnable(next);
       onchanged();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -225,7 +225,7 @@
       await api.setWarnMultipleMods(next);
       onchanged();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -233,7 +233,7 @@
     try {
       logText = await api.readLog();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -252,14 +252,14 @@
       await navigator.clipboard.writeText(formatLog(logText));
       toast("日志已复制");
     } catch {
-      toast("复制失败");
+      toastError("复制失败");
     }
   }
 
   async function addModSource() {
     if (sourceBusy) return;
     if (!isTauri()) {
-      toast("浏览器预览不支持原生目录选择，请在桌面版操作");
+      toastError("浏览器预览不支持原生目录选择，请在桌面版操作");
       return;
     }
     try {
@@ -270,7 +270,7 @@
       toast("外部 Mod 源已连接；源文件不会被复制或删除");
       onchanged();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       sourceBusy = false;
     }
@@ -284,7 +284,7 @@
       toast("已解除外部 Mod 源连接，源文件未删除");
       onchanged();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       sourceBusy = false;
     }
@@ -314,14 +314,14 @@
     try {
       storageInfo = await api.getStorageInfo();
     } catch (e) {
-      toast(`读取存储信息失败：${e}`);
+      toastError(`读取存储信息失败：${e}`);
     }
   }
 
   async function pickStorageRoot() {
     if (storageBusy) return;
     if (!isTauri()) {
-      toast("浏览器预览不支持原生目录选择，请在桌面版操作");
+      toastError("浏览器预览不支持原生目录选择，请在桌面版操作");
       return;
     }
     try {
@@ -330,7 +330,7 @@
       migrateTarget = path;
       migrateConfirmOpen = true;
     } catch (e) {
-      toast(`存储迁移失败：${e}`);
+      toastError(`存储迁移失败：${e}`);
     }
   }
 
@@ -345,7 +345,7 @@
       await loadStorageInfo();
       onchanged();
     } catch (e) {
-      toast(`存储迁移失败：${e}`);
+      toastError(`存储迁移失败：${e}`);
     } finally {
       storageBusy = false;
     }
@@ -369,7 +369,7 @@
       await loadStorageInfo();
       onchanged();
     } catch (e) {
-      toast(`清理旧仓库失败：${e}`);
+      toastError(`清理旧仓库失败：${e}`);
     } finally {
       storageBusy = false;
     }
@@ -377,7 +377,7 @@
 
   async function pickExe(which: "game") {
     if (!isTauri()) {
-      toast("浏览器预览不支持原生文件选择，请在桌面版操作");
+      toastError("浏览器预览不支持原生文件选择，请在桌面版操作");
       return;
     }
     try {
@@ -393,7 +393,7 @@
         onchanged();
       }
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -405,7 +405,7 @@
       toast(`全库扫描完成：新增 ${res.added} 个，移除 ${res.removed} 个`);
       onchanged();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
     }
@@ -418,7 +418,7 @@
       const count = await api.cleanCache();
       toast(`已清理 ${count} 个无用封面缓存`);
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
     }
@@ -433,7 +433,7 @@
       toast("Mod 部署已重新对账");
       onchanged();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
     }
@@ -443,7 +443,7 @@
     try {
       await api.openWebView2Download();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -453,7 +453,7 @@
       await navigator.clipboard.writeText(diagStatus.defender_command);
       toast("Defender 排除命令已复制");
     } catch {
-      toast("复制失败，请手动选择命令");
+      toastError("复制失败，请手动选择命令");
     }
   }
 
@@ -487,7 +487,7 @@
         toast(`当前星铁数据已是最新版本 (${res.local_version || "内嵌"})`);
       }
     } catch (e) {
-      toast(`检查更新失败：${e}`);
+      toastError(`检查更新失败：${e}`);
     } finally {
       checkingUpdate = false;
     }
@@ -510,7 +510,7 @@
       toast(`星铁角色数据同步完成！版本: ${res.version}`);
       onchanged();
     } catch (e) {
-      toast(`数据同步失败：${e}`);
+      toastError(`数据同步失败：${e}`);
     } finally {
       syncing = false;
       setTimeout(() => {
@@ -547,10 +547,10 @@
         diagStatus = await api.getDiagnosticStatus().catch(() => null);
         onchanged();
       } else {
-        toast("未能在常见目录或运行日志中找到 StarRail.exe，请手动选择");
+        toastError("未能在常见目录或运行日志中找到 StarRail.exe，请手动选择");
       }
     } catch (e) {
-      toast(`探测失败：${e}`);
+      toastError(`探测失败：${e}`);
     } finally {
       detectingGame = false;
     }
@@ -563,7 +563,7 @@
       diagStatus = await api.getDiagnosticStatus().catch(() => null);
       onchanged();
     } catch (e) {
-      toast(`切换失败：${e}`);
+      toastError(`切换失败：${e}`);
     }
   }
 
@@ -579,7 +579,7 @@
         toast(`✨ 查找到 SRMI 最新 Release：${rel.tag_name || rel.name}`);
       }
     } catch (e) {
-      toast(`检查 SRMI 更新失败：${e}`);
+      toastError(`检查 SRMI 更新失败：${e}`);
     } finally {
       checkingSrmi = false;
     }
@@ -596,7 +596,7 @@
       xxmiRelease = await api.checkXxmiUpdate();
       toast(`XXMI 官方套件：${xxmiRelease.tag_name || xxmiRelease.name}`);
     } catch (e) {
-      toast(`检查 XXMI 更新失败：${e}`);
+      toastError(`检查 XXMI 更新失败：${e}`);
     } finally {
       checkingXxmi = false;
     }
@@ -612,7 +612,7 @@
       toast(`${packageName} 官方核心已安装并完成签名校验`);
       onchanged();
     } catch (e) {
-      toast(`${packageName} 核心安装失败：${e}`);
+      toastError(`${packageName} 核心安装失败：${e}`);
     } finally {
       installingCore = null;
     }
@@ -620,7 +620,7 @@
 
   async function handleMigrateOldMigoto() {
     if (!isTauri()) {
-      toast("浏览器预览不支持原生目录选择，请在桌面版操作");
+      toastError("浏览器预览不支持原生目录选择，请在桌面版操作");
       return;
     }
     try {
@@ -634,7 +634,7 @@
         onchanged();
       }
     } catch (e) {
-      toast(`迁移失败：${e}`);
+      toastError(`迁移失败：${e}`);
     }
   }
 
@@ -644,7 +644,7 @@
       toast("已保存注入延迟设置");
       onchanged();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -655,7 +655,7 @@
       toast("已保存云端与镜像加速设置");
       onchanged();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -669,7 +669,7 @@
       passwords = await api.listPasswords();
       toast("已添加解压密码");
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
     }
@@ -683,7 +683,7 @@
       passwords = await api.listPasswords();
       toast("已移除解压密码");
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
     }
