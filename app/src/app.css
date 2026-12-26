@@ -25,6 +25,8 @@
   --lm-selected: #78dfbc1c;
   --lm-warn: #f3ba67;
   --lm-bad: #fc8684;
+  /* 信息条（游戏运行中、中性状态）专用，避免与主操作强调色混用 */
+  --lm-info: #8cc8ea;
   --lm-shadow: 0 12px 38px #0005, 0 1px 6px #0003;
   --lm-veil: #080b0d7a;
 }
@@ -50,6 +52,7 @@ html[data-theme="light"] {
   --lm-selected: #20856715;
   --lm-warn: #9e610b;
   --lm-bad: #bf3a3a;
+  --lm-info: #2b6a8f;
   --lm-shadow: 0 10px 40px #12243218, 0 2px 7px #1224320d;
   --lm-veil: #24353b3d;
 }
@@ -172,6 +175,15 @@ input[type="search"]::-webkit-search-decoration {
 }@container (max-width:668px){.lm-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.lm-element, .lm-sort span, .lm-hot kbd, .lm-meta, .lm-check{display:none}.lm-subnav{width:135px;padding:12px 5px}.lm-subnav .lm-navitem{padding:0 6px;gap:5px}.lm-setting{align-items:flex-start;flex-direction:column}.lm-setting>div:last-child{max-width:100%}
 }@media(max-width:820px){.lm-search{position:static;transform:none;width:auto;flex:1;max-width:270px}.lm-search kbd, .lm-history, .lm-vline, .lm-right .lm-vline~button{display:none}.lm-app{--lm-side:64px}.lm-brand{justify-content:center;padding:0}.lm-brand .lm-icon{margin:0}.lm-nav .lm-navitem{padding:0;justify-content:center}.lm-brand strong, .lm-brand img, .lm-navlabel, .lm-navitem span, .lm-navitem small, .lm-launcher>b, .lm-mode, .lm-caret, .lm-start span, .lm-orbit{display:none}.lm-launcher{padding:8px 12px 14px}.lm-start{border-radius:8px}
 }@container (max-width:490px){.lm-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.lm-heading{flex-wrap:wrap;height:auto;padding-block:14px;gap:6px}.lm-heading h1{font-size:18px}.lm-sort svg:last-child, .lm-actions .lm-vline, .lm-avatar{display:none}.lm-actions{flex-wrap:wrap}.lm-actions .lm-primary{padding:0 9px}.lm-caption{font-size:13px;padding:0 8px}.lm-filters{overflow:auto}.lm-el{flex:none}.lm-inspector{max-width:100%}.lm-settings{flex-direction:column}.lm-subnav{display:flex;width:100%;overflow:auto;flex:none}.lm-subnav .lm-navitem{width:auto}.lm-listing .lm-art{width:44px;height:44px}.lm-choose{gap:7px}.lm-listing .lm-badge{display:none}
+}
+
+/* 页内信息条容器：与页面左右留白对齐，多条按顺序堆叠 */
+.lm-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: none;
+  margin: 12px var(--lm-edge) 0;
 }
 
 /* 基线工具类：看图浮层等 Tailwind 混排区域仍在使用，视觉重写时保留 */

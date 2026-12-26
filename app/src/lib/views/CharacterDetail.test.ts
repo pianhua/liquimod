@@ -142,7 +142,8 @@ describe("CharacterDetail", () => {
       return null;
     });
     render(CharacterDetail, { props: baseProps({ modsDirConfigured: false }) });
-    await waitFor(() => expect(screen.getByText("配置目录")).toBeTruthy());
+    expect(await screen.findByText("尚未配置 3Dmigoto Mods 目录")).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole("button", { name: "配置目录" })).toBeTruthy());
     expect(screen.queryByText("选择目录")).toBeNull();
     const sw = (await screen.findAllByRole("switch"))[0];
     expect(sw.hasAttribute("disabled")).toBe(true);
@@ -165,7 +166,7 @@ describe("CharacterDetail", () => {
     expect(screen.queryByText("Summer Bikini")).toBeNull();
   });
 
-  it("多个 Mod 启用时显示可点击风险标签，点击说明风险且不再提供互斥模式", async () => {
+  it("多个 Mod 启用时显示内联信息条，点击了解风险打开说明且不再提供互斥模式", async () => {
     mockedInvoke.mockImplementation(async (cmd: string) => {
       if (cmd === "list_mods") {
         return [
@@ -177,10 +178,29 @@ describe("CharacterDetail", () => {
       return null;
     });
     render(CharacterDetail, { props: baseProps({ warnMultipleEnabled: true }) });
-    const warning = await screen.findByRole("button", { name: /2 个 Mod 同时启用/ });
+    expect(await screen.findByText("已同时启用 2 个 Mod")).toBeTruthy();
+    expect(screen.queryByText("多 Mod")).toBeNull();
     expect(screen.queryByText("单选互斥换装")).toBeNull();
-    await fireEvent.click(warning);
-    await waitFor(() => expect(screen.getByText(/2 个 Mod 同时启用/)).toBeTruthy());
+    await fireEvent.click(screen.getByRole("button", { name: "了解风险" }));
+    await waitFor(() => expect(screen.getByText(/2 个 Mod 同时启用，可能修改相同的外观或材质/)).toBeTruthy());
+  });
+
+  it("外部源离线时显示汇总信息条并禁用对应开关", async () => {
+    mockedInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_mods") {
+        return [
+          makeMod({ id: 41, name: "外部外观", storage_kind: "external", source_available: false }),
+          makeMod({ id: 42, name: "离线外观", storage_kind: "external", source_available: false }),
+        ];
+      }
+      if (cmd === "get_characters") return [];
+      return null;
+    });
+    render(CharacterDetail, { props: baseProps() });
+    expect(await screen.findByText("2 个外部 Mod 的源目录不可用")).toBeTruthy();
+    const sw = (await screen.findAllByRole("switch"))[0];
+    expect(sw.hasAttribute("disabled")).toBe(true);
+    expect(sw.getAttribute("title")).toBe("外部源离线");
   });
 
   it("游戏运行期间保留启停但禁用导入与文件变更操作", async () => {

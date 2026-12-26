@@ -25,6 +25,7 @@
   import EmptyState from "$lib/components/EmptyState.svelte";
   import MenuPopover, { type MenuOption } from "$lib/components/MenuPopover.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
+  import InlineNotice from "$lib/components/InlineNotice.svelte";
   import PresetMenu from "$lib/components/PresetMenu.svelte";
   import { portraitVars } from "$lib/portraits";
   import { open } from "@tauri-apps/plugin-dialog";
@@ -34,7 +35,6 @@
   import ReassignCharacterModal from "$lib/components/ReassignCharacterModal.svelte";
   import BatchActionBar from "$lib/components/BatchActionBar.svelte";
   import {
-    IconAlertTriangle,
     IconGrid,
     IconList,
   } from "$lib/components/icons";
@@ -290,6 +290,9 @@
 
   let shown = $derived(sortMods(filterMods(mods, query, enabledFilter), sort));
   let enabledCount = $derived(mods.filter((mod) => mod.enabled).length);
+  let offlineCount = $derived(
+    mods.filter((mod) => mod.storage_kind === "external" && mod.source_available === false).length,
+  );
   let selectedMod = $derived(
     shown.find((m) => m.id === selectedModId) ?? (shown.length > 0 ? shown[0] : null)
   );
@@ -1193,18 +1196,6 @@
 
     {#snippet meta()}
       <span>{mods.length} 个 Mod · {enabledCount} 已启用</span>
-      {#if warnMultipleEnabled && enabledCount > 1}
-        <button
-          type="button"
-          class="lm-plain lm-warnText"
-          title="已同时启用多个 Mod，可能互相影响"
-          aria-label={`${enabledCount} 个 Mod 同时启用，查看风险说明`}
-          onclick={() => (warnDialogOpen = true)}
-        >
-          <IconAlertTriangle size={14} />
-          <span>多 Mod</span>
-        </button>
-      {/if}
     {/snippet}
 
     {#snippet actions()}
@@ -1281,6 +1272,40 @@
     {/snippet}
   </PageHeading>
 
+  {#if !modsDirConfigured || (warnMultipleEnabled && enabledCount > 1) || offlineCount > 0}
+    <div class="lm-notices">
+      {#if !modsDirConfigured}
+        <InlineNotice
+          tone="warn"
+          title="尚未配置 3Dmigoto Mods 目录"
+          detail="Mod 启停与部署暂不可用；请选择目录完成配置。"
+        >
+          {#snippet actions()}
+            <button type="button" class="lm-outline" onclick={pickModsDir}>配置目录</button>
+          {/snippet}
+        </InlineNotice>
+      {/if}
+      {#if warnMultipleEnabled && enabledCount > 1}
+        <InlineNotice
+          tone="warn"
+          title={`已同时启用 ${enabledCount} 个 Mod`}
+          detail="多个 Mod 可能修改相同的外观或材质；画面异常时可在列表中依次禁用以排查。"
+        >
+          {#snippet actions()}
+            <button type="button" class="lm-outline" onclick={() => (warnDialogOpen = true)}>了解风险</button>
+          {/snippet}
+        </InlineNotice>
+      {/if}
+      {#if offlineCount > 0}
+        <InlineNotice
+          tone="warn"
+          title={`${offlineCount} 个外部 Mod 的源目录不可用`}
+          detail="恢复源目录或盘符后，才能再次启用或打开这些 Mod。"
+        />
+      {/if}
+    </div>
+  {/if}
+
   <div class="lm-split">
     <div
       bind:this={dragOverlayHostEl}
@@ -1290,19 +1315,7 @@
     >
       <div class="lm-filters">
         <EnabledFilterChips bind:value={enabledFilter} />
-        {#if !modsDirConfigured}
-          <button
-            type="button"
-            class="lm-plain lm-warning"
-            title="未配置 3Dmigoto Mods 目录，点击选择目录"
-            onclick={pickModsDir}
-          >
-            <IconAlertTriangle size={14} />
-            <span>配置目录</span>
-          </button>
-        {:else}
-          <small>{shown.length} / {mods.length}</small>
-        {/if}
+        <small>{shown.length} / {mods.length}</small>
       </div>
 
       {#if error}

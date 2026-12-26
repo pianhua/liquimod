@@ -1,0 +1,485 @@
+<script lang="ts">
+  import { tick } from "svelte";
+  import type { CategoryDto, CharacterSummary, ModIndexDto } from "$lib/api";
+  import type { View } from "$lib/view";
+  import {
+    buildSearchResults,
+    SEARCH_SCOPES,
+    searchHeading,
+    type SearchAction,
+    type SearchIconKey,
+    type SearchResult,
+    type SearchScope,
+  } from "$lib/search";
+  import {
+    IconSearch,
+    IconUser,
+    IconPackage,
+    IconFolder,
+    IconHome,
+    IconHeart,
+    IconSettings,
+    IconShieldCheck,
+    IconSun,
+    IconRefresh,
+  } from "$lib/components/icons";
+
+  let {
+    open = $bindable(false),
+    characters = [],
+    categories = [],
+    mods = [],
+    actions = [],
+    loading = false,
+    loadError = "",
+    onnavigate = () => {},
+  }: {
+    open?: boolean;
+    characters?: CharacterSummary[];
+    categories?: CategoryDto[];
+    mods?: ModIndexDto[];
+    actions?: SearchAction[];
+    loading?: boolean;
+    loadError?: string;
+    onnavigate?: (view: View, filter?: string) => void;
+  } = $props();
+
+  const iconMap: Record<SearchIconKey, typeof IconSearch> = {
+    character: IconUser,
+    mod: IconPackage,
+    category: IconFolder,
+    home: IconHome,
+    favorite: IconHeart,
+    settings: IconSettings,
+    diagnostics: IconShieldCheck,
+    theme: IconSun,
+    rescan: IconRefresh,
+  };
+
+  let el = $state<HTMLDialogElement | null>(null);
+  let inputEl = $state<HTMLInputElement | null>(null);
+  let query = $state("");
+  let scope = $state<SearchScope>("all");
+  let activeIndex = $state(0);
+  let restoreEl: HTMLElement | null = null;
+  let skipRestore = false;
+
+  const results = $derived(
+    buildSearchResults({ query, scope, characters, categories, mods, actions }),
+  );
+  const active = $derived(results.length ? Math.min(activeIndex, results.length - 1) : -1);
+  const heading = $derived(searchHeading(scope, query));
+  const status = $derived.by(() => {
+    if (loading) return "正在载入 Mod 索引…";
+    if (loadError) return "Mod 索引不可用";
+    return `${results.length} 项`;
+  });
+
+  $effect(() => {
+    if (!el) return;
+    if (open && !el.open) {
+      restoreEl = document.activeElement as HTMLElement | null;
+      skipRestore = false;
+      query = "";
+      scope = "all";
+      activeIndex = 0;
+      el.showModal();
+      void tick().then(() => {
+        inputEl?.focus();
+        inputEl?.select();
+      });
+    } else if (!open && el.open) {
+      el.close();
+    }
+  });
+
+  function closeOverlay(restore = true) {
+    if (!restore) skipRestore = true;
+    open = false;
+  }
+
+  function handleClose() {
+    open = false;
+    if (skipRestore) {
+      skipRestore = false;
+    } else if (restoreEl?.isConnected) {
+      restoreEl.focus({ preventScroll: true });
+    }
+    restoreEl = null;
+  }
+
+  function move(delta: number) {
+    if (!results.length) return;
+    const current = active < 0 ? 0 : active;
+    const next = (current + delta + results.length) % results.length;
+    activeIndex = next;
+    void tick().then(() => {
+      const row = el?.querySelector<HTMLElement>(`[data-result-index="${next}"]`);
+      row?.scrollIntoView?.({ block: "nearest" });
+    });
+  }
+
+  function activate(item: SearchResult) {
+    closeOverlay(false);
+    if (item.activation.kind === "run") {
+      item.activation.run();
+    } else {
+      onnavigate(item.activation.view, item.activation.filter);
+    }
+  }
+
+  function handleDialogKeydown(e: KeyboardEvent) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!results.length) return;
+      e.preventDefault();
+      move(e.key === "ArrowDown" ? 1 : -1);
+      return;
+    }
+    if (e.key === "Enter" && e.target === inputEl) {
+      const item = results[active];
+      if (item) {
+        e.preventDefault();
+        activate(item);
+      }
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeOverlay();
+    }
+  }
+
+  function handleBackdrop(e: MouseEvent) {
+    if (e.target === el) closeOverlay();
+  }
+</script>
+
+<dialog
+  class="lm-cmdk"
+  bind:this={el}
+  aria-label="全局搜索"
+  onclose={handleClose}
+  oncancel={(e) => {
+    e.preventDefault();
+    closeOverlay();
+  }}
+  onkeydown={handleDialogKeydown}
+  onclick={handleBackdrop}
+>
+  <div class="lm-cmdk-box">
+    <div class="lm-cmdk-head">
+      <IconSearch size={17} />
+      <input
+        bind:this={inputEl}
+        bind:value={query}
+        type="text"
+        role="combobox"
+        aria-label="全局搜索"
+        aria-expanded="true"
+        aria-controls="lm-cmdk-results"
+        aria-autocomplete="list"
+        aria-activedescendant={active >= 0 ? `lm-cmdk-opt-${active}` : undefined}
+        placeholder="搜索角色、Mod、分类或操作…"
+        autocomplete="off"
+        spellcheck="false"
+        oninput={() => (activeIndex = 0)}
+      />
+      <kbd>Esc</kbd>
+    </div>
+    <div class="lm-cmdk-statusline" aria-live="polite">
+      <span>{heading}</span>
+      <span class="lm-cmdk-status" class:lm-warn={!!loadError} title={loadError || undefined}>
+        {status}
+      </span>
+    </div>
+    <div class="lm-cmdk-results" id="lm-cmdk-results" role="listbox" aria-label="搜索结果">
+      {#if results.length}
+        {#each results as item, i (item.key)}
+          {@const RowIcon = iconMap[item.icon]}
+          <button
+            type="button"
+            role="option"
+            id={`lm-cmdk-opt-${i}`}
+            data-result-index={i}
+            aria-selected={i === active}
+            tabindex="-1"
+            class="lm-cmdk-row"
+            class:lm-active={i === active}
+            onmousedown={(e) => e.preventDefault()}
+            onmouseenter={() => (activeIndex = i)}
+            onclick={() => activate(item)}
+          >
+            <span class="lm-cmdk-icon" aria-hidden="true"><RowIcon size={16} /></span>
+            <span class="lm-cmdk-text">
+              <b>{item.title}</b>
+              <small>{item.subtitle}</small>
+            </span>
+            <span
+              class="lm-cmdk-meta"
+              class:lm-accent={item.tone === "accent"}
+              class:lm-warn={item.tone === "warn"}
+            >{item.meta}</span>
+          </button>
+        {/each}
+      {:else if loading}
+        <p class="lm-cmdk-empty" role="status">正在载入 Mod 索引…</p>
+      {:else}
+        <p class="lm-cmdk-empty" role="status">
+          没有匹配「{query.trim()}」的结果
+          <span>试试角色名、Mod 名称，或“设置”“主题”等关键词。</span>
+        </p>
+      {/if}
+    </div>
+    <footer class="lm-cmdk-foot">
+      <div class="lm-cmdk-scopes" role="group" aria-label="搜索范围">
+        {#each SEARCH_SCOPES as s (s.id)}
+          <button
+            type="button"
+            class="lm-cmdk-scope"
+            class:lm-chosen={scope === s.id}
+            aria-pressed={scope === s.id}
+            onclick={() => {
+              scope = s.id;
+              activeIndex = 0;
+              inputEl?.focus();
+            }}
+          >{s.label}</button>
+        {/each}
+      </div>
+      <div class="lm-cmdk-hints" aria-hidden="true">
+        <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
+        <span><kbd>Enter</kbd> 打开</span>
+        <span><kbd>Esc</kbd> 关闭</span>
+      </div>
+    </footer>
+  </div>
+</dialog>
+
+<style>
+  .lm-cmdk {
+    width: min(640px, calc(100vw - 40px));
+    max-width: none;
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--lm-border);
+    border-radius: 14px;
+    background: var(--lm-raise);
+    color: var(--lm-ink);
+    box-shadow: var(--lm-shadow);
+    overflow: hidden;
+    font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  }
+  .lm-cmdk::backdrop {
+    background: var(--lm-veil);
+    backdrop-filter: blur(4px);
+  }
+  .lm-cmdk-box {
+    display: flex;
+    flex-direction: column;
+    max-height: min(560px, calc(100vh - 96px));
+    min-height: 280px;
+  }
+  .lm-cmdk-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: none;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--lm-line);
+    color: var(--lm-sub);
+  }
+  .lm-cmdk-head :global(svg) {
+    width: 17px;
+    height: 17px;
+    color: var(--lm-sub);
+  }
+  .lm-cmdk-head input {
+    flex: 1;
+    min-width: 0;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--lm-ink);
+    font: inherit;
+    font-size: 15px;
+  }
+  .lm-cmdk-head input::placeholder {
+    color: var(--lm-quiet);
+  }
+  .lm-cmdk kbd {
+    font: 11px/1.4 "Segoe UI", sans-serif;
+    white-space: nowrap;
+    color: var(--lm-sub);
+    border: 1px solid var(--lm-line);
+    border-radius: 4px;
+    padding: 0 5px;
+  }
+  .lm-cmdk-statusline {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex: none;
+    padding: 8px 16px 4px;
+    font-size: 12px;
+    color: var(--lm-sub);
+  }
+  .lm-cmdk-status.lm-warn {
+    color: var(--lm-warn);
+  }
+  .lm-cmdk-results {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-height: 150px;
+    overflow-y: auto;
+    padding: 4px 8px 8px;
+  }
+  .lm-cmdk-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 46px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--lm-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    white-space: normal;
+  }
+  .lm-cmdk-row:hover {
+    background: var(--lm-hover);
+    color: var(--lm-ink);
+  }
+  .lm-cmdk-row.lm-active {
+    background: var(--lm-control);
+    color: var(--lm-ink);
+  }
+  .lm-cmdk-icon {
+    display: grid;
+    place-content: center;
+    width: 30px;
+    height: 30px;
+    flex: none;
+    border-radius: 8px;
+    background: var(--lm-panel);
+    color: var(--lm-sub);
+  }
+  .lm-cmdk-row.lm-active .lm-cmdk-icon {
+    background: var(--lm-raise);
+    color: var(--lm-ink);
+  }
+  .lm-cmdk-text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    flex: 1;
+    min-width: 0;
+  }
+  .lm-cmdk-text b {
+    color: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .lm-cmdk-text small {
+    color: var(--lm-sub);
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .lm-cmdk-meta {
+    flex: none;
+    font-size: 12px;
+    color: var(--lm-sub);
+    white-space: nowrap;
+  }
+  .lm-cmdk-meta.lm-accent {
+    color: var(--lm-accent);
+  }
+  .lm-cmdk-meta.lm-warn {
+    color: var(--lm-warn);
+  }
+  .lm-cmdk-empty {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 28px 16px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--lm-sub);
+  }
+  .lm-cmdk-empty span {
+    font-size: 12px;
+    color: var(--lm-quiet);
+  }
+  .lm-cmdk-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    flex: none;
+    padding: 8px 12px;
+    border-top: 1px solid var(--lm-line);
+  }
+  .lm-cmdk-scopes {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .lm-cmdk-scope {
+    height: 26px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--lm-sub);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .lm-cmdk-scope:hover {
+    color: var(--lm-ink);
+  }
+  .lm-cmdk-scope.lm-chosen {
+    background: var(--lm-control);
+    color: var(--lm-ink);
+    font-weight: 600;
+  }
+  .lm-cmdk-hints {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
+    color: var(--lm-sub);
+    font-size: 11px;
+  }
+  .lm-cmdk-hints span {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    white-space: nowrap;
+  }
+  .lm-cmdk-row:focus-visible,
+  .lm-cmdk-scope:focus-visible {
+    outline: 2px solid var(--lm-accent);
+    outline-offset: -2px;
+  }
+  @media (max-width: 560px) {
+    .lm-cmdk-hints {
+      display: none;
+    }
+  }
+</style>

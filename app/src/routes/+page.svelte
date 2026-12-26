@@ -9,6 +9,7 @@
     type CharacterSummary,
     type ConfigDto,
     type ModDto,
+    type ModIndexDto,
     type CharacterSortOption,
   } from "$lib/api";
   import { toast, toastError } from "$lib/toast.svelte";
@@ -22,6 +23,9 @@
   import PageHeading from "$lib/components/PageHeading.svelte";
   import MenuPopover, { type MenuOption } from "$lib/components/MenuPopover.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
+  import InlineNotice from "$lib/components/InlineNotice.svelte";
+  import SearchOverlay from "$lib/components/SearchOverlay.svelte";
+  import type { SearchAction } from "$lib/search";
   import CharacterGrid from "$lib/views/CharacterGrid.svelte";
   import CharacterDetail from "$lib/views/CharacterDetail.svelte";
   import Settings from "$lib/views/Settings.svelte";
@@ -42,6 +46,12 @@
   let view = $state<View>({ kind: "home" });
   let viewMods = $state<ModDto[]>([]);
   let query = $state("");
+  let searchOpen = $state(false);
+  let modIndex = $state<ModIndexDto[]>([]);
+  let modIndexLoading = $state(false);
+  let modIndexError = $state("");
+  let modIndexRevision = -1;
+  let modIndexSeq = 0;
   let sort = $state<ModSort>("recent");
   let charSort = $state<CharacterSortOption>("default");
   let enabledFilter = $state<EnabledFilter>("all");
@@ -93,6 +103,65 @@
     if (view.kind === "type") return isCharGrid ? "搜索当前分类" : "搜索当前分类的 Mod";
     return "搜索角色";
   });
+
+  let searchActions = $derived.by(
+    (): SearchAction[] => [
+      {
+        id: "home",
+        label: "返回角色库",
+        detail: "查看全部角色",
+        meta: "页面",
+        icon: "home",
+        keywords: "角色库 首页 角色 home",
+        run: () => void navigate({ kind: "home" }),
+      },
+      {
+        id: "favorites",
+        label: "我的收藏",
+        detail: "只显示收藏的角色",
+        meta: "页面",
+        icon: "favorite",
+        keywords: "收藏 喜欢 favorites",
+        run: () => void navigate({ kind: "favorites" }),
+      },
+      {
+        id: "settings",
+        label: "打开设置",
+        detail: "外观、游戏与核心、存储与外部源…",
+        meta: "页面",
+        icon: "settings",
+        keywords: "设置 偏好 外观 主题 配置 游戏 核心 存储 外部源 更新 网络 解压 密码 关于 settings",
+        run: () => openSettings(),
+      },
+      {
+        id: "diagnostics",
+        label: "打开诊断中心",
+        detail: "检查部署、外部源与 Mod 状态",
+        meta: "页面",
+        icon: "diagnostics",
+        keywords: "诊断 修复 检查 健康 diagnostics",
+        run: () => openDiagnostics(),
+      },
+      {
+        id: "theme",
+        label: "切换明暗主题",
+        detail: "在深色与浅色之间切换",
+        meta: resolvedTheme === "dark" ? "切到浅色" : "切到深色",
+        icon: "theme",
+        keywords: "主题 外观 深色 浅色 暗色 亮色 切换 theme",
+        run: () => void toggleTheme(),
+      },
+      {
+        id: "rescan",
+        label: "重新扫描库",
+        detail: "对齐磁盘文件与索引（F5）",
+        meta: "F5",
+        icon: "rescan",
+        keywords: "扫描 刷新 重扫 同步 rescan f5",
+        run: () => void handleRescanLibrary(),
+      },
+    ],
+  );
 
   // ── 滚动记忆：display:none 会重置 scrollTop，按视图显式保存/恢复 ──
   let contentEl = $state<HTMLDivElement | null>(null);
@@ -244,7 +313,7 @@
     viewSearchMemory.set(viewKey(view), query);
   });
 
-  async function navigate(v: View) {
+  async function navigate(v: View, initialQuery?: string) {
     const navigation = ++navigationVersion;
     pushSnapshot();
     if (!showSettings && !showDiagnostics) saveScroll();
@@ -253,6 +322,7 @@
     viewSearchMemory.set(viewKey(view), query);
     view = v;
     viewMods = [];
+    if (initialQuery !== undefined) viewSearchMemory.set(viewKey(v), initialQuery);
     query = viewSearchMemory.get(viewKey(v)) ?? "";
     await refresh();
     await tick();
@@ -817,14 +887,46 @@
     };
   }
 
+  async function loadModIndex() {
+    const seq = ++modIndexSeq;
+    const revision = libraryRevision;
+    modIndexLoading = true;
+    modIndexError = "";
+    try {
+      const list = await api.listModIndex();
+      if (seq !== modIndexSeq) return;
+      modIndex = Array.isArray(list) ? list : [];
+      modIndexRevision = revision;
+    } catch (e) {
+      if (seq !== modIndexSeq) return;
+      modIndexError = String(e);
+    } finally {
+      if (seq === modIndexSeq) modIndexLoading = false;
+    }
+  }
+
+  function openSearch() {
+    searchOpen = true;
+    if (modIndexRevision !== libraryRevision && !modIndexLoading) void loadModIndex();
+  }
+
   function handleKeydown(e: KeyboardEvent) {
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    if (mod && key === "k") {
+      if (document.querySelector("dialog[open]:not(.lm-cmdk)")) return;
+      e.preventDefault();
+      if (searchOpen) searchOpen = false;
+      else openSearch();
+      return;
+    }
     if (document.querySelector("dialog[open]")) return;
     if (e.key === "F10") {
       e.preventDefault();
       refreshGame();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "k" || e.key.toLowerCase() === "f")) {
+    if (mod && key === "f") {
       e.preventDefault();
       const input = document.querySelector('input[type="search"]') as HTMLInputElement | null;
       if (input) {
@@ -1047,6 +1149,28 @@
 
     <!-- 正常工作区：隐藏保活，避免 DOM 销毁与返回滚动抖动；display:none 也不会被 Tab 聚焦 -->
     <div bind:this={contentEl} class="lm-workarea" class:hidden={showSettings || showDiagnostics}>
+      {#if gameRunning || (config && !config.mods_dir && view.kind !== "character")}
+        <div class="lm-notices">
+          {#if gameRunning}
+            <InlineNotice
+              tone="info"
+              title="游戏运行中"
+              detail="可启停 Mod，并使用顶部热重载（F10）；安装、卸载、预设、迁移等操作已锁定。"
+            />
+          {/if}
+          {#if config && !config.mods_dir && view.kind !== "character"}
+            <InlineNotice
+              tone="warn"
+              title="尚未配置 3Dmigoto Mods 目录"
+              detail="Mod 启停与部署暂不可用，请配置与数据仓库同卷的 NTFS/ReFS 目录。"
+            >
+              {#snippet actions()}
+                <button type="button" class="lm-outline" onclick={() => openSettings("游戏与核心")}>前往配置</button>
+              {/snippet}
+            </InlineNotice>
+          {/if}
+        </div>
+      {/if}
       {#if isCharGrid}
         <CharacterGrid
           {characters}
@@ -1144,6 +1268,17 @@
 {/if}
 
 <InstallOverlay jobs={installJobs} {characters} {categories} onInstalled={refreshLibrary} {gameRunning} />
+
+<SearchOverlay
+  bind:open={searchOpen}
+  characters={homeCharacters}
+  categories={categories}
+  mods={modIndex}
+  actions={searchActions}
+  loading={modIndexLoading}
+  loadError={modIndexError}
+  onnavigate={(v, filter) => void navigate(v, filter)}
+/>
 
 {#if contextMenu}
   <ContextMenu

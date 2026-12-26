@@ -174,4 +174,84 @@ describe("主窗口整合", () => {
     await screen.findByText("此分类暂无 Mod");
     expect(screen.queryByText("没有匹配的角色")).toBeNull();
   });
+
+  it("Ctrl+K 打开全局搜索浮层、加载 Mod 索引并可跳转角色", async () => {
+    render(Page);
+    await screen.findByRole("button", { name: /^流萤/ });
+    await fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const input = await screen.findByRole("combobox", { name: "全局搜索" });
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    await waitFor(() => expect(ipc.mock.calls.some(([cmd]) => cmd === "list_mod_index")).toBe(true));
+    expect(screen.getByText("快捷操作")).toBeTruthy();
+
+    await fireEvent.input(input, { target: { value: "流萤" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await screen.findByRole("heading", { name: "流萤" });
+  });
+
+  it("全局搜索选中 Mod 后跳转到所属角色并带入筛选词", async () => {
+    const baseImpl = ipc.getMockImplementation()!;
+    ipc.mockImplementation(async (cmd, args) => {
+      if (cmd === "list_mod_index") {
+        return [
+          { id: 1, name: "原有外观", character: "Firefly", category_id: null, enabled: false, storage_kind: "managed" },
+        ] as never;
+      }
+      return baseImpl(cmd, args);
+    });
+    render(Page);
+    await screen.findByRole("button", { name: /^流萤/ });
+    await fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const input = await screen.findByRole("combobox", { name: "全局搜索" });
+    await fireEvent.input(input, { target: { value: "原有外观" } });
+    await screen.findByRole("option", { name: /原有外观/ });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await screen.findByRole("heading", { name: "流萤" });
+    expect(await screen.findByRole("searchbox")).toHaveValue("原有外观");
+  });
+
+  it("Ctrl+K 再次按下与 Esc 都能关闭搜索浮层", async () => {
+    const { container } = render(Page);
+    await screen.findByRole("button", { name: /^流萤/ });
+    const dialog = () => container.querySelector("dialog.lm-cmdk");
+    await fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    await waitFor(() => expect(dialog()).toHaveAttribute("open"));
+    await fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    await waitFor(() => expect(dialog()).not.toHaveAttribute("open"));
+
+    await fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const input = await screen.findByRole("combobox", { name: "全局搜索" });
+    await waitFor(() => expect(dialog()).toHaveAttribute("open"));
+    await fireEvent.keyDown(input, { key: "Escape" });
+    await waitFor(() => expect(dialog()).not.toHaveAttribute("open"));
+  });
+
+  it("游戏运行中在工作区顶部显示常驻信息条", async () => {
+    render(Page);
+    await screen.findByRole("button", { name: /^流萤/ });
+    native.events.get("game-status-changed")?.({ payload: { running: true } });
+    await tick();
+    expect(
+      screen.getByText("可启停 Mod，并使用顶部热重载（F10）；安装、卸载、预设、迁移等操作已锁定。"),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "手动热重载 F10" })).toBeTruthy();
+  });
+
+  it("未配置 Mods 目录时工作区信息条提供配置入口", async () => {
+    const baseImpl = ipc.getMockImplementation()!;
+    ipc.mockImplementation(async (cmd, args) => {
+      if (cmd === "get_config") {
+        return {
+          library_root: "C:/test/Library",
+          mods_dir: null,
+          theme: "dark",
+          character_category_name: "角色库",
+        } as never;
+      }
+      return baseImpl(cmd, args);
+    });
+    render(Page);
+    expect(await screen.findByText("尚未配置 3Dmigoto Mods 目录")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "前往配置" })).toBeTruthy();
+  });
 });

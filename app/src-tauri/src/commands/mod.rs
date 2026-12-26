@@ -197,6 +197,17 @@ pub struct ModDto {
     pub source_available: bool,
 }
 
+/// 全局搜索用的轻量 Mod 索引：不生成缩略图、不探测变体，只读元数据。
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ModIndexDto {
+    pub id: i64,
+    pub name: String,
+    pub character: String,
+    pub category_id: Option<i64>,
+    pub enabled: bool,
+    pub storage_kind: String,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum InstallResultDto {

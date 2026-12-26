@@ -7,6 +7,7 @@
     type ModSort,
   } from "$lib/view";
   import ModCard from "./ModCard.svelte";
+  import InlineNotice from "./InlineNotice.svelte";
   import EmptyState from "./EmptyState.svelte";
 
   let {
@@ -38,6 +39,9 @@
   } = $props();
 
   let shown = $derived(sortMods(filterMods(mods, query, enabledFilter), sort));
+  let offlineCount = $derived(
+    mods.filter((m) => m.storage_kind === "external" && m.source_available === false).length,
+  );
 
   const filterOptions: [EnabledFilter, string][] = [
     ["all", "全部"],
@@ -47,6 +51,15 @@
 </script>
 
 <div class="flex flex-col flex-1 min-h-0">
+  {#if offlineCount > 0}
+    <div class="lm-notices">
+      <InlineNotice
+        tone="warn"
+        title={`${offlineCount} 个外部 Mod 的源目录不可用`}
+        detail="恢复源目录或盘符后，才能再次启用或打开这些 Mod。"
+      />
+    </div>
+  {/if}
   <div class="lm-filters" role="group" aria-label="Mod 状态筛选">
     <div class="lm-elements">
       {#each filterOptions as [value, label] (value)}

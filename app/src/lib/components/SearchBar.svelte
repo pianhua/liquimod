@@ -47,6 +47,6 @@
       <IconClose />
     </button>
   {:else}
-    <kbd>Ctrl K</kbd>
+    <kbd>Ctrl F</kbd>
   {/if}
 </label>

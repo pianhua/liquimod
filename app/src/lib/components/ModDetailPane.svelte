@@ -11,6 +11,7 @@
   import { toast, toastError } from "$lib/toast.svelte";
   import { portraitVars } from "$lib/portraits";
   import OrbitArt from "./OrbitArt.svelte";
+  import InlineNotice from "./InlineNotice.svelte";
   import Toggle from "./Toggle.svelte";
   import CategoryMenu from "./CategoryMenu.svelte";
   import { open } from "@tauri-apps/plugin-dialog";
@@ -625,9 +626,12 @@
       </div>
 
       {#if sourceOffline}
-        <div class="lm-info-warn" role="status">
-          <strong>外部源目录暂时不可访问</strong>
-          <p>恢复该目录或盘符后，Mod 才能再次启用。</p>
+        <div class="lm-info-notice">
+          <InlineNotice
+            tone="warn"
+            title="外部源目录暂时不可访问"
+            detail="恢复该目录或盘符后，Mod 才能再次启用。"
+          />
         </div>
       {/if}
 
@@ -1025,20 +1029,8 @@
     margin-bottom: 14px;
     padding: 26px 0;
   }
-  .lm-info-warn {
+  .lm-info-notice {
     margin-top: 12px;
-    padding: 10px 12px;
-    border-radius: 8px;
-    font-size: 12px;
-    color: var(--lm-warn);
-    background: color-mix(in srgb, var(--lm-warn) 12%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lm-warn) 30%, transparent);
-  }
-  .lm-info-warn p {
-    margin: 3px 0 0;
-    font-size: 12px;
-    color: inherit;
-    opacity: 0.85;
   }
   .lm-titleedit {
     width: 26px;

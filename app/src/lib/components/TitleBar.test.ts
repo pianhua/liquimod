@@ -18,6 +18,7 @@ describe("TitleBar", () => {
     expect(container.querySelector(".lm-bar")).toHaveAttribute("data-tauri-drag-region", "deep");
     expect(container.querySelector(".lm-right")).toHaveAttribute("data-tauri-drag-region", "false");
     expect(container.querySelector(".lm-search")).toHaveAttribute("data-tauri-drag-region", "false");
+    expect(container.querySelector(".lm-search kbd")).toHaveTextContent("Ctrl F");
   });
 
   it("搜索沿用 input[type=search] 并可清空", async () => {
