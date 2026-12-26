@@ -517,6 +517,19 @@ fn collect_rows_where(
     Ok(rows)
 }
 
+/// 将路径统一为当前平台分隔符后再返回前端，避免盘符与相对路径混用斜杠。
+fn display_native_path(path: &Path) -> String {
+    let text = path.display().to_string();
+    #[cfg(windows)]
+    {
+        text.replace('/', "\\")
+    }
+    #[cfg(not(windows))]
+    {
+        text
+    }
+}
+
 fn rows_to_dtos(root: &Path, rows: Vec<ModRow>) -> Vec<ModDto> {
     rows.into_iter()
         .map(|m| {
@@ -529,7 +542,7 @@ fn rows_to_dtos(root: &Path, rows: Vec<ModRow>) -> Vec<ModDto> {
                 thumb,
                 size_bytes: m.size_bytes,
                 file_count: m.file_count,
-                path: m.dir.display().to_string(),
+                path: display_native_path(&m.dir),
                 category_id: m.category_id,
                 note: m.note,
                 cover_image: m.cover_image,
@@ -1045,6 +1058,21 @@ mod tests {
         assert_eq!(lc.category_id, Some(cat_lc));
         // 幂等：再跑一次不再改动
         assert_eq!(sync_mod_categories(&lib, Hsr::shared()).unwrap(), 0);
+    }
+
+    #[test]
+    fn mod_paths_use_native_separators() {
+        let (_d, lib) = temp_lib();
+        let src = tempfile::tempdir().unwrap();
+        lib.add_folder(src.path(), "Acheron", "M").unwrap();
+        let mods = mod_list(&lib, "Acheron").unwrap();
+        let path = &mods[0].path;
+        if std::path::MAIN_SEPARATOR == '\\' {
+            assert!(!path.contains('/'), "mixed separators in {path}");
+            assert!(path.ends_with(r"mods\Acheron\M"), "unexpected path {path}");
+        } else {
+            assert!(path.ends_with("mods/Acheron/M"), "unexpected path {path}");
+        }
     }
 
     #[test]
