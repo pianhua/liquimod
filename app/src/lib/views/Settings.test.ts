@@ -281,4 +281,17 @@ describe("Settings", () => {
     await fireEvent.click(screen.getByRole("button", { name: "删除旧仓库" }));
     await waitFor(() => expect(api.cleanupPreviousLibrary).toHaveBeenCalledTimes(1));
   });
+
+  it("每个设置标签页至多保留一个主按钮", async () => {
+    const { container } = render(Settings, {
+      props: { config, onback: vi.fn(), onchanged: vi.fn() },
+    });
+    for (const name of ["通用", "游戏与核心", "存储与外部源", "更新与网络", "解压密码"]) {
+      await openTab(name);
+      expect(container.querySelectorAll(".lm-sheet .lm-primary").length).toBeLessThanOrEqual(1);
+    }
+    await openTab("更新与网络");
+    expect(screen.getByRole("button", { name: "同步星铁数据" }).className).toContain("lm-primary");
+    expect(screen.getByRole("button", { name: "保存加速配置" }).className).toContain("lm-outline");
+  });
 });

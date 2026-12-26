@@ -1254,7 +1254,7 @@
               </div>
             </div>
             <div>
-              <button type="button" class="lm-primary" onclick={saveGithubSettings}>保存加速配置</button>
+              <button type="button" class="lm-outline" onclick={saveGithubSettings}>保存加速配置</button>
             </div>
           </div>
         {:else if activeTab === "解压密码"}

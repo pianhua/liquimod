@@ -102,13 +102,17 @@ describe("Sidebar", () => {
     expect(btn.getAttribute("title")).toContain("游戏运行中");
   });
 
-  it("启动区显示模组启动并在运行中禁用", async () => {
+  it("启动区显示模组启动并在运行中禁用且标记运行态", async () => {
     const onlaunch = vi.fn();
-    const { rerender } = render(Sidebar, { props: { ...props(), onlaunch } });
+    const { container, rerender } = render(Sidebar, { props: { ...props(), onlaunch } });
+    const startBtn = () => container.querySelector(".lm-start") as HTMLButtonElement;
+    expect(startBtn().classList.contains("lm-running")).toBe(false);
     await fireEvent.click(screen.getByRole("button", { name: /模组启动/ }));
     expect(onlaunch).toHaveBeenCalledTimes(1);
     await rerender({ ...props(), onlaunch, gameRunning: true });
     expect(screen.getAllByText("游戏运行中").length).toBeGreaterThan(0);
+    expect(startBtn().disabled).toBe(true);
+    expect(startBtn().classList.contains("lm-running")).toBe(true);
   });
 
   it("右键自定义分类触发分类管理菜单", async () => {

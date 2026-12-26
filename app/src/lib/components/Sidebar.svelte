@@ -268,6 +268,7 @@
       <button
         type="button"
         class="lm-start"
+        class:lm-running={gameRunning}
         disabled={gameRunning || launchBusy}
         aria-busy={launchBusy}
         title={gameRunning ? "游戏运行中" : "自动启动 3DMigoto 注入引擎并拉起游戏"}
