@@ -263,6 +263,12 @@
   let checkedModIds = $state<Set<number>>(new Set());
   let lastAnchorId = $state<number | null>(null);
   let error = $state("");
+  let renameTarget = $state<ModDto | null>(null);
+  let renameOpen = $state(false);
+  let renameKey = $state(0);
+  let singleUninstallTarget = $state<ModDto | null>(null);
+  let singleUninstallOpen = $state(false);
+  let batchUninstallOpen = $state(false);
   let enabledFilter = $state<EnabledFilter>("all");
   let sort = $state<ModSort>("recent");
   let selectedModId = $state<number | null>(null);
@@ -631,6 +637,32 @@
     }
   }
 
+  function requestRename(mod: ModDto) {
+    if (gameRunning) return;
+    renameTarget = mod;
+    renameKey += 1;
+    renameOpen = true;
+  }
+
+  function requestUninstall(mod: ModDto) {
+    if (gameRunning) return;
+    singleUninstallTarget = mod;
+    singleUninstallOpen = true;
+  }
+
+  function requestBatchUninstall() {
+    if (gameRunning || checkedModIds.size === 0) return;
+    batchUninstallOpen = true;
+  }
+
+  async function handleRenameModConfirm(data: FormData) {
+    const target = renameTarget;
+    const name = String(data.get("name") ?? "").trim();
+    if (!target || !name || name === target.name) return;
+    const ok = await renameMod(target, name);
+    if (ok) renameTarget = null;
+  }
+
   async function uninstallMod(mod: ModDto) {
     error = "";
     try {
@@ -737,11 +769,7 @@
             icon: "🗑️",
             danger: true,
             disabled: gameRunning,
-            action: () => {
-              if (window.confirm(`确定要批量卸载选中的 ${count} 个 Mod 吗？`)) {
-                batchUninstall();
-              }
-            },
+            action: requestBatchUninstall,
           },
           {
             id: "clear-sel",
@@ -811,12 +839,7 @@
           label: "重命名…",
           icon: "rename",
           disabled: gameRunning,
-          action: () => {
-            const newName = window.prompt("请输入新 Mod 名称：", mod.name);
-            if (newName && newName.trim() && newName.trim() !== mod.name) {
-              renameMod(mod, newName.trim());
-            }
-          },
+          action: () => requestRename(mod),
         },
         { id: "d1", label: "", divider: true },
         {
@@ -826,7 +849,7 @@
           danger: true,
           disabled: gameRunning,
           shortcut: "Del",
-          action: () => uninstallMod(mod),
+          action: () => requestUninstall(mod),
         },
       ],
     };
@@ -1027,11 +1050,9 @@
         e.preventDefault();
         if (gameRunning) return;
         if (checkedModIds.size > 1) {
-          if (window.confirm(`确定要批量卸载选中的 ${checkedModIds.size} 个 Mod 吗？`)) {
-            batchUninstall();
-          }
+          requestBatchUninstall();
         } else if (selectedMod) {
-          uninstallMod(selectedMod);
+          requestUninstall(selectedMod);
         }
         return;
       }
@@ -1476,6 +1497,54 @@
       onclose={() => (contextMenu = null)}
     />
   {/if}
+
+  {#if renameTarget}
+    <Dialog bind:open={renameOpen} title="重命名 Mod" confirmLabel="保存" onconfirm={handleRenameModConfirm}>
+      {#key renameKey}
+        <label>
+          新名称
+          <input
+            class="lm-field"
+            name="name"
+            required
+            pattern=".*\S.*"
+            value={renameTarget.name}
+            aria-label="新 Mod 名称"
+          />
+        </label>
+      {/key}
+    </Dialog>
+  {/if}
+
+  <Dialog
+    bind:open={singleUninstallOpen}
+    title={singleUninstallTarget?.storage_kind === "external" ? "断开外部连接" : "卸载 Mod"}
+    confirmLabel={singleUninstallTarget?.storage_kind === "external" ? "确认断开" : "确认卸载"}
+    danger
+    onconfirm={() => {
+      const target = singleUninstallTarget;
+      singleUninstallTarget = null;
+      if (target) void uninstallMod(target);
+    }}
+  >
+    {#if singleUninstallTarget}
+      <p>
+        {singleUninstallTarget.storage_kind === "external"
+          ? `确定要断开外部 Mod「${singleUninstallTarget.name}」吗？源文件不会被删除。`
+          : `确定要卸载「${singleUninstallTarget.name}」吗？Mod 文件将被物理删除。`}
+      </p>
+    {/if}
+  </Dialog>
+
+  <Dialog
+    bind:open={batchUninstallOpen}
+    title="批量卸载 Mod"
+    confirmLabel="全部卸载"
+    danger
+    onconfirm={() => void batchUninstall()}
+  >
+    <p>确定要批量卸载选中的 {checkedModIds.size} 个 Mod 吗？此操作会物理删除这些 Mod 的文件。</p>
+  </Dialog>
 
   {#if warnDialogOpen}
     <Dialog bind:open={warnDialogOpen} title="多 Mod 风险">

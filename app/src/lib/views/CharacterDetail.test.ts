@@ -454,4 +454,50 @@ describe("CharacterDetail", () => {
     await waitFor(() => expect(onapplied).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(listCount()).toBeGreaterThan(before));
   });
+
+  it("按 Delete 卸载单个 Mod 前显示应用内确认", async () => {
+    localStorage.setItem("liquimod_character_detail_view_mode", "list");
+    setViewport(1280);
+    let removed = false;
+    mockedInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_mods") return removed ? [] : [makeMod({ id: 81, name: "Delete Me", enabled: false })];
+      if (cmd === "uninstall_mod") {
+        removed = true;
+        return undefined;
+      }
+      if (cmd === "get_characters") return [];
+      return null;
+    });
+    render(CharacterDetail, { props: baseProps() });
+    await waitFor(() => expect(screen.getAllByText("Delete Me").length).toBeGreaterThan(0));
+    await fireEvent.keyDown(window, { key: "Delete" });
+    expect(screen.getByText(/确定要卸载「Delete Me」/)).toBeTruthy();
+    expect(mockedInvoke.mock.calls.filter((c) => c[0] === "uninstall_mod")).toHaveLength(0);
+    await fireEvent.click(screen.getByRole("button", { name: "确认卸载" }));
+    await waitFor(() => expect(mockedInvoke).toHaveBeenCalledWith("uninstall_mod", { id: 81 }));
+  });
+
+  it("批量 Delete 卸载前显示应用内确认", async () => {
+    localStorage.setItem("liquimod_character_detail_view_mode", "list");
+    setViewport(1280);
+    const list = [makeMod({ id: 82, name: "Batch A" }), makeMod({ id: 83, name: "Batch B" })];
+    const deleted: number[] = [];
+    mockedInvoke.mockImplementation(async (cmd: string, args?: any) => {
+      if (cmd === "list_mods") return list.filter((m) => !deleted.includes(m.id));
+      if (cmd === "uninstall_mod") {
+        deleted.push(args.id);
+        return undefined;
+      }
+      if (cmd === "get_characters") return [];
+      return null;
+    });
+    render(CharacterDetail, { props: baseProps() });
+    await waitFor(() => expect(screen.getAllByText("Batch A").length).toBeGreaterThan(0));
+    await fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+    await fireEvent.keyDown(window, { key: "Delete" });
+    expect(screen.getByText(/确定要批量卸载选中的 2 个 Mod/)).toBeTruthy();
+    expect(deleted).toHaveLength(0);
+    await fireEvent.click(screen.getByRole("button", { name: "全部卸载" }));
+    await waitFor(() => expect(deleted.sort()).toEqual([82, 83]));
+  });
 });

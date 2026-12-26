@@ -13,6 +13,7 @@
   import { toast } from "$lib/toast.svelte";
   import { open } from "@tauri-apps/plugin-dialog";
   import PageHeading from "$lib/components/PageHeading.svelte";
+  import Dialog from "$lib/components/Dialog.svelte";
   import AboutPanel from "$lib/components/AboutPanel.svelte";
   import MenuPopover, { type MenuOption } from "$lib/components/MenuPopover.svelte";
   import {
@@ -118,6 +119,9 @@
   let storageBusy = $state(false);
   let coreStatuses = $state<CorePackageStatusDto[]>([]);
   let sourceBusy = $state(false);
+  let migrateTarget = $state<string | null>(null);
+  let migrateConfirmOpen = $state(false);
+  let cleanupConfirmOpen = $state(false);
 
   onMount(() => {
     let unlistenProgress: (() => void) | undefined;
@@ -323,11 +327,19 @@
     try {
       const path = await open({ directory: true, title: "选择 LiquiMod 数据存储盘符或文件夹" });
       if (typeof path !== "string" || !path.trim()) return;
-      const confirmed = window.confirm(
-        `将把 LiquiMod 核心仓库复制到：\n${path}\n\n旧仓库会暂时保留，确认迁移完成后可在此页面手动清理。继续吗？`,
-      );
-      if (!confirmed) return;
-      storageBusy = true;
+      migrateTarget = path;
+      migrateConfirmOpen = true;
+    } catch (e) {
+      toast(`存储迁移失败：${e}`);
+    }
+  }
+
+  async function confirmMigrateStorage() {
+    const path = migrateTarget;
+    migrateTarget = null;
+    if (!path || storageBusy) return;
+    storageBusy = true;
+    try {
       const result = await api.migrateStorage(path);
       toast(`存储迁移完成：已复制 ${result.copied_files} 个文件（${formatBytes(result.copied_bytes)}）`);
       await loadStorageInfo();
@@ -339,12 +351,13 @@
     }
   }
 
-  async function cleanupPreviousStorage() {
+  function requestCleanupPreviousStorage() {
     if (storageBusy || !storageInfo?.previous_library_root) return;
-    const confirmed = window.confirm(
-      `确定删除旧仓库吗？\n${storageInfo.previous_library_root}\n\n此操作只会清理已经完成迁移的旧 LiquiMod 仓库，不会影响当前仓库。`,
-    );
-    if (!confirmed) return;
+    cleanupConfirmOpen = true;
+  }
+
+  async function confirmCleanupPreviousStorage() {
+    if (storageBusy) return;
     storageBusy = true;
     try {
       const bytes = await api.cleanupPreviousLibrary();
@@ -1080,7 +1093,7 @@
                 <p class="lm-path" title={storageInfo.previous_library_root}>{storageInfo.previous_library_root}</p>
               </div>
               <div>
-                <button type="button" class="lm-outline lm-danger" disabled={storageBusy} onclick={cleanupPreviousStorage}>
+                <button type="button" class="lm-outline lm-danger" disabled={storageBusy} onclick={requestCleanupPreviousStorage}>
                   清理旧仓库
                 </button>
               </div>
@@ -1302,6 +1315,28 @@
     </div>
   </div>
 </div>
+
+<Dialog bind:open={migrateConfirmOpen} title="迁移数据仓库" confirmLabel="开始迁移" onconfirm={confirmMigrateStorage}>
+  {#if migrateTarget}
+    <p>将把 LiquiMod 核心仓库复制到：</p>
+    <p class="lm-code" style="margin-top: 8px">{migrateTarget}</p>
+    <p style="margin-top: 10px">旧仓库会暂时保留，确认迁移完成后可在此页面手动清理。</p>
+  {/if}
+</Dialog>
+
+<Dialog
+  bind:open={cleanupConfirmOpen}
+  title="清理旧仓库"
+  confirmLabel="删除旧仓库"
+  danger
+  onconfirm={confirmCleanupPreviousStorage}
+>
+  {#if storageInfo?.previous_library_root}
+    <p>确定删除旧仓库吗？</p>
+    <p class="lm-code" style="margin-top: 8px">{storageInfo.previous_library_root}</p>
+    <p style="margin-top: 10px">此操作只会清理已经完成迁移的旧 LiquiMod 仓库，不会影响当前仓库。</p>
+  {/if}
+</Dialog>
 
 {#if modeMenuOpen}
   <MenuPopover

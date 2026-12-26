@@ -350,6 +350,31 @@
     }
   }
 
+  let viewRenameTarget = $state<ModDto | null>(null);
+  let viewRenameOpen = $state(false);
+  let viewRenameKey = $state(0);
+  let viewUninstallTarget = $state<ModDto | null>(null);
+  let viewUninstallOpen = $state(false);
+
+  function requestViewRename(mod: ModDto) {
+    viewRenameTarget = mod;
+    viewRenameKey += 1;
+    viewRenameOpen = true;
+  }
+
+  async function handleViewRenameConfirm(data: FormData) {
+    const target = viewRenameTarget;
+    const name = String(data.get("name") ?? "").trim();
+    if (!target || !name || name === target.name) return;
+    const ok = await renameViewMod(target, name);
+    if (ok) viewRenameTarget = null;
+  }
+
+  function requestViewUninstall(mod: ModDto) {
+    viewUninstallTarget = mod;
+    viewUninstallOpen = true;
+  }
+
   async function uninstallViewMod(m: ModDto) {
     try {
       await api.uninstallMod(m.id);
@@ -776,12 +801,7 @@
           id: "rename",
           label: "重命名…",
           icon: "rename",
-          action: () => {
-            const newName = window.prompt("请输入新 Mod 名称：", mod.name);
-            if (newName && newName.trim() && newName.trim() !== mod.name) {
-              renameViewMod(mod, newName.trim());
-            }
-          },
+          action: () => requestViewRename(mod),
         },
         { id: "d1", label: "", divider: true },
         {
@@ -790,7 +810,7 @@
           icon: "uninstall",
           danger: true,
           shortcut: "Del",
-          action: () => uninstallViewMod(mod),
+          action: () => requestViewUninstall(mod),
         },
       ],
     };
@@ -1163,6 +1183,44 @@
   onconfirm={handleDeleteCategory}
 >
   <p>分类内的 Mod 会回到角色库，Mod 文件不会被删除。</p>
+</Dialog>
+
+<Dialog bind:open={viewRenameOpen} title="重命名 Mod" confirmLabel="保存" onconfirm={handleViewRenameConfirm}>
+  {#if viewRenameTarget}
+    {#key viewRenameKey}
+      <label>
+        新名称
+        <input
+          class="lm-field"
+          name="name"
+          required
+          pattern=".*\S.*"
+          value={viewRenameTarget.name}
+          aria-label="新 Mod 名称"
+        />
+      </label>
+    {/key}
+  {/if}
+</Dialog>
+
+<Dialog
+  bind:open={viewUninstallOpen}
+  title={viewUninstallTarget?.storage_kind === "external" ? "断开外部连接" : "卸载 Mod"}
+  confirmLabel={viewUninstallTarget?.storage_kind === "external" ? "确认断开" : "确认卸载"}
+  danger
+  onconfirm={() => {
+    const target = viewUninstallTarget;
+    viewUninstallTarget = null;
+    if (target) void uninstallViewMod(target);
+  }}
+>
+  {#if viewUninstallTarget}
+    <p>
+      {viewUninstallTarget.storage_kind === "external"
+        ? `确定要断开外部 Mod「${viewUninstallTarget.name}」吗？源文件不会被删除。`
+        : `确定要卸载「${viewUninstallTarget.name}」吗？Mod 文件将被物理删除。`}
+    </p>
+  {/if}
 </Dialog>
 
 <Dialog

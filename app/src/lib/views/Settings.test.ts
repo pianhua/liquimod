@@ -21,6 +21,9 @@ vi.mock("$lib/api", async (importOriginal) => {
       checkMigotoUpdate: vi.fn(),
       installMigotoUpdate: vi.fn(),
       migrateModsFromOldMigoto: vi.fn(),
+      getStorageInfo: vi.fn(),
+      migrateStorage: vi.fn(),
+      cleanupPreviousLibrary: vi.fn(),
     },
     isTauri: () => false,
   };
@@ -69,7 +72,34 @@ async function openTab(name: string) {
 
 describe("Settings", () => {
   beforeEach(() => {
+    if (!HTMLDialogElement.prototype.showModal) {
+      HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+        this.setAttribute("open", "");
+      };
+      HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+        this.removeAttribute("open");
+        this.dispatchEvent(new Event("close"));
+      };
+    }
     vi.mocked(api.listPasswords).mockResolvedValue(["1234"]);
+    vi.mocked(api.getStorageInfo).mockResolvedValue({
+      storage_root: "C:/mock",
+      library_root: "C:/mock/Library",
+      previous_library_root: "D:/old/Library",
+      files: 3,
+      bytes: 1024,
+      available_bytes: 2048,
+      recommended_root: "C:/mock",
+    });
+    vi.mocked(api.migrateStorage).mockResolvedValue({
+      storage_root: "D:/new",
+      library_root: "D:/new/Library",
+      copied_files: 3,
+      copied_bytes: 1024,
+      managed_migoto_migrated: false,
+      deployment_warning: null,
+    });
+    vi.mocked(api.cleanupPreviousLibrary).mockResolvedValue(2048);
     vi.mocked(api.addPassword).mockResolvedValue(undefined);
     vi.mocked(api.removePassword).mockResolvedValue(undefined);
     vi.mocked(api.setAutoEnable).mockResolvedValue(testConfig);
@@ -227,5 +257,17 @@ describe("Settings", () => {
     const trigger = screen.getByRole("button", { name: /游玩模式/ }) as HTMLButtonElement;
     expect(trigger.disabled).toBe(true);
     expect(trigger.getAttribute("title")).toContain("游戏运行中");
+  });
+
+  it("清理旧仓库前显示应用内确认并保留路径说明", async () => {
+    render(Settings, { props: { config, onback: vi.fn(), onchanged: vi.fn() } });
+    await openTab("存储与外部源");
+    const trigger = await screen.findByRole("button", { name: "清理旧仓库" });
+    await fireEvent.click(trigger);
+    expect(screen.getAllByText("D:/old/Library").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(/不会影响当前仓库/)).toBeTruthy();
+    expect(api.cleanupPreviousLibrary).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "删除旧仓库" }));
+    await waitFor(() => expect(api.cleanupPreviousLibrary).toHaveBeenCalledTimes(1));
   });
 });
