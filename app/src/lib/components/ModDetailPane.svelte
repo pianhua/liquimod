@@ -795,7 +795,7 @@
     {:else}
       <footer>
         <div class="flex items-center gap-1.5">
-          <CategoryMenu {categories} current={mod.category_id} label={`移到分类 ${mod.name}`} onpick={(catId: number | null) => onmove(catId)} />
+          <CategoryMenu {categories} current={mod.category_id} label={`移到分类 ${mod.name}`} showLabel onpick={(catId: number | null) => onmove(catId)} />
           <button type="button" class="lm-outline" title="在文件资源管理器中打开" disabled={sourceOffline} onclick={openModFolder}>
             <IconFolderOpen size={14} />
             <span>打开目录</span>

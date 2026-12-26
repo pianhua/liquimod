@@ -51,6 +51,7 @@ describe("ModDetailPane", () => {
     expect(screen.getByText("LiquiMod 托管")).toBeTruthy();
     expect(view.container.querySelector(".lm-inspector")).not.toBeNull();
     expect(view.container.querySelector(".lm-info")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "移到分类 Firefly Summer Skin" }).textContent).toContain("分类");
   });
 
   it("点击大开关触发 ontoggle", async () => {

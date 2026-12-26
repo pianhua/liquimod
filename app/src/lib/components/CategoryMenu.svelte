@@ -6,11 +6,14 @@
     categories,
     current,
     label,
+    showLabel = false,
     onpick,
   }: {
     categories: CategoryDto[];
     current: number | null;
     label: string;
+    /** 在按钮上显示可见文字标签（用于详情面板等非紧凑操作区）。 */
+    showLabel?: boolean;
     onpick: (id: number | null) => void;
   } = $props();
 
@@ -34,7 +37,8 @@
 <div class="relative lm-catmenu">
   <button
     type="button"
-    class="lm-icon lm-outline"
+    class="lm-outline"
+    class:lm-icon={!showLabel}
     aria-label={label}
     title="移到分类"
     aria-expanded={open}
@@ -42,6 +46,7 @@
     onclick={() => (open = !open)}
   >
     <IconFolderPlus size={14} />
+    {#if showLabel}<span>分类</span>{/if}
   </button>
   {#if open}
     <button
