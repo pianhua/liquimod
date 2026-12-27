@@ -42,6 +42,7 @@
 
 <dialog
   class="lm-dialog"
+  aria-label={title}
   bind:this={el}
   onclose={() => {
     open = false;

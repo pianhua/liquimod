@@ -1504,7 +1504,13 @@
         {gameRunning}
       />
     {:else if showDiagnostics}
-      <DiagnosticsCenter onback={() => void closeDiagnostics()} onchanged={refreshLibrary} />
+      <DiagnosticsCenter
+        {gameName}
+        {gameRunning}
+        onback={() => void closeDiagnostics()}
+        onchanged={refreshLibrary}
+        onconfigure={(target) => openSettings(target === "storage" ? "存储与外部源" : "游戏与核心")}
+      />
     {/if}
   </main>
 </div>
