@@ -8,6 +8,7 @@
     type AssetSyncProgressDto,
     type StorageInfoDto,
     type CorePackageStatusDto,
+    type GameInfoDto,
   } from "$lib/api";
   import { applyTheme } from "$lib/theme";
   import { toast, toastError } from "$lib/toast.svelte";
@@ -51,6 +52,7 @@
     openTab,
     ondiagnose,
     onworkmode,
+    ongamechanged,
     gameRunning = false,
   }: {
     config: ConfigDto | null;
@@ -62,12 +64,33 @@
     ondiagnose?: () => void;
     /** 可选：切换工作模式；未提供时不显示该行。 */
     onworkmode?: (mode: "play" | "dev") => void;
-    /** 游戏运行中：工作模式行禁用。 */
+    /** 可选：切换游戏成功后通知父级重置会话内视图状态。 */
+    ongamechanged?: () => void;
+    /** 游戏运行中：工作模式行与游戏切换禁用。 */
     gameRunning?: boolean;
   } = $props();
 
+  const fallbackGames: GameInfoDto[] = [
+    { id: "hsr", display_name: "崩坏：星穹铁道", core_package: "SRMI", asset_key: "Honkai", process_names: ["StarRail.exe"] },
+    { id: "genshin", display_name: "原神", core_package: "GIMI", asset_key: "Genshin", process_names: ["GenshinImpact.exe", "YuanShen.exe"] },
+  ];
+
   let activeTab = $state<TabId>("通用");
   let appVersion = $state("");
+  let games = $state<GameInfoDto[]>([]);
+  let switchingGame = $state(false);
+  let switchConfirmGame = $state<GameInfoDto | null>(null);
+  let switchConfirmOpen = $state(false);
+
+  const activeGameId = $derived(config?.active_game === "genshin" ? "genshin" : "hsr");
+  const gameList = $derived(games.length ? games : fallbackGames);
+  const activeGame = $derived(gameList.find((g) => g.id === activeGameId) ?? fallbackGames[0]);
+  const coreName = $derived(activeGame?.core_package ?? "SRMI");
+  const isGenshinActive = $derived(activeGameId === "genshin");
+  const assetGameLabel = $derived(isGenshinActive ? "原神" : "星铁");
+  const assetSectionTitle = $derived(isGenshinActive ? "原神 角色与武器数据" : "崩坏：星穹铁道 角色数据");
+  const assetSyncLabel = $derived(isGenshinActive ? "同步原神数据" : "同步星铁数据");
+  const gameExeHint = $derived(isGenshinActive ? "GenshinImpact.exe 或 YuanShen.exe" : "StarRail.exe");
 
   let modeAnchor = $state<HTMLElement | null>(null);
   let modeMenuOpen = $state(false);
@@ -131,6 +154,12 @@
         passwords = await api.listPasswords();
       } catch (e) {
         toastError(String(e));
+      }
+      try {
+        const list = await api.listGames();
+        games = Array.isArray(list) ? list : [];
+      } catch {
+        games = [];
       }
       try {
         logText = await api.readLog();
@@ -480,11 +509,11 @@
     if (checkingUpdate || syncing) return;
     checkingUpdate = true;
     try {
-      const res = await api.checkGameAssetsUpdate("Honkai");
+      const res = await api.checkGameAssetsUpdate(activeGame?.asset_key ?? "Honkai");
       if (res.has_update) {
-        toast(`发现星铁数据新版本：${res.remote_version}，点击「同步星铁数据」即可更新`);
+        toast(`发现${assetGameLabel}数据新版本：${res.remote_version}，点击「${assetSyncLabel}」即可更新`);
       } else {
-        toast(`当前星铁数据已是最新版本 (${res.local_version || "内嵌"})`);
+        toast(`当前${assetGameLabel}数据已是最新版本 (${res.local_version || "内嵌"})`);
       }
     } catch (e) {
       toastError(`检查更新失败：${e}`);
@@ -505,9 +534,9 @@
       message: "正在连接云端并测速最优镜像...",
     };
     try {
-      const res = await api.syncGameAssets("Honkai");
+      const res = await api.syncGameAssets(activeGame?.asset_key ?? "Honkai");
       localAssetVersion = res.version;
-      toast(`星铁角色数据同步完成！版本: ${res.version}`);
+      toast(`${assetGameLabel}${isGenshinActive ? "角色与武器数据" : "角色数据"}同步完成！版本: ${res.version}`);
       onchanged();
     } catch (e) {
       toastError(`数据同步失败：${e}`);
@@ -523,7 +552,7 @@
   let xxmiRelease = $state<import("$lib/api").MigotoReleaseInfoDto | null>(null);
   let checkingSrmi = $state(false);
   let checkingXxmi = $state(false);
-  let installingCore = $state<"SRMI" | "XXMI" | null>(null);
+  let installingCore = $state<"SRMI" | "GIMI" | "XXMI" | null>(null);
   let delayDraft = $state(0);
   let tokenDraft = $state("");
   let mirrorDraft = $state("");
@@ -547,7 +576,7 @@
         diagStatus = await api.getDiagnosticStatus().catch(() => null);
         onchanged();
       } else {
-        toastError("未能在常见目录或运行日志中找到 StarRail.exe，请手动选择");
+        toastError(`未能在常见目录或运行日志中找到 ${gameExeHint}，请手动选择`);
       }
     } catch (e) {
       toastError(`探测失败：${e}`);
@@ -574,12 +603,12 @@
       const rel = await api.checkMigotoUpdate();
       srmiRelease = rel;
       if (config?.migoto_version && rel.tag_name && config.migoto_version.trim().toLowerCase() === rel.tag_name.trim().toLowerCase()) {
-        toast(`SRMI 当前已是最新版本 (${rel.tag_name})`);
+        toast(`${coreName} 当前已是最新版本 (${rel.tag_name})`);
       } else {
-        toast(`✨ 查找到 SRMI 最新 Release：${rel.tag_name || rel.name}`);
+        toast(`✨ 查找到 ${coreName} 最新 Release：${rel.tag_name || rel.name}`);
       }
     } catch (e) {
-      toastError(`检查 SRMI 更新失败：${e}`);
+      toastError(`检查 ${coreName} 更新失败：${e}`);
     } finally {
       checkingSrmi = false;
     }
@@ -602,11 +631,12 @@
     }
   }
 
-  async function installCore(packageName: "SRMI" | "XXMI") {
+  async function installCore(packageName: "SRMI" | "GIMI" | "XXMI") {
     if (installingCore) return;
     installingCore = packageName;
     try {
       if (packageName === "SRMI") await api.installSrmiUpdate();
+      else if (packageName === "GIMI") await api.installGimiUpdate();
       else await api.installXxmiUpdate();
       await refreshCoreStatuses();
       toast(`${packageName} 官方核心已安装并完成签名校验`);
@@ -615,6 +645,63 @@
       toastError(`${packageName} 核心安装失败：${e}`);
     } finally {
       installingCore = null;
+    }
+  }
+
+  function requestSwitchGame(game: GameInfoDto) {
+    if (game.id === activeGameId || switchingGame) return;
+    if (gameRunning) {
+      toastError("游戏运行中，退出后可切换游戏");
+      return;
+    }
+    switchConfirmGame = game;
+    switchConfirmOpen = true;
+  }
+
+  async function reloadGameScopedData() {
+    try {
+      diagStatus = await api.getDiagnosticStatus();
+    } catch {
+      diagStatus = null;
+    }
+    try {
+      localAssetVersion = await api.getLocalAssetVersion();
+    } catch {
+      localAssetVersion = null;
+    }
+    try {
+      storageInfo = await api.getStorageInfo();
+    } catch {
+      storageInfo = null;
+    }
+    try {
+      coreStatuses = await api.getCorePackageStatus();
+    } catch {
+      coreStatuses = [];
+    }
+  }
+
+  async function confirmSwitchGame() {
+    const target = switchConfirmGame;
+    switchConfirmGame = null;
+    if (!target || switchingGame) return;
+    if (gameRunning) {
+      toastError("游戏运行中，退出后可切换游戏");
+      return;
+    }
+    switchingGame = true;
+    try {
+      await api.switchGame(target.id);
+      srmiRelease = null;
+      xxmiRelease = null;
+      toast(`已切换到《${target.display_name}》`);
+      ongamechanged?.();
+      onchanged();
+      await reloadGameScopedData();
+    } catch (e) {
+      toastError(`切换游戏失败：${e}`);
+    } finally {
+      switchingGame = false;
     }
   }
 
@@ -806,6 +893,31 @@
         {:else if activeTab === "游戏与核心"}
           <div class="lm-setting">
             <div>
+              <b>当前游戏</b>
+              <p>每个游戏使用独立的 Mod 仓库、3Dmigoto 工作区与核心套件；主题、GitHub 与解压密码全局共享。</p>
+              <p class="lm-path">当前：{activeGame?.display_name ?? activeGameId}</p>
+            </div>
+            <div>
+              <div class="lm-segment" role="group" aria-label="切换游戏">
+                {#each gameList as g (g.id)}
+                  <button
+                    type="button"
+                    aria-pressed={g.id === activeGameId}
+                    disabled={switchingGame || g.id === activeGameId || gameRunning}
+                    title={g.id === activeGameId
+                      ? "当前游戏"
+                      : gameRunning
+                        ? "游戏运行中，退出后可切换游戏"
+                        : `切换到《${g.display_name}》`}
+                    onclick={() => requestSwitchGame(g)}
+                  >{g.display_name}</button>
+                {/each}
+              </div>
+            </div>
+          </div>
+
+          <div class="lm-setting">
+            <div>
               <b>游戏主程序</b>
               <p class="lm-path" title={config?.game_exe ?? "未配置"}>{config?.game_exe ?? "未配置"}</p>
             </div>
@@ -815,7 +927,7 @@
                 class="lm-outline"
                 disabled={detectingGame}
                 onclick={autoDetectGame}
-                title="自动从注册表和运行日志嗅探 StarRail.exe"
+                title={`自动从注册表和运行日志嗅探 ${gameExeHint}`}
               >
                 {#if detectingGame}
                   <IconRefresh size={14} class="lm-spin" />
@@ -867,7 +979,7 @@
               <b>XXMI 原生 Hook 核心</b>
               <p>启动 Mod 时由 3dmloader.dll 直接挂钩游戏进程，不再弹出或依赖 3DMigoto Loader.exe。</p>
               {#if srmiRelease}
-                <p>最新 SRMI：{srmiRelease.tag_name || srmiRelease.name} · 下载包签名已由后端校验。</p>
+                <p>最新 {coreName}：{srmiRelease.tag_name || srmiRelease.name} · 下载包签名已由后端校验。</p>
               {/if}
               {#if xxmiRelease}
                 <p>最新 XXMI：{xxmiRelease.tag_name || xxmiRelease.name} · 下载包签名已由后端校验。</p>
@@ -879,7 +991,7 @@
                 class="lm-outline"
                 disabled={checkingSrmi || installingCore !== null}
                 onclick={handleCheckSrmiUpdate}
-              >{checkingSrmi ? "检查中…" : "检查 SRMI 更新"}</button>
+              >{checkingSrmi ? "检查中…" : `检查 ${coreName} 更新`}</button>
               <button
                 type="button"
                 class="lm-outline"
@@ -1201,7 +1313,7 @@
 
           <div class="lm-setting">
             <div>
-              <b>崩坏：星穹铁道 角色数据</b>
+              <b>{assetSectionTitle}</b>
               <p>当前版本：<span class="lm-version">{localAssetVersion || "内嵌预置版本"}</span></p>
             </div>
             <div class="lm-row-actions">
@@ -1216,7 +1328,7 @@
                 class="lm-primary"
                 disabled={syncing || checkingUpdate}
                 onclick={handleSyncAssets}
-              >{syncing ? "正在同步…" : "同步星铁数据"}</button>
+              >{syncing ? "正在同步…" : assetSyncLabel}</button>
             </div>
           </div>
 
@@ -1325,6 +1437,22 @@
     <p>确定删除旧仓库吗？</p>
     <p class="lm-code" style="margin-top: 8px">{storageInfo.previous_library_root}</p>
     <p style="margin-top: 10px">此操作只会清理已经完成迁移的旧 LiquiMod 仓库，不会影响当前仓库。</p>
+  {/if}
+</Dialog>
+
+<Dialog
+  bind:open={switchConfirmOpen}
+  title={`切换到《${switchConfirmGame?.display_name ?? ""}》`}
+  confirmLabel="切换游戏"
+  onconfirm={confirmSwitchGame}
+>
+  {#if switchConfirmGame}
+    <p>
+      切换后将使用《{switchConfirmGame.display_name}》独立的 Mod 仓库、3Dmigoto 工作区与 {switchConfirmGame.core_package} 核心套件。
+    </p>
+    <p style="margin-top: 10px">
+      请先退出正在运行的游戏；当前游戏的仓库与配置会保留，可随时切回。
+    </p>
   {/if}
 </Dialog>
 

@@ -3,7 +3,7 @@ use liquimod_core::library::Library;
 use liquimod_core::refresh::{GameWatchdog, RefreshClient};
 use liquimod_core::watch::LibraryWatcher;
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicBool, Arc, Mutex, MutexGuard};
 
 /// Lock an application-state mutex without turning poisoning into a process panic.
@@ -49,46 +49,44 @@ impl AppState {
     pub fn bootstrap() -> Result<Self, String> {
         let config_path = Config::config_path();
         let mut config = Config::load();
-        match liquimod_core::migoto_sync::seed_bundled_packages(&config.data_root()) {
-            Ok(count) if count > 0 => tracing::info!("seeded {count} bundled core package(s)"),
-            Ok(_) => {}
-            Err(error) => tracing::warn!("bundled core package seeding failed: {error}"),
+        if !Config::is_supported_game(&config.active_game) {
+            config.active_game = "hsr".into();
         }
-        if let Err(error) =
-            liquimod_core::migoto_sync::init_migoto_workspace(&config.managed_migoto_dir())
-        {
-            tracing::warn!("managed 3Dmigoto workspace initialization failed: {error}");
-        }
-        liquimod_core::games::hsr::Hsr::set_asset_root(config.data_root().join("GameAssets"));
+        initialize_game_runtime_dirs(&config);
 
         let preferred_root = config.library_root.clone();
-        let preferred_error =
-            match Library::open(&preferred_root).or_else(|_| Library::init(&preferred_root)) {
-                Ok(library) => {
-                    if let Err(error) = config.save_to(&config_path) {
-                        tracing::warn!("saving configuration during bootstrap failed: {error}");
-                    }
-                    return Ok(Self {
-                        config_path,
-                        config: Arc::new(Mutex::new(config)),
-                        library: Arc::new(Mutex::new(library)),
-                        watcher: Mutex::new(None),
-                        refresh: Arc::new(Mutex::new(None)),
-                        game_watchdog: Mutex::new(None),
-                        game_running: Arc::new(AtomicBool::new(false)),
-                        launch_in_progress: Arc::new(AtomicBool::new(false)),
-                        deferred_runtime_cleanup: Arc::new(Mutex::new(HashSet::new())),
-                    });
+        let categories = liquimod_core::games::adapter(&config.active_game).fixed_categories();
+        let preferred_error = match Library::open_for(&preferred_root, categories)
+            .or_else(|_| Library::init_for(&preferred_root, categories))
+        {
+            Ok(library) => {
+                if let Err(error) = config.save_to(&config_path) {
+                    tracing::warn!("saving configuration during bootstrap failed: {error}");
                 }
-                Err(error) => error,
-            };
+                return Ok(Self {
+                    config_path,
+                    config: Arc::new(Mutex::new(config)),
+                    library: Arc::new(Mutex::new(library)),
+                    watcher: Mutex::new(None),
+                    refresh: Arc::new(Mutex::new(None)),
+                    game_watchdog: Mutex::new(None),
+                    game_running: Arc::new(AtomicBool::new(false)),
+                    launch_in_progress: Arc::new(AtomicBool::new(false)),
+                    deferred_runtime_cleanup: Arc::new(Mutex::new(HashSet::new())),
+                });
+            }
+            Err(error) => error,
+        };
 
-        let fallback = config_path
+        let fallback_base = config_path
             .parent()
-            .map(|parent| parent.join("Library"))
-            .unwrap_or_else(|| PathBuf::from("Library"));
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."));
+        let fallback = Config::game_data_root(&fallback_base, &config.active_game).join("Library");
         config.library_root = fallback.clone();
-        let library = Library::open(&fallback).or_else(|_| Library::init(&fallback));
+        initialize_game_runtime_dirs(&config);
+        let library = Library::open_for(&fallback, categories)
+            .or_else(|_| Library::init_for(&fallback, categories));
         let library = match library {
             Ok(library) => library,
             Err(fallback_error) => {
@@ -114,4 +112,26 @@ impl AppState {
             deferred_runtime_cleanup: Arc::new(Mutex::new(HashSet::new())),
         })
     }
+}
+
+/// 为当前活跃游戏准备托管数据目录、核心包、3DMigoto 工作区与云端资产根。
+pub(crate) fn initialize_game_runtime_dirs(config: &Config) {
+    let game = liquimod_core::games::adapter(&config.active_game);
+    let data_root = config.data_root();
+    match liquimod_core::migoto_sync::seed_bundled_packages(&data_root) {
+        Ok(count) if count > 0 => tracing::info!(
+            "seeded {count} bundled core package(s) for {}",
+            config.active_game
+        ),
+        Ok(_) => {}
+        Err(error) => tracing::warn!("bundled core package seeding failed: {error}"),
+    }
+    if let Err(error) = liquimod_core::migoto_sync::init_migoto_workspace_for(
+        &config.managed_migoto_dir(),
+        game.core_package_name(),
+    ) {
+        tracing::warn!("managed 3Dmigoto workspace initialization failed: {error}");
+    }
+    liquimod_core::games::set_asset_root_for(&config.active_game, data_root.join("GameAssets"));
+    game.reload();
 }

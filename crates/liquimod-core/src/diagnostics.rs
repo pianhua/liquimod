@@ -30,10 +30,28 @@ pub fn collect_checks(
     loader_exe: Option<&Path>,
     helper_ready: bool,
 ) -> Vec<DiagnosticCheck> {
+    collect_checks_for(
+        library_root,
+        mods_dir,
+        game_exe,
+        loader_exe,
+        helper_ready,
+        crate::games::adapter("hsr"),
+    )
+}
+
+pub fn collect_checks_for(
+    library_root: &Path,
+    mods_dir: Option<&Path>,
+    game_exe: Option<&Path>,
+    loader_exe: Option<&Path>,
+    helper_ready: bool,
+    game: &dyn crate::games::Game,
+) -> Vec<DiagnosticCheck> {
     vec![
         check_path("library", "LiquiMod 仓库", library_root, true),
         check_mods_dir(mods_dir),
-        check_srmi_core(mods_dir),
+        check_core_package(mods_dir, game.core_package_name()),
         check_webview2(),
         check_vc_runtime(),
         check_d3d11(mods_dir, game_exe, loader_exe),
@@ -97,6 +115,64 @@ fn check_mods_dir(mods_dir: Option<&Path>) -> DiagnosticCheck {
                     .to_owned(),
             ),
         },
+    }
+}
+
+fn check_core_package(mods_dir: Option<&Path>, core_package: &str) -> DiagnosticCheck {
+    if core_package.eq_ignore_ascii_case("GIMI") {
+        check_gimi_core(mods_dir)
+    } else {
+        check_srmi_core(mods_dir)
+    }
+}
+
+fn check_gimi_core(mods_dir: Option<&Path>) -> DiagnosticCheck {
+    let Some(mods) = mods_dir else {
+        return warn(
+            "gimi_core",
+            "GIMI 原神核心套件",
+            "尚未配置 Mods 目录，无法检测 GIMI 渲染套件",
+        );
+    };
+    let root = mods.parent().unwrap_or(mods);
+    let gimi_main = root.join("Core").join("GIMI").join("main.ini");
+    let d3dx_ini = root.join("d3dx.ini");
+
+    if gimi_main.is_file() && d3dx_ini.is_file() {
+        let content = std::fs::read_to_string(&d3dx_ini).unwrap_or_default();
+        let has_include = content.contains("[Include]");
+        let has_gimi = content
+            .to_ascii_lowercase()
+            .contains("core\\gimi\\main.ini");
+        if has_include && has_gimi {
+            pass(
+                "gimi_core",
+                "GIMI 原神核心套件",
+                "GIMI 核心套件与标准 d3dx.ini 配置完整就绪",
+            )
+        } else {
+            DiagnosticCheck {
+                id: "gimi_core".to_owned(),
+                label: "GIMI 原神核心套件".to_owned(),
+                state: CheckState::Warn,
+                detail: "d3dx.ini 缺少 GIMI 必需的 [Include] 或 Core\\GIMI\\main.ini 加载项，原神 Mod 可能无法加载".to_owned(),
+                remediation: Some(
+                    "请在设置 →「游戏与核心」点击 GIMI 核心套件的「安装 / 修复」以覆写修复标准模板。"
+                        .to_owned(),
+                ),
+            }
+        }
+    } else {
+        DiagnosticCheck {
+            id: "gimi_core".to_owned(),
+            label: "GIMI 原神核心套件".to_owned(),
+            state: CheckState::Warn,
+            detail: "未检测到完整的 Core/GIMI 核心套件（原神 Mod 可能无法加载）".to_owned(),
+            remediation: Some(
+                "请在设置 →「游戏与核心」点击 GIMI 核心套件的「安装 / 修复」以一键补齐原神核心套件。"
+                    .to_owned(),
+            ),
+        }
     }
 }
 
@@ -374,6 +450,32 @@ mod tests {
         let check = check_srmi_core(Some(&mods_dir));
         assert_eq!(check.state, CheckState::Warn);
         assert!(check.remediation.unwrap().contains("游戏与核心"));
+    }
+
+    #[test]
+    fn gimi_core_check_recognizes_valid_workspace_and_missing_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let runtime = temp.path().join("3DMigoto");
+        let mods_dir = runtime.join("Mods");
+        std::fs::create_dir_all(runtime.join("Core").join("GIMI")).unwrap();
+        std::fs::create_dir_all(&mods_dir).unwrap();
+        let warn_check = check_gimi_core(Some(&mods_dir));
+        assert_eq!(warn_check.state, CheckState::Warn);
+        assert!(warn_check.remediation.unwrap().contains("GIMI"));
+
+        std::fs::write(
+            runtime.join("Core").join("GIMI").join("main.ini"),
+            "[Constants]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            runtime.join("d3dx.ini"),
+            "[Include]\ninclude = Core\\GIMI\\main.ini\ninclude_recursive = Mods\n",
+        )
+        .unwrap();
+        let pass_check = check_gimi_core(Some(&mods_dir));
+        assert_eq!(pass_check.state, CheckState::Pass);
+        assert_eq!(pass_check.id, "gimi_core");
     }
 
     #[test]

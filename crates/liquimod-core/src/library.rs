@@ -16,17 +16,27 @@ pub struct Library {
 
 impl Library {
     pub fn init(root: &Path) -> Result<Self> {
+        Self::init_for(root, &Database::FIXED_TYPES)
+    }
+
+    /// 初始化指定游戏的仓库并按该游戏固定分类预置数据库。
+    pub fn init_for(root: &Path, categories: &[(&'static str, &'static str, i64)]) -> Result<Self> {
         let layout = LibraryLayout::new(root);
         std::fs::create_dir_all(layout.mods_root())?;
-        let db = Database::open(&layout.db_path())?;
+        let db = Database::open_for(&layout.db_path(), categories)?;
         clean_temp_dirs(&layout.root.join("tmp"))?;
         recover_pending_installs(&layout, &db)?;
         Ok(Self { layout, db })
     }
 
     pub fn open(root: &Path) -> Result<Self> {
+        Self::open_for(root, &Database::FIXED_TYPES)
+    }
+
+    /// 打开指定游戏既有仓库（缺失固定分类时按该游戏分类补齐）。
+    pub fn open_for(root: &Path, categories: &[(&'static str, &'static str, i64)]) -> Result<Self> {
         let layout = LibraryLayout::new(root);
-        let db = Database::open(&layout.db_path())?;
+        let db = Database::open_for(&layout.db_path(), categories)?;
         clean_temp_dirs(&layout.root.join("tmp"))?;
         recover_pending_installs(&layout, &db)?;
         Ok(Self { layout, db })

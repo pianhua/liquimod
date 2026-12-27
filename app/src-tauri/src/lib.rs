@@ -25,9 +25,26 @@ pub fn reconcile_and_diff_with_deploy(
     reconcile_and_diff_with_sources(lib, mods_dir, &[], deploy)
 }
 
-/// 扫描托管库与配置的外部源，并按需重建 3Dmigoto 运行入口。
+/// 扫描托管库与配置的外部源，并按需重建 3Dmigoto 运行入口（默认崩铁）。
 pub fn reconcile_and_diff_with_sources(
     lib: &liquimod_core::library::Library,
+    mods_dir: Option<&std::path::Path>,
+    external_sources: &[std::path::PathBuf],
+    deploy: bool,
+) -> Result<(usize, usize), String> {
+    reconcile_and_diff_for_game(
+        lib,
+        liquimod_core::games::adapter("hsr"),
+        mods_dir,
+        external_sources,
+        deploy,
+    )
+}
+
+/// 按指定游戏适配器扫描托管库与外部源，并归类、对齐部署。
+pub fn reconcile_and_diff_for_game(
+    lib: &liquimod_core::library::Library,
+    game: &dyn liquimod_core::games::Game,
     mods_dir: Option<&std::path::Path>,
     external_sources: &[std::path::PathBuf],
     deploy: bool,
@@ -40,12 +57,11 @@ pub fn reconcile_and_diff_with_sources(
         .iter()
         .map(key)
         .collect();
-    lib.scan_external_sources(external_sources, liquimod_core::games::hsr::Hsr::shared())
+    lib.scan_external_sources(external_sources, game)
         .map_err(|e| format!("外部 Mod 源扫描失败：{e}"))?;
     lib.scan().map_err(|e| e.to_string())?;
     // 扫描后统一归类（仅对未分类 Mod 赋初始分类）
-    commands::sync_mod_categories(lib, liquimod_core::games::hsr::Hsr::shared())
-        .map_err(|e| format!("分类对齐失败：{e}"))?;
+    commands::sync_mod_categories(lib, game).map_err(|e| format!("分类对齐失败：{e}"))?;
     if deploy {
         if let Some(dir) = mods_dir {
             liquimod_core::deploy::Deployer::new(lib, dir)
@@ -68,7 +84,7 @@ pub fn reconcile_and_diff_with_sources(
 /// （重）启动目录监控：变动 → 对账 → emit library-changed（added/removed 为 Mod 增量）。
 /// 绝不改动用户文件：scan 只对账 DB，reconcile 只清指向仓库内的孤儿链接。
 pub fn start_watcher(app: &tauri::AppHandle, state: &AppState) {
-    let (root, mods_dir, configured_sources) = {
+    let (root, mods_dir, configured_sources, game_id) = {
         let Ok(cfg) = lock_mutex(&state.config, "config") else {
             let _ = app.emit(
                 "liquimod-toast",
@@ -80,6 +96,7 @@ pub fn start_watcher(app: &tauri::AppHandle, state: &AppState) {
             cfg.library_root.clone(),
             cfg.mods_dir.clone(),
             cfg.mod_sources.clone(),
+            cfg.active_game.clone(),
         )
     };
     let library = Arc::clone(&state.library);
@@ -105,6 +122,7 @@ pub fn start_watcher(app: &tauri::AppHandle, state: &AppState) {
     let app2 = app.clone();
     let mods_dir2 = mods_dir.clone();
     let external_sources2 = configured_sources.clone();
+    let game_id2 = game_id;
     let watcher = liquimod_core::watch::start(root, mods_dir, external_sources, move || {
         let Ok(lib) = lock_mutex(&library, "library") else {
             let _ = app2.emit(
@@ -114,8 +132,9 @@ pub fn start_watcher(app: &tauri::AppHandle, state: &AppState) {
             return;
         };
         let deploy = !game_running.load(std::sync::atomic::Ordering::Relaxed);
-        match reconcile_and_diff_with_sources(
+        match reconcile_and_diff_for_game(
             &lib,
+            liquimod_core::games::adapter(&game_id2),
             mods_dir2.as_deref(),
             &external_sources2,
             deploy,
@@ -167,12 +186,15 @@ pub fn start_watcher(app: &tauri::AppHandle, state: &AppState) {
 
 /// 启动或重启游戏进程看门狗，只在状态变化时广播事件。
 pub fn start_game_watchdog(app: &tauri::AppHandle, state: &AppState) {
-    let process_names = {
+    let (process_names, game_id) = {
         let Ok(config) = lock_mutex(&state.config, "config") else {
             tracing::error!("无法读取配置，跳过游戏看门狗启动");
             return;
         };
-        commands::configured_game_process_names(&config)
+        (
+            commands::configured_game_process_names(&config),
+            config.active_game.clone(),
+        )
     };
     let running = Arc::clone(&state.game_running);
     let library = Arc::clone(&state.library);
@@ -195,12 +217,17 @@ pub fn start_game_watchdog(app: &tauri::AppHandle, state: &AppState) {
                 let config = Arc::clone(&config);
                 let deferred_runtime_cleanup = Arc::clone(&deferred_runtime_cleanup);
                 let app3 = app2.clone();
+                let game_id = game_id.clone();
                 tauri::async_runtime::spawn_blocking(move || {
                     let (mods_dir, sources) = {
                         let Ok(cfg) = lock_mutex(&config, "config") else {
                             tracing::error!("无法读取配置，跳过游戏退出后的恢复");
                             return;
                         };
+                        if cfg.active_game != game_id {
+                            // 游戏退出后的延迟恢复不得跨游戏写入刚切换的新仓库。
+                            return;
+                        }
                         (cfg.mods_dir.clone(), cfg.mod_sources.clone())
                     };
                     let Ok(lib) = lock_mutex(&library, "library") else {
@@ -215,8 +242,13 @@ pub fn start_game_watchdog(app: &tauri::AppHandle, state: &AppState) {
                                 .emit("liquimod-toast", format!("游戏退出后事务恢复失败：{error}"));
                         }
                     }
-                    match reconcile_and_diff_with_sources(&lib, mods_dir.as_deref(), &sources, true)
-                    {
+                    match reconcile_and_diff_for_game(
+                        &lib,
+                        liquimod_core::games::adapter(&game_id),
+                        mods_dir.as_deref(),
+                        &sources,
+                        true,
+                    ) {
                         Ok((added, removed)) if added > 0 || removed > 0 => {
                             if let Ok(mut cleanup) =
                                 lock_mutex(&deferred_runtime_cleanup, "deferred_runtime_cleanup")
@@ -287,10 +319,11 @@ pub fn run() {
             app.manage(app_state);
             // 启动恢复：完成上次崩溃遗留的启停事务（op_log）
             let state = app.state::<AppState>();
-            let (mods_dir, process_names) = match lock_mutex(&state.config, "config") {
+            let (mods_dir, process_names, game_id) = match lock_mutex(&state.config, "config") {
                 Ok(config) => (
                     config.mods_dir.clone(),
                     commands::configured_game_process_names(&config),
+                    config.active_game.clone(),
                 ),
                 Err(error) => {
                     tracing::error!("{error}");
@@ -332,7 +365,13 @@ pub fn run() {
                     return Err(Box::new(std::io::Error::other(error)));
                 };
                 let deploy = !running;
-                match reconcile_and_diff_with_sources(&lib, mods_dir.as_deref(), &sources, deploy) {
+                match reconcile_and_diff_for_game(
+                    &lib,
+                    liquimod_core::games::adapter(&game_id),
+                    mods_dir.as_deref(),
+                    &sources,
+                    deploy,
+                ) {
                     Ok((added, removed)) => tracing::info!("startup scan: +{added} / -{removed}"),
                     Err(e) => tracing::warn!("startup scan failed: {e}"),
                 }
@@ -386,6 +425,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_config,
+            commands::list_games,
+            commands::switch_game,
             commands::choose_mods_dir,
             commands::add_mod_source,
             commands::remove_mod_source,
@@ -393,6 +434,7 @@ pub fn run() {
             commands::migrate_storage,
             commands::cleanup_previous_library,
             commands::get_characters,
+            commands::get_weapons,
             commands::list_mods,
             commands::set_mod_enabled,
             commands::set_mod_variant,
@@ -462,6 +504,7 @@ pub fn run() {
             commands::get_core_package_status,
             commands::install_migoto_update,
             commands::install_srmi_update,
+            commands::install_gimi_update,
             commands::install_xxmi_update,
             commands::switch_to_managed_migoto,
             commands::migrate_mods_from_old_migoto,

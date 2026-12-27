@@ -6,6 +6,8 @@
   import {
     api,
     getCachedCharacterImage,
+    portraitUrl,
+    type AssetKind,
     type CharacterSummary,
     type ModDto,
   } from "$lib/api";
@@ -15,12 +17,18 @@
     mod,
     currentCharacter,
     characters,
+    game = "hsr",
+    assetKind = "character",
+    entityLabel = "角色",
     onClose,
     onReassigned,
   }: {
     mod: ModDto;
     currentCharacter: string;
     characters: CharacterSummary[];
+    game?: "hsr" | "genshin";
+    assetKind?: AssetKind;
+    entityLabel?: string;
     onClose: () => void;
     onReassigned: (newCharacter: string) => void;
   } = $props();
@@ -64,8 +72,11 @@
   });
 
   function imageSrc(c: CharacterSummary): string {
-    if (failedImages[c.internal_name] === c.image) return "/images/Others.png";
-    return getCachedCharacterImage(c.image ?? "") || `/images/${c.image}`;
+    const imageGame = game === "genshin" ? "Genshin" : "Honkai";
+    return (
+      getCachedCharacterImage(c.image ?? "", imageGame, assetKind) ||
+      portraitUrl(c.image ?? "", game, assetKind)
+    );
   }
 
   async function handleConfirm() {
@@ -78,7 +89,7 @@
     isSubmitting = true;
     try {
       await api.reassignMod(mod.id, target);
-      toast(`已成功将「${mod.name}」移动到角色【${target}】`);
+      toast(`已成功将「${mod.name}」移动到${entityLabel}【${target}】`);
       onReassigned(target);
       onClose();
     } catch (e) {
@@ -99,9 +110,9 @@
   <div class="lm-dialog reassign-panel" onclick={(e) => e.stopPropagation()}>
     <header>
       <div class="min-w-0">
-        <h2 id="reassign-modal-title">重新分配角色</h2>
+        <h2 id="reassign-modal-title">重新分配{entityLabel}</h2>
         <p class="reassign-desc">
-          将「{mod.name}」从当前角色【{currentCharacter}】迁移至新角色
+          将「{mod.name}」从当前{entityLabel}【{currentCharacter}】迁移至新{entityLabel}
         </p>
       </div>
       <button
@@ -121,8 +132,8 @@
         bind:this={inputEl}
         type="text"
         class="lm-field"
-        placeholder="搜索角色（中文/英文）或输入新角色名…"
-        aria-label="搜索角色"
+        placeholder={`搜索${entityLabel}（中文/英文）或输入新${entityLabel}名…`}
+        aria-label={`搜索${entityLabel}`}
         bind:value={search}
         onkeydown={(e) => {
           if (e.key === "Enter") {
@@ -142,8 +153,8 @@
         >
           <span class="lm-avatar reassign-initial" aria-hidden="true">+</span>
           <span class="reassign-text">
-            <span class="reassign-name" style="color: var(--lm-accent)">新建角色「{search.trim()}」</span>
-            <span class="reassign-sub">将为此角色创建新的 Library 目录</span>
+            <span class="reassign-name" style="color: var(--lm-accent)">新建{entityLabel}「{search.trim()}」</span>
+            <span class="reassign-sub">将为此{entityLabel}创建新的 Library 目录</span>
           </span>
         </button>
       {/if}
@@ -161,7 +172,7 @@
             if (!isCurrent) selectedTarget = char.internal_name;
           }}
         >
-          {#if char.image}
+          {#if char.image && failedImages[char.internal_name] !== char.image}
             <span class="lm-avatar" style={portraitVars(char.image)}>
               <img
                 src={imageSrc(char)}
@@ -192,7 +203,7 @@
         </button>
       {/each}
       {#if filteredCharacters.length === 0 && !isNewCharacter()}
-        <div class="reassign-empty">未找到匹配角色</div>
+        <div class="reassign-empty">未找到匹配{entityLabel}</div>
       {/if}
     </div>
 

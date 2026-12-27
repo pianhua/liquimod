@@ -38,7 +38,78 @@ export const ELEMENTS: ElementDef[] = [
   },
 ];
 
+/** 《原神》元素筛选：id 与后端 character.element 对应。 */
+export const GENSHIN_ELEMENTS: ElementDef[] = [
+  { id: "all", label: "全部", color: "", path: "" },
+  {
+    id: "Pyro",
+    label: "火",
+    color: "#ff7a52",
+    path: "M13 2c1 6-6 7-4 12-2-1-3-4-3-4-5 8 2 12 5 12-2-4 0-6 2-8 0 3 4 4 1 8 9-3 8-11 4-15 0 5-2 5-2 5 1-5-2-9-3-10z",
+  },
+  {
+    id: "Hydro",
+    label: "水",
+    color: "#4cb8f5",
+    path: "M12 2c4 5 7 8.4 7 12.4A7 7 0 0 1 5 14.4C5 10.4 8 7 12 2zm0 5c-2 2.6-4 4.8-4 7.4a4 4 0 0 0 8 0c0-2.6-2-4.8-4-7.4z",
+  },
+  {
+    id: "Anemo",
+    label: "风",
+    color: "#5fd6bd",
+    path: "M2 16c4-10 14-4 15-14 4 12-8 8-15 14zm1 4C9 9 20 18 22 7c3 14-12 6-19 13zm6 1c4-5 10-2 12-5-1 5-8 3-12 5z",
+  },
+  {
+    id: "Electro",
+    label: "雷",
+    color: "#bb8af5",
+    path: "M12 2 3 14h8l-3 9 13-14h-8l3-7z",
+  },
+  {
+    id: "Dendro",
+    label: "草",
+    color: "#96c95c",
+    path: "M20 4C10 4 4 9 4 17c0 1 0 2 1 3 8 0 15-5 15-16z",
+  },
+  {
+    id: "Cryo",
+    label: "冰",
+    color: "#7dd7fb",
+    path: "M11 1h2v9l7-4 1 2-7 4 7 4-1 2-7-4v9h-2v-9l-7 4-1-2 7-4-7-4 1-2 7 4zM7 3l5 3 5-3-5 6zm0 18 5-3 5 3-5-6z",
+  },
+  {
+    id: "Geo",
+    label: "岩",
+    color: "#e8b94f",
+    path: "M12 2 2 9l4 6h12l4-6zM8 17h8l-4 5z",
+  },
+];
+
+/** 按游戏 id 选择元素筛选列表；未知游戏回退到《崩坏：星穹铁道》。 */
+export function elementsForGame(gameId: string | null | undefined): ElementDef[] {
+  return gameId?.toLowerCase() === "genshin" ? GENSHIN_ELEMENTS : ELEMENTS;
+}
+
 export function elementLabel(id: string | null | undefined): string {
   if (!id) return "";
-  return ELEMENTS.find((e) => e.id.toLowerCase() === id.toLowerCase())?.label ?? id;
+  const key = id.toLowerCase();
+  return (
+    ELEMENTS.find((e) => e.id.toLowerCase() === key)?.label ??
+    GENSHIN_ELEMENTS.find((e) => e.id.toLowerCase() === key)?.label ??
+    id
+  );
+}
+
+/** 武器类型：id 与后端 weapon_type 对应。 */
+export const WEAPON_TYPES: { id: string; label: string }[] = [
+  { id: "Sword", label: "单手剑" },
+  { id: "Claymore", label: "双手剑" },
+  { id: "Polearm", label: "长柄武器" },
+  { id: "Catalyst", label: "法器" },
+  { id: "Bow", label: "弓" },
+];
+
+export function weaponTypeLabel(id: string | null | undefined): string {
+  if (!id) return "";
+  return WEAPON_TYPES.find((t) => t.id.toLowerCase() === id.toLowerCase())?.label ?? id;
 }

@@ -74,14 +74,16 @@ export function buildCategoryMenuItems(opts: {
 
 export function viewUsesCategory(view: View, id: number): boolean {
   if (view.kind === "type") return view.id === id;
-  if (view.kind === "character") return (view.categoryId ?? null) === id;
+  if (view.kind === "character" || view.kind === "weapon") {
+    return (view.categoryId ?? null) === id;
+  }
   return false;
 }
 
 /** 分类改名后同步视图里的显示名；不涉及该分类的视图原样返回。 */
 export function renameCategoryInView(view: View, id: number, name: string): View {
   if (view.kind === "type" && view.id === id) return { ...view, name };
-  if (view.kind === "character" && (view.categoryId ?? null) === id) {
+  if ((view.kind === "character" || view.kind === "weapon") && (view.categoryId ?? null) === id) {
     return { ...view, categoryName: name };
   }
   return view;

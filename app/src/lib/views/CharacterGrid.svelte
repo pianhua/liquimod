@@ -11,11 +11,12 @@
   import EmptyState from "$lib/components/EmptyState.svelte";
   import MenuPopover, { type MenuOption } from "$lib/components/MenuPopover.svelte";
   import PresetMenu from "$lib/components/PresetMenu.svelte";
-  import { ELEMENTS } from "$lib/elements";
+  import { elementsForGame } from "$lib/elements";
 
   let {
     characters,
     query,
+    game = "hsr",
     sort = $bindable("default" as CharacterSortOption),
     warnMultipleEnabled = true,
     viewId = "home",
@@ -34,6 +35,8 @@
   }: {
     characters: CharacterSummary[];
     query: string;
+    /** 当前游戏：决定元素筛选列表 */
+    game?: "hsr" | "genshin";
     sort?: CharacterSortOption;
     warnMultipleEnabled?: boolean;
     /** 视图标识：元素筛选与「仅看有 Mod」按视图分别记忆（仅本次会话） */
@@ -54,6 +57,7 @@
 
   let selectedElement = $state("all");
   let ownedOnly = $state(false);
+  const elements = $derived(elementsForGame(game));
 
   $effect(() => {
     const saved = filterMemory.get(viewId);
@@ -166,7 +170,7 @@
 
 <div class="lm-filters">
   <div class="lm-elements" role="group" aria-label="元素筛选">
-    {#each ELEMENTS as el (el.id)}
+    {#each elements as el (el.id)}
       <button
         type="button"
         class="lm-el"
@@ -205,6 +209,7 @@
       {#each rows as c (c.internal_name)}
         <CharacterCard
           character={c}
+          {game}
           {warnMultipleEnabled}
           onclick={() => onselect(c)}
           {onmenu}

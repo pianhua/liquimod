@@ -11,6 +11,51 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// 默认内置的标准 d3dx.ini 模板文本
+pub const EMBEDDED_D3DX_INI_TEMPLATE_GIMI: &str = r#"; 3Dmigoto for Genshin Impact (GIMI) Configuration File
+; Managed by LiquiMod
+
+[Loader]
+target = GenshinImpact.exe
+loader = XXMI Launcher.exe
+module = d3d11.dll
+require_admin = false
+delay = 0
+
+[Hunting]
+hunting = 0
+marking_actions = clipboard
+
+[Logging]
+calls = 0
+debug = 0
+show_warnings = 0
+
+[Rendering]
+track_texture_updates = 0
+track_region_hashes = 0
+track_implicit_index_buffers = 1
+allow_buffer_resize = 1
+
+[System]
+dll_initialization_delay = 0
+
+[Constants]
+; Global constants for mod variables
+
+[Include]
+include = Core\GIMI\main.ini
+include_recursive = Mods
+exclude_recursive = DISABLED*
+"#;
+
+fn embedded_template(core_package: &str) -> &'static str {
+    if core_package.eq_ignore_ascii_case("GIMI") {
+        EMBEDDED_D3DX_INI_TEMPLATE_GIMI
+    } else {
+        EMBEDDED_D3DX_INI_TEMPLATE
+    }
+}
+
 pub const EMBEDDED_D3DX_INI_TEMPLATE: &str = r#"; 3Dmigoto for Honkai: Star Rail (SRMI) Configuration File
 ; Managed by LiquiMod
 
@@ -84,8 +129,13 @@ pub fn default_managed_migoto_dir() -> PathBuf {
         .join("3DMigoto")
 }
 
-/// 在指定的目标目录下初始化 3Dmigoto 工作区
+/// 在指定的目标目录下初始化崩坏：星穹铁道 (SRMI) 3Dmigoto 工作区
 pub fn init_migoto_workspace(target_dir: &Path) -> Result<PathBuf> {
+    init_migoto_workspace_for(target_dir, "SRMI")
+}
+
+/// 按游戏核心套件（SRMI / GIMI）初始化 3Dmigoto 工作区占位配置
+pub fn init_migoto_workspace_for(target_dir: &Path, core_package: &str) -> Result<PathBuf> {
     if !target_dir.exists() {
         std::fs::create_dir_all(target_dir)?;
     }
@@ -102,7 +152,7 @@ pub fn init_migoto_workspace(target_dir: &Path) -> Result<PathBuf> {
 
     let ini_path = target_dir.join("d3dx.ini");
     if !ini_path.exists() {
-        std::fs::write(&ini_path, EMBEDDED_D3DX_INI_TEMPLATE)?;
+        std::fs::write(&ini_path, embedded_template(core_package))?;
     }
 
     Ok(ini_path)
@@ -119,11 +169,16 @@ pub fn is_migoto_workspace(target_dir: &Path) -> bool {
 pub const XXMI_PUBLIC_KEY: &str =
     "MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEYac352uRGKZh6LOwK0fVDW/TpyECEfnRtUp+bP2PJPP63SWOkJ3a/d9pAnPfYezRVJ1hWjZtpRTT8HEAN/b4mWpJvqO43SAEV/1Q6vz9Rk/VvRV3jZ6B/tmqVnIeHKEb";
 
+/// GIMI-Package 官方 Release 的独立 ECDSA P-384 验签公钥。
+pub const GIMI_PUBLIC_KEY: &str =
+    "MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAET5SWORxEdlJ3RXWIFiuwMX6oyZedz+DgaxtsbpWyxNQJDgIDj4uKLLJlvhRNpnkFEuQntgJKzJs0SpASBEguPOTE7VSnmp+x5uyDmsQsWzsRSAZip++a02jqR/K2j18H";
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum PackageKind {
     Srmi,
     Xxmi,
+    Gimi,
 }
 
 impl PackageKind {
@@ -131,6 +186,27 @@ impl PackageKind {
         match self {
             Self::Srmi => "SRMI",
             Self::Xxmi => "XXMI",
+            Self::Gimi => "GIMI",
+        }
+    }
+
+    fn public_key(self) -> &'static str {
+        match self {
+            Self::Gimi => GIMI_PUBLIC_KEY,
+            Self::Srmi | Self::Xxmi => XXMI_PUBLIC_KEY,
+        }
+    }
+
+    fn required_files(self) -> &'static [&'static str] {
+        match self {
+            Self::Srmi => &["Manifest.json", "d3dx.ini", "Core\\SRMI\\main.ini"],
+            Self::Gimi => &["Manifest.json", "d3dx.ini", "Core\\GIMI\\main.ini"],
+            Self::Xxmi => &[
+                "Manifest.json",
+                "3dmloader.dll",
+                "d3d11.dll",
+                "d3dcompiler_47.dll",
+            ],
         }
     }
 }
@@ -179,25 +255,26 @@ pub fn runtime_paths(data_root: &Path) -> RuntimePaths {
 }
 
 pub fn package_statuses(data_root: &Path) -> Vec<PackageStatus> {
-    [PackageKind::Srmi, PackageKind::Xxmi]
-        .into_iter()
-        .map(|package| package_status(data_root, package))
-        .collect()
+    package_statuses_for(data_root, "SRMI")
+}
+
+/// 当前游戏所需的核心套件与 XXMI 注入器状态。
+pub fn package_statuses_for(data_root: &Path, core_package: &str) -> Vec<PackageStatus> {
+    let core = if core_package.eq_ignore_ascii_case("GIMI") {
+        PackageKind::Gimi
+    } else {
+        PackageKind::Srmi
+    };
+    vec![
+        package_status(data_root, core),
+        package_status(data_root, PackageKind::Xxmi),
+    ]
 }
 
 pub fn package_status(data_root: &Path, package: PackageKind) -> PackageStatus {
     let dir = package_dir(data_root, package);
     let mut missing_files = Vec::new();
-    let required = match package {
-        PackageKind::Srmi => vec!["Manifest.json", "d3dx.ini", "Core\\SRMI\\main.ini"],
-        PackageKind::Xxmi => vec![
-            "Manifest.json",
-            "3dmloader.dll",
-            "d3d11.dll",
-            "d3dcompiler_47.dll",
-        ],
-    };
-    for file in required {
+    for file in package.required_files() {
         if !dir.join(file).is_file() {
             missing_files.push(file.to_string());
         }
@@ -228,7 +305,7 @@ pub fn seed_bundled_packages(data_root: &Path) -> Result<usize> {
     }
 
     let mut seeded = 0;
-    for package in [PackageKind::Srmi, PackageKind::Xxmi] {
+    for package in [PackageKind::Srmi, PackageKind::Xxmi, PackageKind::Gimi] {
         if package_status(data_root, package).ready {
             continue;
         }
@@ -390,14 +467,18 @@ async fn fetch_latest_package_release(
     })
 }
 
-fn verify_official_signature(signature: Option<&str>, data: &[u8]) -> Result<()> {
+fn verify_official_signature_with_key(
+    public_key_b64: &str,
+    signature: Option<&str>,
+    data: &[u8],
+) -> Result<()> {
     let signature = signature.ok_or_else(|| {
         LiquiModError::Io(std::io::Error::other(
             "官方 Release 没有签名，已拒绝安装未验证的核心套件",
         ))
     })?;
     let public_key = base64::engine::general_purpose::STANDARD
-        .decode(XXMI_PUBLIC_KEY)
+        .decode(public_key_b64)
         .map_err(|e| LiquiModError::Io(std::io::Error::other(e.to_string())))?;
     let signature = base64::engine::general_purpose::STANDARD
         .decode(signature)
@@ -414,6 +495,18 @@ fn verify_official_signature(signature: Option<&str>, data: &[u8]) -> Result<()>
         })
 }
 
+fn verify_official_signature(signature: Option<&str>, data: &[u8]) -> Result<()> {
+    verify_official_signature_with_key(XXMI_PUBLIC_KEY, signature, data)
+}
+
+fn verify_package_signature(
+    package: PackageKind,
+    signature: Option<&str>,
+    data: &[u8],
+) -> Result<()> {
+    verify_official_signature_with_key(package.public_key(), signature, data)
+}
+
 /// 获取 SRMI 最新的 Release 版本信息（支持 GitHub 直连、代理及国内镜像加速）
 pub async fn check_latest_srmi_release(
     github_token: Option<&str>,
@@ -424,6 +517,22 @@ pub async fn check_latest_srmi_release(
         "SpectrumQT",
         "SRMI-Package",
         "SRMI-TEST-PACKAGE-v",
+        github_token,
+        mirror_url,
+    )
+    .await
+}
+
+/// 获取 GIMI 原神核心套件的最新官方 Release。
+pub async fn check_latest_gimi_release(
+    github_token: Option<&str>,
+    mirror_url: Option<&str>,
+) -> Result<MigotoReleaseInfo> {
+    fetch_latest_package_release(
+        "GIMI",
+        "SilentNightSound",
+        "GIMI-Package",
+        "GIMI-PACKAGE-v",
         github_token,
         mirror_url,
     )
@@ -813,17 +922,7 @@ fn verify_manifest_files(root: &Path, required: &[&str]) -> Result<()> {
 }
 
 fn verify_package_layout(root: &Path, package: PackageKind) -> Result<()> {
-    let required = match package {
-        PackageKind::Srmi => ["Manifest.json", "d3dx.ini", "Core\\SRMI\\main.ini"].as_slice(),
-        PackageKind::Xxmi => [
-            "Manifest.json",
-            "3dmloader.dll",
-            "d3d11.dll",
-            "d3dcompiler_47.dll",
-        ]
-        .as_slice(),
-    };
-    for name in required {
+    for name in package.required_files() {
         if !root.join(name).is_file() {
             return Err(LiquiModError::Io(std::io::Error::other(format!(
                 "{} 官方套件缺少关键文件：{}",
@@ -862,12 +961,12 @@ fn replace_managed_directory(source: &Path, target: &Path) -> Result<()> {
     Ok(())
 }
 
-fn ensure_standard_d3dx_includes(path: &Path) -> Result<()> {
+fn ensure_standard_d3dx_includes(path: &Path, core_include: &str) -> Result<()> {
     let mut content = std::fs::read_to_string(path)?;
-    let needs_core = !content.lines().any(|line| {
-        line.trim()
-            .eq_ignore_ascii_case("include = Core\\SRMI\\main.ini")
-    });
+    let core_line = format!("include = {}", core_include);
+    let needs_core = !content
+        .lines()
+        .any(|line| line.trim().eq_ignore_ascii_case(&core_line));
     let needs_mods = !content
         .lines()
         .any(|line| line.trim().eq_ignore_ascii_case("include_recursive = Mods"));
@@ -879,7 +978,7 @@ fn ensure_standard_d3dx_includes(path: &Path) -> Result<()> {
     }
     content.push_str("\r\n[Include]\r\n");
     if needs_core {
-        content.push_str("include = Core\\SRMI\\main.ini\r\n");
+        content.push_str(&format!("{core_line}\r\n"));
     }
     if needs_mods {
         content.push_str("include_recursive = Mods\r\n");
@@ -911,6 +1010,7 @@ pub async fn install_official_package(
 ) -> Result<()> {
     let package = match release.package.as_str() {
         "XXMI" => PackageKind::Xxmi,
+        "GIMI" => PackageKind::Gimi,
         _ => PackageKind::Srmi,
     };
     let url = release.download_url.as_deref().ok_or_else(|| {
@@ -924,7 +1024,7 @@ pub async fn install_official_package(
         package.name(),
     )
     .await?;
-    verify_official_signature(release.signature.as_deref(), &data)?;
+    verify_package_signature(package, release.signature.as_deref(), &data)?;
 
     if let Some(tx) = &progress_tx {
         let _ = tx
@@ -964,8 +1064,12 @@ pub async fn install_official_package(
                 )))
             })?;
             std::fs::write(temp.join("Manifest.json"), manifest)?;
-        } else if package == PackageKind::Srmi {
-            let asset_name = release.asset_name.as_deref().unwrap_or("SRMI-PACKAGE.zip");
+        } else if matches!(package, PackageKind::Srmi | PackageKind::Gimi) {
+            let default_asset = match package {
+                PackageKind::Gimi => "GIMI-PACKAGE.zip",
+                _ => "SRMI-PACKAGE.zip",
+            };
+            let asset_name = release.asset_name.as_deref().unwrap_or(default_asset);
             let manifest = serde_json::json!({
                 "version": release.tag_name.trim_start_matches('v'),
                 "signatures": { asset_name: release.signature.clone().unwrap_or_default() }
@@ -1028,7 +1132,7 @@ fn copy_directory_contents(source: &Path, target: &Path, skip: &[&str]) -> Resul
     Ok(())
 }
 
-/// 将 SRMI 包和 XXMI 二进制部署成标准的便携式 3DMigoto 工作区。
+/// 将崩坏：星穹铁道 SRMI 包和 XXMI 二进制部署成标准的便携式 3DMigoto 工作区。
 /// `Mods` 目录只由上层 Deployer 建立 Junction，不会复制 Mod 实体文件。
 pub fn prepare_managed_runtime(
     data_root: &Path,
@@ -1036,27 +1140,50 @@ pub fn prepare_managed_runtime(
     mode: crate::d3d::MigotoWorkMode,
     delay_ms: u64,
 ) -> Result<RuntimePaths> {
-    let srmi = package_status(data_root, PackageKind::Srmi);
+    prepare_managed_runtime_for(
+        data_root,
+        game_exe,
+        mode,
+        delay_ms,
+        crate::games::adapter("hsr"),
+    )
+}
+
+/// 按游戏核心套件（SRMI / GIMI）准备托管运行时与注入 DLL。
+pub fn prepare_managed_runtime_for(
+    data_root: &Path,
+    game_exe: &Path,
+    mode: crate::d3d::MigotoWorkMode,
+    delay_ms: u64,
+    game: &dyn crate::games::Game,
+) -> Result<RuntimePaths> {
+    let core_package = if game.core_package_name().eq_ignore_ascii_case("GIMI") {
+        PackageKind::Gimi
+    } else {
+        PackageKind::Srmi
+    };
+    let core_name = game.core_package_name();
+    let core = package_status(data_root, core_package);
     let xxmi = package_status(data_root, PackageKind::Xxmi);
-    if !srmi.ready || !xxmi.ready {
+    if !core.ready || !xxmi.ready {
         return Err(LiquiModError::Io(std::io::Error::other(format!(
-            "XXMI/SRMI 核心尚未安装完整（SRMI 缺少 {:?}；XXMI 缺少 {:?}）",
-            srmi.missing_files, xxmi.missing_files
+            "XXMI/{core_name} 核心尚未安装完整（{core_name} 缺少 {:?}；XXMI 缺少 {:?}）",
+            core.missing_files, xxmi.missing_files
         ))));
     }
     let paths = runtime_paths(data_root);
     std::fs::create_dir_all(&paths.runtime_root)?;
-    let package_ini = package_file(data_root, PackageKind::Srmi, "d3dx.ini");
+    let package_ini = package_file(data_root, core_package, "d3dx.ini");
     if package_ini.is_file()
         && (!paths.d3dx_ini.is_file() || is_liquimod_placeholder_d3dx_ini(&paths.d3dx_ini))
     {
         std::fs::copy(package_ini, &paths.d3dx_ini)?;
     }
     if !paths.d3dx_ini.is_file() {
-        init_migoto_workspace(&paths.runtime_root)?;
+        init_migoto_workspace_for(&paths.runtime_root, core_name)?;
     }
     copy_directory_contents(
-        &package_dir(data_root, PackageKind::Srmi),
+        &package_dir(data_root, core_package),
         &paths.runtime_root,
         &[
             "Manifest.json",
@@ -1066,14 +1193,14 @@ pub fn prepare_managed_runtime(
             "d3dx.ini",
         ],
     )?;
-    let package_user_ini = package_file(data_root, PackageKind::Srmi, "d3dx_user.ini");
+    let package_user_ini = package_file(data_root, core_package, "d3dx_user.ini");
     let runtime_user_ini = paths.runtime_root.join("d3dx_user.ini");
     if package_user_ini.is_file() && !runtime_user_ini.is_file() {
         std::fs::copy(package_user_ini, runtime_user_ini)?;
     }
     std::fs::create_dir_all(&paths.mods_dir)?;
     std::fs::create_dir_all(paths.runtime_root.join("ShaderFixes"))?;
-    ensure_standard_d3dx_includes(&paths.d3dx_ini)?;
+    ensure_standard_d3dx_includes(&paths.d3dx_ini, game.core_include())?;
     std::fs::copy(
         package_file(data_root, PackageKind::Xxmi, "d3d11.dll"),
         &paths.d3d11_dll,
@@ -1205,5 +1332,56 @@ mod tests {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/builtin-core/Packages");
         verify_package_layout(&packages.join("SRMI"), PackageKind::Srmi).unwrap();
         verify_package_layout(&packages.join("XXMI"), PackageKind::Xxmi).unwrap();
+        verify_package_layout(&packages.join("GIMI"), PackageKind::Gimi).unwrap();
+        let statuses = package_statuses_for(tempfile::tempdir().unwrap().path(), "GIMI");
+        assert_eq!(statuses[0].package, PackageKind::Gimi);
+        assert_eq!(statuses[1].package, PackageKind::Xxmi);
+    }
+
+    #[test]
+    fn init_migoto_workspace_for_gimi_writes_genshin_template() {
+        let temp = tempfile::tempdir().unwrap();
+        let target = temp.path().join("3DMigoto");
+        let ini = init_migoto_workspace_for(&target, "GIMI").unwrap();
+        let content = std::fs::read_to_string(&ini).unwrap();
+        assert!(content.contains("; 3Dmigoto for Genshin Impact (GIMI)"));
+        assert!(content.contains("target = GenshinImpact.exe"));
+        assert!(content.contains("include = Core\\GIMI\\main.ini"));
+    }
+
+    #[test]
+    fn prepare_managed_runtime_for_genshin_uses_gimi_core() {
+        let temp = tempfile::tempdir().unwrap();
+        let packages =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/builtin-core/Packages");
+        copy_directory_contents(&packages, &temp.path().join("Packages"), &[]).unwrap();
+        let runtime_root = temp.path().join("3DMigoto");
+        init_migoto_workspace_for(&runtime_root, "GIMI").unwrap();
+        assert!(is_liquimod_placeholder_d3dx_ini(
+            &runtime_root.join("d3dx.ini")
+        ));
+
+        let game = crate::games::genshin::Genshin::shared();
+        let paths = prepare_managed_runtime_for(
+            temp.path(),
+            Path::new("GenshinImpact.exe"),
+            crate::d3d::MigotoWorkMode::Play,
+            0,
+            game,
+        )
+        .unwrap();
+        let content = std::fs::read_to_string(&paths.d3dx_ini).unwrap();
+        assert!(!content.contains("; Managed by LiquiMod"));
+        assert!(content.contains("loader = XXMI Launcher.exe"));
+        assert!(content.contains("include = Core\\GIMI\\main.ini"));
+        assert!(content.contains("include_recursive = Mods"));
+        assert!(content.contains("target = GenshinImpact.exe"));
+        assert!(paths
+            .runtime_root
+            .join("Core")
+            .join("GIMI")
+            .join("main.ini")
+            .is_file());
+        assert!(paths.d3d11_dll.is_file());
     }
 }

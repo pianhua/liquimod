@@ -20,12 +20,21 @@ pub fn now_unix() -> i64 {
 
 impl Database {
     pub fn open(path: &Path) -> Result<Self> {
+        Self::open_for(path, &Self::FIXED_TYPES)
+    }
+
+    /// 按指定游戏固定分类打开数据库（原神使用武器/风之翼等分类）。
+    pub fn open_for(path: &Path, categories: &[(&'static str, &'static str, i64)]) -> Result<Self> {
         let conn = Connection::open(path)?;
-        Self::init(conn)
+        Self::init(conn, categories)
     }
 
     pub fn open_in_memory() -> Result<Self> {
-        Self::init(Connection::open_in_memory()?)
+        Self::open_in_memory_for(&Self::FIXED_TYPES)
+    }
+
+    pub fn open_in_memory_for(categories: &[(&'static str, &'static str, i64)]) -> Result<Self> {
+        Self::init(Connection::open_in_memory()?, categories)
     }
 
     pub fn checkpoint(&self) -> Result<()> {
@@ -45,7 +54,7 @@ impl Database {
         }
     }
 
-    fn init(conn: Connection) -> Result<Self> {
+    fn init(conn: Connection, categories: &[(&'static str, &'static str, i64)]) -> Result<Self> {
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
              CREATE TABLE IF NOT EXISTS mods (
@@ -107,7 +116,7 @@ impl Database {
         }
         conn.execute_batch("PRAGMA foreign_keys = ON;")?;
         let db = Self { conn };
-        db.ensure_default_categories()?;
+        db.ensure_default_categories_for(categories)?;
         Ok(db)
     }
 
@@ -620,10 +629,18 @@ impl Database {
         ("other", "其他", 5),
     ];
 
-    /// 幂等预置固定分类。用户的同名自定义分类会被接管为固定类（标 kind），
-    /// 保证「其他」等通用名不产生重复。
+    /// 幂等预置当前默认（崩坏：星穹铁道）固定分类。
     pub fn ensure_default_categories(&self) -> Result<()> {
-        for (kind, name, ord) in Self::FIXED_TYPES {
+        self.ensure_default_categories_for(&Self::FIXED_TYPES)
+    }
+
+    /// 幂等预置指定游戏的固定分类。用户的同名自定义分类会被接管为固定类（标 kind），
+    /// 保证「其他」等通用名不产生重复。
+    pub fn ensure_default_categories_for(
+        &self,
+        categories: &[(&'static str, &'static str, i64)],
+    ) -> Result<()> {
+        for (kind, name, ord) in categories.iter().copied() {
             if self.category_id_by_kind(kind)?.is_some() {
                 continue;
             }

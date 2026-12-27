@@ -13,6 +13,8 @@
     IconSettings,
     IconChevronDown,
     IconPower,
+    IconSword,
+    IconWings,
   } from "$lib/components/icons";
   import OrbitArt from "./OrbitArt.svelte";
   import MenuPopover, { type MenuOption } from "./MenuPopover.svelte";
@@ -21,6 +23,7 @@
     view,
     categories,
     charCatName,
+    gameName = "崩坏：星穹铁道",
     favCount = 0,
     collapsed = false,
     showSettings = false,
@@ -42,6 +45,7 @@
     view: View;
     categories: CategoryDto[];
     charCatName: string;
+    gameName?: string;
     favCount?: number;
     collapsed?: boolean;
     showSettings?: boolean;
@@ -75,7 +79,9 @@
 
   function isCategoryActive(id: number): boolean {
     if (view.kind === "type") return view.id === id;
-    if (view.kind === "character") return (view.categoryId ?? null) === id;
+    if (view.kind === "character" || view.kind === "weapon") {
+      return (view.categoryId ?? null) === id;
+    }
     return false;
   }
 
@@ -164,6 +170,10 @@
       >
         {#if c.kind === "lightcone"}
           <IconSparkles />
+        {:else if c.kind === "weapon"}
+          <IconSword />
+        {:else if c.kind === "glider"}
+          <IconWings />
         {:else if c.kind === "portrait"}
           <IconLayers />
         {:else if c.kind === "scene"}
@@ -248,7 +258,7 @@
 
   <div class="lm-launcher">
     <OrbitArt id="lm-orbit-nav" />
-    <b>崩坏：星穹铁道</b>
+    <b>{gameName}</b>
     <button
       type="button"
       class="lm-mode"

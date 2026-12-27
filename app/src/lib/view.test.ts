@@ -13,6 +13,7 @@ describe("viewKey", () => {
       viewKey({ kind: "type", id: 1, name: "光锥" }),
       viewKey({ kind: "type", id: 2, name: "NPC" }),
       viewKey({ kind: "character", name: "Firefly", display: "流萤" }),
+      viewKey({ kind: "weapon", name: "Verdict", display: "裁断", categoryId: 1, categoryName: "武器" }),
     ];
     expect(new Set(keys).size).toBe(keys.length);
   });

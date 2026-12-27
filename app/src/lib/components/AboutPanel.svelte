@@ -26,7 +26,7 @@
     <h2>LiquiMod</h2>
     {#if version}<small>v{version}</small>{/if}
   </div>
-  <p>为《崩坏：星穹铁道》整理角色、外观和 Mod。</p>
+  <p>为《崩坏：星穹铁道》与《原神》整理角色、武器、外观和 Mod。</p>
   <div class="lm-story">
     <img src={lian} alt="" draggable="false" />
     <div>

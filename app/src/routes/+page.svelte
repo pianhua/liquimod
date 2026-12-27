@@ -11,6 +11,8 @@
     type ModDto,
     type ModIndexDto,
     type CharacterSortOption,
+    type WeaponSummary,
+    clearCharacterImageCache,
   } from "$lib/api";
   import { toast, toastError } from "$lib/toast.svelte";
   import { applyTheme } from "$lib/theme";
@@ -28,6 +30,8 @@
   import type { SearchAction } from "$lib/search";
   import CharacterGrid from "$lib/views/CharacterGrid.svelte";
   import CharacterDetail from "$lib/views/CharacterDetail.svelte";
+  import WeaponGrid from "$lib/views/WeaponGrid.svelte";
+  import { weaponTypeLabel } from "$lib/elements";
   import Settings from "$lib/views/Settings.svelte";
   import DiagnosticsCenter from "$lib/views/DiagnosticsCenter.svelte";
   import ModCardGrid from "$lib/components/ModCardGrid.svelte";
@@ -42,6 +46,7 @@
   let config = $state<ConfigDto | null>(null);
   let homeCharacters = $state<CharacterSummary[]>([]);
   let characters = $state<CharacterSummary[]>([]);
+  let weapons = $state<WeaponSummary[]>([]);
   let categories = $state<CategoryDto[]>([]);
   let view = $state<View>({ kind: "home" });
   let viewMods = $state<ModDto[]>([]);
@@ -54,6 +59,7 @@
   let modIndexSeq = 0;
   let sort = $state<ModSort>("recent");
   let charSort = $state<CharacterSortOption>("default");
+  let weaponSort = $state<CharacterSortOption>("default");
   let enabledFilter = $state<EnabledFilter>("all");
   let showSettings = $state(false);
   let showDiagnostics = $state(false);
@@ -73,6 +79,9 @@
   let charCatName = $derived(config?.character_category_name ?? "角色");
   let charGridTitle = $derived(view.kind === "type" ? view.name : charCatName);
   let favCount = $derived(homeCharacters.filter((c) => c.is_favorite).length);
+  let activeGame: "hsr" | "genshin" = $derived(config?.active_game === "genshin" ? "genshin" : "hsr");
+  let gameName = $derived(activeGame === "genshin" ? "原神" : "崩坏：星穹铁道");
+  let weaponCategoryId = $derived(categories.find((c) => c.kind === "weapon")?.id ?? null);
 
   let isCharGrid = $derived.by((): boolean => {
     const v = view;
@@ -82,6 +91,50 @@
       return cat?.kind === "lightcone" || cat?.kind === "portrait";
     }
     return false;
+  });
+
+  let isWeaponGrid = $derived.by((): boolean => {
+    const v = view;
+    if (v.kind !== "type") return false;
+    const cat = categories.find((c) => c.id === v.id);
+    return cat?.kind === "weapon";
+  });
+
+  let selectedWeapon = $derived.by((): WeaponSummary | null => {
+    const v = view;
+    if (v.kind !== "weapon") return null;
+    return (
+      weapons.find((w) => w.internal_name === v.name) ?? {
+        internal_name: v.name,
+        display_name: v.display,
+        image: null,
+        total: 0,
+        enabled: 0,
+        weapon_type: null,
+        rarity: null,
+      }
+    );
+  });
+
+  let selectedWeaponAsCharacter = $derived.by((): CharacterSummary | null => {
+    const w = selectedWeapon;
+    if (!w) return null;
+    return {
+      internal_name: w.internal_name,
+      display_name: w.display_name,
+      image: w.image,
+      total: w.total,
+      enabled: w.enabled,
+      rarity: w.rarity,
+    };
+  });
+
+  let selectedWeaponMeta = $derived.by((): string => {
+    const w = selectedWeapon;
+    if (!w) return "";
+    return [weaponTypeLabel(w.weapon_type), w.rarity ? `${w.rarity}★` : ""]
+      .filter(Boolean)
+      .join(" · ");
   });
 
   let selectedCharacter = $derived.by((): CharacterSummary | null => {
@@ -100,6 +153,8 @@
 
   const searchPlaceholder = $derived.by((): string => {
     if (view.kind === "character") return "搜索当前角色的 Mod";
+    if (view.kind === "weapon") return "搜索当前武器的 Mod";
+    if (isWeaponGrid) return "搜索武器";
     if (view.kind === "type") return isCharGrid ? "搜索当前分类" : "搜索当前分类的 Mod";
     return "搜索角色";
   });
@@ -167,6 +222,7 @@
   let contentEl = $state<HTMLDivElement | null>(null);
   const scrollMem = new Map<string, number>();
   const gridFilters = new Map<string, { element: string; owned: boolean }>();
+  const weaponFilters = new Map<string, { type: string; owned: boolean }>();
 
   function scrollEl(): HTMLElement | null {
     return (
@@ -286,13 +342,39 @@
       if (!isCurrent()) return;
       homeCharacters = homeChars;
 
-      const catId =
-        target.kind === "type" ? target.id : target.kind === "character" ? (target.categoryId ?? null) : null;
-      const curChars = catId == null ? homeChars : await api.getCharacters(catId);
-      if (!isCurrent()) return;
+      const targetCat = target.kind === "type" ? cats.find((c) => c.id === target.id) : undefined;
+      const targetIsWeaponGrid = targetCat?.kind === "weapon";
+      const targetIsCharGrid = targetCat?.kind === "lightcone" || targetCat?.kind === "portrait";
+
+      let nextWeapons: WeaponSummary[] = [];
+      if (cfg.active_game === "genshin") {
+        const weaponCatId =
+          target.kind === "type" && targetIsWeaponGrid
+            ? target.id
+            : target.kind === "weapon"
+              ? (target.categoryId ?? cats.find((c) => c.kind === "weapon")?.id ?? null)
+              : null;
+        nextWeapons = await api.getWeapons(weaponCatId);
+        if (!isCurrent()) return;
+      }
+      weapons = nextWeapons;
+
+      let curChars: CharacterSummary[];
+      if (targetIsWeaponGrid) {
+        curChars = homeChars;
+      } else {
+        const catId =
+          target.kind === "type"
+            ? target.id
+            : target.kind === "character"
+              ? (target.categoryId ?? null)
+              : null;
+        curChars = catId == null ? homeChars : await api.getCharacters(catId);
+        if (!isCurrent()) return;
+      }
       characters = curChars;
 
-      if (target.kind === "type" && !isCharGrid) {
+      if (target.kind === "type" && !targetIsCharGrid && !targetIsWeaponGrid) {
         const mods = await api.listCategoryMods(target.id);
         if (isCurrent()) viewMods = mods;
       }
@@ -329,13 +411,34 @@
     if (navigation === navigationVersion) applyScroll(scrollMem.get(viewKey(v)) ?? 0);
   }
 
+  function resetGameScopedState() {
+    clearCharacterImageCache();
+    backStack = [];
+    forwardStack = [];
+    view = { kind: "home" };
+    viewMods = [];
+    weapons = [];
+    characters = [];
+    homeCharacters = [];
+    categories = [];
+    query = "";
+    gridFilters.clear();
+    weaponFilters.clear();
+    viewSearchMemory.clear();
+    modIndexRevision = -1;
+    modIndex = [];
+    modIndexSeq++;
+    searchOpen = false;
+    contextMenu = null;
+  }
+
   async function onBackFromCharacter() {
     if (backStack.length) {
       await travel(true);
       return;
     }
     const v = view;
-    if (v.kind === "character" && v.categoryId != null) {
+    if ((v.kind === "character" || v.kind === "weapon") && v.categoryId != null) {
       await navigate({ kind: "type", id: v.categoryId, name: v.categoryName ?? "分类" });
     } else {
       await navigate({ kind: "home" });
@@ -347,6 +450,21 @@
       navigate({ kind: "character", name: c.internal_name, display: c.display_name, categoryId: v.id, categoryName: v.name });
     } else {
       navigate({ kind: "character", name: c.internal_name, display: c.display_name });
+    }
+  }
+
+  function onSelectWeapon(v: View, w: WeaponSummary) {
+    if (v.kind === "type") {
+      navigate({ kind: "weapon", name: w.internal_name, display: w.display_name, categoryId: v.id, categoryName: v.name });
+    } else {
+      const cat = categories.find((c) => c.kind === "weapon");
+      navigate({
+        kind: "weapon",
+        name: w.internal_name,
+        display: w.display_name,
+        categoryId: cat?.id ?? null,
+        categoryName: cat?.name,
+      });
     }
   }
 
@@ -394,6 +512,7 @@
   let installTarget = $derived.by((): string | null => {
     const v = view;
     if (v.kind === "character") return v.name;
+    if (v.kind === "weapon") return v.name === "others" ? "weapon" : v.name;
     if (v.kind === "type") {
       const c = categories.find((x) => x.id === v.id);
       return c?.kind ?? null;
@@ -973,7 +1092,7 @@
         void closeDiagnostics();
         return;
       }
-      if (view.kind === "character") {
+      if (view.kind === "character" || view.kind === "weapon") {
         void onBackFromCharacter();
         return;
       }
@@ -1027,6 +1146,7 @@
     let unlistenChanged: (() => void) | undefined;
     let unlistenToast: (() => void) | undefined;
     let unlistenAssetsUpdated: (() => void) | undefined;
+    let unlistenGameSwitched: (() => void) | undefined;
     let unlistenGameStatus: (() => void) | undefined;
     let unlistenLaunchProgress: (() => void) | undefined;
     listen<{ added: number; removed: number }>("library-changed", (e) => {
@@ -1072,11 +1192,23 @@
       .catch(() => {});
     listen("game-assets-updated", () => {
       if (cancelled) return;
-      refresh();
+      clearCharacterImageCache();
+      void refresh();
     })
       .then((u) => {
         if (cancelled) u();
         else unlistenAssetsUpdated = u;
+      })
+      .catch(() => {});
+    listen<{ game: string; display_name: string; config: ConfigDto }>("game-switched", (e) => {
+      if (cancelled) return;
+      resetGameScopedState();
+      if (e.payload?.config) config = e.payload.config;
+      void refresh();
+    })
+      .then((u) => {
+        if (cancelled) u();
+        else unlistenGameSwitched = u;
       })
       .catch(() => {});
     return () => {
@@ -1087,6 +1219,7 @@
       unlistenChanged?.();
       unlistenToast?.();
       unlistenAssetsUpdated?.();
+      unlistenGameSwitched?.();
       unlistenGameStatus?.();
       unlistenLaunchProgress?.();
     };
@@ -1116,6 +1249,7 @@
     {view}
     {categories}
     {charCatName}
+    {gameName}
     {favCount}
     collapsed={sidebarCollapsed}
     {showSettings}
@@ -1175,6 +1309,7 @@
         <CharacterGrid
           {characters}
           {query}
+          game={activeGame}
           bind:sort={charSort}
           warnMultipleEnabled={config?.warn_multiple_mods ?? true}
           viewId={viewKey(view)}
@@ -1195,6 +1330,7 @@
         <CharacterDetail
           character={selectedCharacter}
           {categories}
+          game={activeGame}
           categoryId={view.categoryId}
           categoryName={view.categoryName}
           modsDirConfigured={config?.mods_dir != null}
@@ -1207,6 +1343,40 @@
           onconfigured={refresh}
           onimport={openImportMenu}
           onapplied={refresh}
+        />
+      {:else if view.kind === "weapon" && selectedWeapon && selectedWeaponAsCharacter}
+        <CharacterDetail
+          character={selectedWeaponAsCharacter}
+          {categories}
+          game={activeGame}
+          assetKind="weapon"
+          assetMeta={selectedWeaponMeta}
+          categoryId={view.categoryId ?? weaponCategoryId}
+          categoryName={view.categoryName ?? categories.find((c) => c.kind === "weapon")?.name}
+          modsDirConfigured={config?.mods_dir != null}
+          warnMultipleEnabled={config?.warn_multiple_mods ?? true}
+          {gameRunning}
+          libraryRoot={config?.library_root}
+          {libraryRevision}
+          {query}
+          onback={() => void onBackFromCharacter()}
+          onconfigured={refresh}
+          onimport={openImportMenu}
+          onapplied={refresh}
+        />
+      {:else if isWeaponGrid && view.kind === "type"}
+        <WeaponGrid
+          {weapons}
+          {query}
+          bind:sort={weaponSort}
+          warnMultipleEnabled={config?.warn_multiple_mods ?? true}
+          viewId={viewKey(view)}
+          filterMemory={weaponFilters}
+          title={view.name}
+          {gameRunning}
+          onimport={openImportMenu}
+          onapplied={refresh}
+          onselect={(w) => onSelectWeapon(view, w)}
         />
       {:else if view.kind === "type"}
         <PageHeading title={view.name}>
@@ -1252,6 +1422,7 @@
         {config}
         onback={() => void closeSettings()}
         onchanged={refreshLibrary}
+        ongamechanged={resetGameScopedState}
         openTab={settingsTabRequest}
         ondiagnose={openDiagnostics}
         onworkmode={(m) => void setWorkMode(m)}
@@ -1267,11 +1438,19 @@
   <div class="lm-drop">松开以导入 Mod</div>
 {/if}
 
-<InstallOverlay jobs={installJobs} {characters} {categories} onInstalled={refreshLibrary} {gameRunning} />
+<InstallOverlay
+  jobs={installJobs}
+  characters={homeCharacters}
+  weapons={activeGame === "genshin" ? weapons : []}
+  {categories}
+  onInstalled={refreshLibrary}
+  {gameRunning}
+/>
 
 <SearchOverlay
   bind:open={searchOpen}
   characters={homeCharacters}
+  weapons={activeGame === "genshin" ? weapons : []}
   categories={categories}
   mods={modIndex}
   actions={searchActions}
@@ -1380,11 +1559,18 @@
 >
   <p>外部目录只建立索引，源文件保持原样。</p>
   <label>
-    归属角色或分类
-    <select class="lm-field" name="target" aria-label="归属角色或分类">
-      {#each characters as c (c.internal_name)}
+    归属角色、武器或分类
+    <select class="lm-field" name="target" aria-label="归属角色、武器或分类">
+      {#each homeCharacters as c (c.internal_name)}
         <option value={c.internal_name}>{c.display_name}</option>
       {/each}
+      {#if weapons.length > 0}
+        <optgroup label="武器">
+          {#each weapons.filter((w) => w.internal_name !== "others") as w (w.internal_name)}
+            <option value={w.internal_name}>{w.display_name}</option>
+          {/each}
+        </optgroup>
+      {/if}
       {#each categories as c (c.id)}
         <option value={c.kind ?? ""}>{c.name}</option>
       {/each}

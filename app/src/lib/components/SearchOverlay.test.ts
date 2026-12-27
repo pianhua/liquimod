@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { CategoryDto, CharacterSummary, ModIndexDto } from "$lib/api";
+import type { CategoryDto, CharacterSummary, ModIndexDto, WeaponSummary } from "$lib/api";
 import type { View } from "$lib/view";
 import SearchOverlay from "./SearchOverlay.svelte";
 import type { SearchAction } from "$lib/search";
@@ -11,7 +11,7 @@ const characters: CharacterSummary[] = [
 ];
 const categories: CategoryDto[] = [
   { id: 1, name: "光锥", ord: 1, kind: "lightcone", mod_count: 2 },
-  { id: 9, name: "武器", ord: 2, kind: null, mod_count: 1 },
+  { id: 9, name: "武器", ord: 2, kind: "weapon", mod_count: 1 },
 ];
 const mods: ModIndexDto[] = [
   { id: 10, name: "夏日外观", character: "Firefly", category_id: null, enabled: true, storage_kind: "managed" },
@@ -35,9 +35,13 @@ beforeEach(() => {
   ];
 });
 
-function renderOpen() {
+const weapons: WeaponSummary[] = [
+  { internal_name: "Staff of Homa", display_name: "护摩之杖", image: "Staff_of_Homa.png", total: 1, enabled: 0, weapon_type: "Polearm", rarity: 5 },
+];
+
+function renderOpen(over: Record<string, unknown> = {}) {
   return render(SearchOverlay, {
-    props: { open: true, characters, categories, mods, actions, onnavigate },
+    props: { open: true, characters, categories, mods, actions, onnavigate, ...over },
   });
 }
 
@@ -86,6 +90,28 @@ describe("SearchOverlay", () => {
     ]);
     await fireEvent.click(screen.getByRole("option", { name: /光锥/ }));
     expect(navigated).toEqual([[{ kind: "type", id: 1, name: "光锥" }, undefined]]);
+    await waitFor(() => expect(dialog(container)).not.toHaveAttribute("open"));
+  });
+
+  it("存在武器时可切换到武器范围并跳转武器详情", async () => {
+    const { container } = renderOpen({ weapons });
+    await screen.findByRole("combobox", { name: "全局搜索" });
+    await fireEvent.click(screen.getByRole("button", { name: "武器" }));
+    const options = screen.getAllByRole("option");
+    expect(options[0]).toHaveTextContent("护摩之杖");
+    await fireEvent.click(options[0]);
+    expect(navigated).toEqual([
+      [
+        {
+          kind: "weapon",
+          name: "Staff of Homa",
+          display: "护摩之杖",
+          categoryId: 9,
+          categoryName: "武器",
+        },
+        undefined,
+      ],
+    ]);
     await waitFor(() => expect(dialog(container)).not.toHaveAttribute("open"));
   });
 

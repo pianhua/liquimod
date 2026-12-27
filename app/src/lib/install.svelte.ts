@@ -2,7 +2,7 @@ import { api } from "$lib/api";
 
 export type InstallStage = "installing" | "needs-password" | "done" | "error" | "pick-category";
 
-/** 安装上下文：目标角色名 或 固定分类 kind（npc/lightcone/portrait/scene/other）。 */
+/** 安装上下文：目标角色/武器内部名 或 固定分类 kind（npc/lightcone/portrait/scene/other/weapon/glider）。 */
 export type InstallTarget = string | null;
 
 export interface InstallJob {

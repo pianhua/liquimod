@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -17,10 +18,67 @@ fn default_injection_delay_ms() -> u64 {
 fn default_warn_multiple_mods() -> bool {
     true
 }
+fn default_active_game() -> String {
+    "hsr".into()
+}
+
+/// 单个游戏的独立配置档案。主题、多 Mod 风险提示和 GitHub 配置属于全局设置，不在此处。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct GameProfile {
+    pub library_root: PathBuf,
+    #[serde(default)]
+    pub previous_library_root: Option<PathBuf>,
+    #[serde(default)]
+    pub mods_dir: Option<PathBuf>,
+    #[serde(default)]
+    pub mod_sources: Vec<PathBuf>,
+    #[serde(default)]
+    pub auto_enable: bool,
+    #[serde(default = "default_character_category_name")]
+    pub character_category_name: String,
+    #[serde(default)]
+    pub game_exe: Option<PathBuf>,
+    #[serde(default)]
+    pub loader_exe: Option<PathBuf>,
+    #[serde(default)]
+    pub favorite_characters: Vec<String>,
+    #[serde(default = "default_work_mode")]
+    pub work_mode: String,
+    #[serde(default = "default_injection_delay_ms")]
+    pub injection_delay_ms: u64,
+    #[serde(default)]
+    pub migoto_version: Option<String>,
+}
+
+impl GameProfile {
+    /// 新游戏的默认档案：崩铁沿用数据根，原神使用 `Games/genshin` 独立子根。
+    pub fn for_game(base_root: &Path, game_id: &str) -> Self {
+        let data_root = Config::game_data_root(base_root, game_id);
+        Self {
+            library_root: data_root.join("Library"),
+            previous_library_root: None,
+            mods_dir: Some(data_root.join("3DMigoto").join("Mods")),
+            mod_sources: Vec::new(),
+            auto_enable: false,
+            character_category_name: default_character_category_name(),
+            game_exe: None,
+            loader_exe: None,
+            favorite_characters: Vec::new(),
+            work_mode: default_work_mode(),
+            injection_delay_ms: default_injection_delay_ms(),
+            migoto_version: None,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Config {
     pub library_root: PathBuf,
+    #[serde(default = "default_active_game")]
+    pub active_game: String,
+    /// 非当前游戏的档案；当前游戏的字段由顶层镜像保存。
+    #[serde(default)]
+    pub game_profiles: BTreeMap<String, GameProfile>,
     #[serde(default)]
     pub previous_library_root: Option<PathBuf>,
     pub mods_dir: Option<PathBuf>,
@@ -78,34 +136,122 @@ impl Config {
         Self::preferred_data_root().join("Logs")
     }
 
+    pub fn is_supported_game(game_id: &str) -> bool {
+        liquimod_core::games::GameRegistry::global()
+            .get(game_id)
+            .is_some()
+    }
+
+    /// 指定游戏在应用便携根下的数据根目录。
+    pub fn game_data_root(base_root: &Path, game_id: &str) -> PathBuf {
+        match game_id {
+            "genshin" => base_root.join("Games").join("genshin"),
+            _ => base_root.to_path_buf(),
+        }
+    }
+
+    /// 从顶层活跃字段提取当前游戏档案快照。
+    pub fn snapshot_profile(&self) -> GameProfile {
+        GameProfile {
+            library_root: self.library_root.clone(),
+            previous_library_root: self.previous_library_root.clone(),
+            mods_dir: self.mods_dir.clone(),
+            mod_sources: self.mod_sources.clone(),
+            auto_enable: self.auto_enable,
+            character_category_name: self.character_category_name.clone(),
+            game_exe: self.game_exe.clone(),
+            loader_exe: self.loader_exe.clone(),
+            favorite_characters: self.favorite_characters.clone(),
+            work_mode: self.work_mode.clone(),
+            injection_delay_ms: self.injection_delay_ms,
+            migoto_version: self.migoto_version.clone(),
+        }
+    }
+
+    /// 把游戏档案写回顶层活跃字段；全局设置保持不变。
+    pub fn apply_profile(&mut self, profile: &GameProfile) {
+        self.library_root = profile.library_root.clone();
+        self.previous_library_root = profile.previous_library_root.clone();
+        self.mods_dir = profile.mods_dir.clone();
+        self.mod_sources = profile.mod_sources.clone();
+        self.auto_enable = profile.auto_enable;
+        self.character_category_name = profile.character_category_name.clone();
+        self.game_exe = profile.game_exe.clone();
+        self.loader_exe = profile.loader_exe.clone();
+        self.favorite_characters = profile.favorite_characters.clone();
+        self.work_mode = profile.work_mode.clone();
+        self.injection_delay_ms = profile.injection_delay_ms;
+        self.migoto_version = profile.migoto_version.clone();
+    }
+
+    /// 切换当前游戏：保存旧档案快照，并加载或生成目标游戏的独立档案。
+    pub fn switch_active_game(&mut self, target: &str, base_root: &Path) -> Result<(), String> {
+        if !Self::is_supported_game(target) {
+            return Err(format!("不支持的游戏：{target}"));
+        }
+        if self.active_game == target {
+            return Ok(());
+        }
+        let previous_profile = self.snapshot_profile();
+        let previous_active = self.active_game.clone();
+        self.game_profiles.insert(previous_active, previous_profile);
+        let next_profile = self
+            .game_profiles
+            .remove(target)
+            .unwrap_or_else(|| GameProfile::for_game(base_root, target));
+        self.active_game = target.to_string();
+        self.apply_profile(&next_profile);
+        Ok(())
+    }
+
+    fn normalize(&mut self) {
+        if !Self::is_supported_game(&self.active_game) {
+            self.active_game = default_active_game();
+        }
+        let active = self.active_game.clone();
+        self.game_profiles.remove(&active);
+    }
+
+    fn is_portable_for(&self, root: &Path) -> bool {
+        let game_root = Self::game_data_root(root, &self.active_game);
+        let managed_library_portable = self.library_root.starts_with(&game_root);
+        let managed_migoto_portable = self
+            .mods_dir
+            .as_deref()
+            .is_some_and(|path| path.starts_with(game_root.join("3DMigoto")));
+        managed_library_portable && managed_migoto_portable
+    }
+
+    fn fallback_from_loaded(loaded: &Self, root: &Path) -> Self {
+        let active = if Self::is_supported_game(&loaded.active_game) {
+            loaded.active_game.clone()
+        } else {
+            default_active_game()
+        };
+        let game_root = Self::game_data_root(root, &active);
+        let mut fallback = loaded.clone();
+        fallback.active_game = active.clone();
+        fallback.game_profiles.remove(&active);
+        fallback.library_root = game_root.join("Library");
+        fallback.previous_library_root = Some(loaded.library_root.clone());
+        fallback.mods_dir = Some(game_root.join("3DMigoto").join("Mods"));
+        fallback.loader_exe = None;
+        fallback
+    }
+
     pub fn load() -> Self {
         let path = Self::config_path();
         if path.is_file() || Self::backup_path(&path).is_file() {
             let loaded = Self::load_from(&path);
             let root = Self::preferred_data_root();
-            let managed_library_portable = loaded.library_root.starts_with(&root);
-            let managed_migoto_portable = loaded
-                .mods_dir
-                .as_deref()
-                .is_some_and(|path| path.starts_with(root.join("3DMigoto")));
-            if managed_library_portable && managed_migoto_portable {
+            if loaded.is_portable_for(&root) {
                 return loaded;
             }
             if let Ok(migrated) = Self::migrate_legacy_to_portable(&loaded) {
                 return migrated;
             }
             // 即使历史托管目录已离线，也不让新运行时继续写回旧绝对路径。
-            let mut fallback = Self::default_for_root(&root);
-            fallback.previous_library_root = Some(loaded.library_root);
-            fallback.game_exe = loaded.game_exe;
-            fallback.mod_sources = loaded.mod_sources;
-            fallback.theme = loaded.theme;
-            fallback.character_category_name = loaded.character_category_name;
-            fallback.work_mode = loaded.work_mode;
-            fallback.injection_delay_ms = loaded.injection_delay_ms;
-            fallback.github_token = loaded.github_token;
-            fallback.github_mirror = loaded.github_mirror;
-            fallback.migoto_version = loaded.migoto_version;
+            let fallback = Self::fallback_from_loaded(&loaded, &root);
             let _ = fallback.save_to(&path);
             return fallback;
         }
@@ -117,18 +263,7 @@ impl Config {
                 }
                 // 迁移失败时仍然坚持使用便携根目录；旧库保留为待处理历史路径，
                 // 防止应用继续把运行数据写回 C 盘。
-                let mut fallback = Self::default_for_root(&Self::preferred_data_root());
-                fallback.previous_library_root = Some(legacy.library_root);
-                fallback.game_exe = legacy.game_exe;
-                fallback.favorite_characters = legacy.favorite_characters;
-                fallback.mod_sources = legacy.mod_sources;
-                fallback.theme = legacy.theme;
-                fallback.character_category_name = legacy.character_category_name;
-                fallback.work_mode = legacy.work_mode;
-                fallback.injection_delay_ms = legacy.injection_delay_ms;
-                fallback.github_token = legacy.github_token;
-                fallback.github_mirror = legacy.github_mirror;
-                fallback.migoto_version = legacy.migoto_version;
+                let fallback = Self::fallback_from_loaded(&legacy, &Self::preferred_data_root());
                 let _ = fallback.save_to(&path);
                 return fallback;
             }
@@ -156,11 +291,13 @@ impl Config {
         self.managed_migoto_dir().join("Mods")
     }
 
-    fn default_for_root(root: &Path) -> Self {
+    fn default_with_paths(library_root: PathBuf, mods_dir: Option<PathBuf>) -> Self {
         Self {
-            library_root: root.join("Library"),
+            library_root,
+            active_game: default_active_game(),
+            game_profiles: BTreeMap::new(),
             previous_library_root: None,
-            mods_dir: Some(root.join("3DMigoto").join("Mods")),
+            mods_dir,
             mod_sources: Vec::new(),
             auto_enable: false,
             warn_multiple_mods: default_warn_multiple_mods(),
@@ -177,7 +314,15 @@ impl Config {
         }
     }
 
-    fn config_root(path: &Path) -> PathBuf {
+    fn default_for_root(root: &Path) -> Self {
+        let game_root = Self::game_data_root(root, default_active_game().as_str());
+        Self::default_with_paths(
+            game_root.join("Library"),
+            Some(game_root.join("3DMigoto").join("Mods")),
+        )
+    }
+
+    pub(crate) fn config_root(path: &Path) -> PathBuf {
         let parent = path.parent().unwrap_or_else(|| Path::new("."));
         if parent.file_name().and_then(|name| name.to_str()) == Some("config") {
             parent.parent().unwrap_or(parent).to_path_buf()
@@ -200,6 +345,40 @@ impl Config {
             .unwrap_or_else(|_| path.to_path_buf())
     }
 
+    fn resolve_profile_paths(root: &Path, profile: &mut GameProfile) {
+        profile.library_root = Self::resolve_path(root, profile.library_root.clone());
+        profile.mods_dir = profile
+            .mods_dir
+            .take()
+            .map(|value| Self::resolve_path(root, value));
+        profile.loader_exe = profile
+            .loader_exe
+            .take()
+            .map(|value| Self::resolve_path(root, value));
+        profile.mod_sources = profile
+            .mod_sources
+            .drain(..)
+            .map(|value| Self::resolve_path(root, value))
+            .collect();
+    }
+
+    fn portableize_profile(root: &Path, profile: &mut GameProfile) {
+        profile.library_root = Self::portableize_path(root, &profile.library_root);
+        profile.mods_dir = profile
+            .mods_dir
+            .as_deref()
+            .map(|path| Self::portableize_path(root, path));
+        profile.loader_exe = profile
+            .loader_exe
+            .as_deref()
+            .map(|path| Self::portableize_path(root, path));
+        profile.mod_sources = profile
+            .mod_sources
+            .iter()
+            .map(|path| Self::portableize_path(root, path))
+            .collect();
+    }
+
     fn persisted_for(&self, root: &Path) -> Self {
         let mut persisted = self.clone();
         persisted.library_root = Self::portableize_path(root, &self.library_root);
@@ -216,6 +395,9 @@ impl Config {
             .iter()
             .map(|path| Self::portableize_path(root, path))
             .collect();
+        for profile in persisted.game_profiles.values_mut() {
+            Self::portableize_profile(root, profile);
+        }
         persisted
     }
 
@@ -223,23 +405,30 @@ impl Config {
     /// 外部游戏路径和外部 Mod 源只保留引用，绝不复制或删除。
     fn migrate_legacy_to_portable(legacy: &Self) -> std::io::Result<Self> {
         let root = Self::preferred_data_root();
-        fs::create_dir_all(&root)?;
-        let portable_library = root.join("Library");
+        let active = if Self::is_supported_game(&legacy.active_game) {
+            legacy.active_game.clone()
+        } else {
+            default_active_game()
+        };
+        let game_root = Self::game_data_root(&root, &active);
+        fs::create_dir_all(&game_root)?;
+        let portable_library = game_root.join("Library");
         let legacy_library = legacy.library_root.clone();
 
         if legacy_library.is_dir()
             && legacy_library.canonicalize().ok() != portable_library.canonicalize().ok()
             && !portable_library.exists()
         {
-            let source = liquimod_core::library::Library::open(&legacy_library)
-                .or_else(|_| liquimod_core::library::Library::init(&legacy_library))
+            let categories = liquimod_core::games::adapter(&active).fixed_categories();
+            let source = liquimod_core::library::Library::open_for(&legacy_library, categories)
+                .or_else(|_| liquimod_core::library::Library::init_for(&legacy_library, categories))
                 .map_err(|error| std::io::Error::other(error.to_string()))?;
-            liquimod_core::storage::migrate_library(&source, &root)
+            liquimod_core::storage::migrate_library(&source, &game_root)
                 .map_err(|error| std::io::Error::other(error.to_string()))?;
         }
 
         let legacy_migoto = legacy.managed_migoto_dir();
-        let portable_migoto = root.join("3DMigoto");
+        let portable_migoto = game_root.join("3DMigoto");
         if legacy_migoto.is_dir()
             && legacy_migoto.canonicalize().ok() != portable_migoto.canonicalize().ok()
             && !portable_migoto.exists()
@@ -249,8 +438,10 @@ impl Config {
         }
 
         let mut migrated = legacy.clone();
+        migrated.active_game = active.clone();
+        migrated.game_profiles.remove(&active);
         migrated.library_root = portable_library;
-        migrated.mods_dir = Some(root.join("3DMigoto").join("Mods"));
+        migrated.mods_dir = Some(game_root.join("3DMigoto").join("Mods"));
         migrated.loader_exe = None;
         migrated.previous_library_root = Some(legacy_library);
         migrated.save_to(&Self::config_path())?;
@@ -280,30 +471,17 @@ impl Config {
                     .into_iter()
                     .map(|value| Self::resolve_path(&root, value))
                     .collect();
+                for profile in config.game_profiles.values_mut() {
+                    Self::resolve_profile_paths(&root, profile);
+                }
+                config.normalize();
                 config
             }) {
             Some(c) => c,
-            None => Self {
-                library_root: path
-                    .parent()
-                    .unwrap_or_else(|| Path::new("."))
-                    .join("Library"),
-                previous_library_root: None,
-                mods_dir: None,
-                mod_sources: Vec::new(),
-                auto_enable: false,
-                warn_multiple_mods: default_warn_multiple_mods(),
-                theme: default_theme(),
-                character_category_name: default_character_category_name(),
-                game_exe: None,
-                loader_exe: None,
-                favorite_characters: Vec::new(),
-                work_mode: default_work_mode(),
-                injection_delay_ms: default_injection_delay_ms(),
-                github_token: String::new(),
-                github_mirror: String::new(),
-                migoto_version: None,
-            },
+            None => {
+                let base = path.parent().unwrap_or_else(|| Path::new("."));
+                Self::default_with_paths(base.join("Library"), None)
+            }
         }
     }
 
@@ -354,6 +532,8 @@ mod tests {
         assert_eq!(c.library_root, dir.path().join("LiquiMod").join("Library"));
         assert_eq!(c.mods_dir, None);
         assert!(c.mod_sources.is_empty());
+        assert_eq!(c.active_game, "hsr");
+        assert!(c.game_profiles.is_empty());
     }
 
     #[test]
@@ -362,6 +542,8 @@ mod tests {
         let path = dir.path().join("c.json");
         let c = Config {
             library_root: PathBuf::from("C:/lib"),
+            active_game: "hsr".into(),
+            game_profiles: BTreeMap::new(),
             previous_library_root: None,
             mods_dir: Some(PathBuf::from("C:/game/Mods")),
             mod_sources: Vec::new(),
@@ -389,6 +571,7 @@ mod tests {
         fs::write(&path, "{ not json").unwrap();
         let c = Config::load_from(&path);
         assert_eq!(c.library_root, dir.path().join("Library"));
+        assert_eq!(c.active_game, "hsr");
     }
 
     #[test]
@@ -398,6 +581,7 @@ mod tests {
         std::fs::write(&path, r#"{"library_root":"C:/L","mods_dir":null}"#).unwrap();
         let c: Config = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert!(!c.auto_enable);
+        assert_eq!(c.active_game, "hsr");
         let mut c = c;
         c.auto_enable = true;
         c.save_to(&path).unwrap();
@@ -449,5 +633,115 @@ mod tests {
         let c2 = Config::load_from(&path);
         assert_eq!(c2.theme, "light");
         assert_eq!(c2.character_category_name, "机体");
+    }
+
+    #[test]
+    fn old_config_defaults_to_hsr_and_drops_invalid_active_game() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.json");
+        std::fs::write(
+            &path,
+            r#"{"library_root":"C:/L","mods_dir":null,"active_game":"unknown"}"#,
+        )
+        .unwrap();
+        let c = Config::load_from(&path);
+        assert_eq!(c.active_game, "hsr");
+        assert!(c.game_profiles.is_empty());
+    }
+
+    #[test]
+    fn switch_game_persists_independent_profiles() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path();
+        let path = base.join("config.json");
+
+        let mut initial = Config::default_for_root(base);
+        initial.theme = "dark".into();
+        initial.warn_multiple_mods = false;
+        initial.game_exe = Some(PathBuf::from("C:/HSR/StarRail.exe"));
+        initial.favorite_characters = vec!["A".into()];
+        initial.save_to(&path).unwrap();
+
+        let mut loaded = Config::load_from(&path);
+        assert_eq!(loaded.active_game, "hsr");
+        loaded.switch_active_game("genshin", base).unwrap();
+        assert_eq!(loaded.active_game, "genshin");
+        assert_eq!(
+            loaded.library_root,
+            base.join("Games").join("genshin").join("Library")
+        );
+        assert_eq!(
+            loaded.mods_dir,
+            Some(
+                base.join("Games")
+                    .join("genshin")
+                    .join("3DMigoto")
+                    .join("Mods")
+            )
+        );
+        assert_eq!(loaded.game_exe, None);
+        assert!(loaded.favorite_characters.is_empty());
+        assert_eq!(loaded.theme, "dark");
+        assert!(!loaded.warn_multiple_mods);
+
+        loaded.game_exe = Some(PathBuf::from("C:/Genshin/GenshinImpact.exe"));
+        loaded.favorite_characters = vec!["Furina".into()];
+        loaded.migoto_version = Some("8.9.5".into());
+        loaded.save_to(&path).unwrap();
+
+        let mut reloaded = Config::load_from(&path);
+        assert_eq!(reloaded.active_game, "genshin");
+        assert_eq!(
+            reloaded.library_root,
+            base.join("Games").join("genshin").join("Library")
+        );
+        assert!(!reloaded.game_profiles.contains_key("genshin"));
+        let hsr_profile = reloaded.game_profiles.get("hsr").expect("应保留崩铁档案");
+        assert_eq!(hsr_profile.library_root, base.join("Library"));
+        assert_eq!(
+            hsr_profile.mods_dir,
+            Some(base.join("3DMigoto").join("Mods"))
+        );
+        assert_eq!(
+            hsr_profile.game_exe,
+            Some(PathBuf::from("C:/HSR/StarRail.exe"))
+        );
+        assert_eq!(hsr_profile.favorite_characters, vec!["A".to_string()]);
+
+        reloaded.switch_active_game("hsr", base).unwrap();
+        assert_eq!(reloaded.active_game, "hsr");
+        assert_eq!(reloaded.library_root, base.join("Library"));
+        assert_eq!(
+            reloaded.game_exe,
+            Some(PathBuf::from("C:/HSR/StarRail.exe"))
+        );
+        assert_eq!(reloaded.favorite_characters, vec!["A".to_string()]);
+        assert_eq!(reloaded.migoto_version, None);
+        assert_eq!(reloaded.theme, "dark");
+        let genshin_profile = reloaded
+            .game_profiles
+            .get("genshin")
+            .expect("应保留原神档案");
+        assert_eq!(genshin_profile.migoto_version.as_deref(), Some("8.9.5"));
+        assert_eq!(
+            genshin_profile.favorite_characters,
+            vec!["Furina".to_string()]
+        );
+        assert_eq!(
+            genshin_profile.game_exe,
+            Some(PathBuf::from("C:/Genshin/GenshinImpact.exe"))
+        );
+    }
+
+    #[test]
+    fn switch_game_validation_and_noop() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path();
+        let mut cfg = Config::default_for_root(base);
+        assert!(cfg.switch_active_game("unknown", base).is_err());
+        assert_eq!(cfg.active_game, "hsr");
+        assert!(cfg.switch_active_game("hsr", base).is_ok());
+        assert_eq!(cfg.active_game, "hsr");
+        assert!(cfg.game_profiles.is_empty());
     }
 }

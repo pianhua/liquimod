@@ -6,20 +6,34 @@ pub async fn get_characters(
     category_id: Option<i64>,
 ) -> Result<Vec<CharacterSummary>, String> {
     let library = std::sync::Arc::clone(&state.library);
-    let favorites = lock_mutex(&state.config, "config")?
-        .favorite_characters
-        .clone();
+    let (favorites, game_id) = {
+        let config = lock_mutex(&state.config, "config")?;
+        (
+            config.favorite_characters.clone(),
+            config.active_game.clone(),
+        )
+    };
     tauri::async_runtime::spawn_blocking(move || {
         let lib = lock_mutex(&library, "library")?;
-        character_summaries(
-            &lib,
-            liquimod_core::games::hsr::Hsr::shared(),
-            category_id,
-            &favorites,
-        )
+        character_summaries(&lib, games::adapter(&game_id), category_id, &favorites)
     })
     .await
     .map_err(|e| format!("读取角色失败：{e}"))?
+}
+
+#[tauri::command]
+pub async fn get_weapons(
+    state: tauri::State<'_, AppState>,
+    category_id: Option<i64>,
+) -> Result<Vec<WeaponSummary>, String> {
+    let library = std::sync::Arc::clone(&state.library);
+    let game_id = lock_mutex(&state.config, "config")?.active_game.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let lib = lock_mutex(&library, "library")?;
+        weapon_summaries(&lib, games::adapter(&game_id), category_id)
+    })
+    .await
+    .map_err(|e| format!("读取武器图鉴失败：{e}"))?
 }
 
 #[tauri::command]
@@ -81,11 +95,12 @@ pub async fn list_mods(
     category_id: Option<i64>,
 ) -> Result<Vec<ModDto>, String> {
     let library = std::sync::Arc::clone(&state.library);
+    let game_id = lock_mutex(&state.config, "config")?.active_game.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let (root, rows) = {
             let lib = lock_mutex(&library, "library")?;
             let root = lib.layout.root.clone();
-            let rows = collect_mod_rows(&lib, &character, category_id)?;
+            let rows = collect_mod_rows(&lib, games::adapter(&game_id), &character, category_id)?;
             (root, rows)
         }; // 释放库锁后再做缩略图生成（可能慢）
         Ok(rows_to_dtos(&root, rows))
@@ -204,11 +219,12 @@ pub async fn install_mod(
     let library = std::sync::Arc::clone(&state.library);
     let cfg = lock_mutex(&state.config, "config")?.clone();
     let app2 = app.clone();
+    let game = games::adapter(&cfg.active_game);
     tauri::async_runtime::spawn_blocking(move || {
         let lib = lock_mutex(&library, "library")?;
         let result = install_entry(
             &lib,
-            Hsr::shared(),
+            game,
             Path::new(&path),
             character.as_deref(),
             password.as_deref(),
@@ -262,14 +278,18 @@ pub async fn connect_external_mod(
             .filter(|value| !value.trim().is_empty())
             .ok_or_else(|| "无法从目录名识别 Mod 名称".to_string())?
             .to_string();
+        let game = games::adapter(&cfg.active_game);
         let character = character
             .filter(|value| !value.trim().is_empty())
-            .or_else(|| liquimod_core::games::infer_character(&source_canonical, Hsr::shared()))
+            .or_else(|| liquimod_core::games::infer_character(&source_canonical, game))
             .unwrap_or_else(|| "Others".to_string());
         let lib = lock_mutex(&library, "library")?;
         let entry = lib
             .add_external_folder(&source_canonical, &character, &name)
             .map_err(|e| humanize_install_error(&e))?;
+        if let Err(error) = sync_mod_categories(&lib, game) {
+            tracing::warn!("sync categories after external connect failed: {error}");
+        }
         maybe_auto_enable(&lib, &cfg, entry.id, Some(&app_for_task));
         Ok(InstallResultDto::Installed {
             mod_id: entry.id,
@@ -618,13 +638,19 @@ pub async fn list_uncategorized_mods(
     state: tauri::State<'_, AppState>,
 ) -> Result<Vec<ModDto>, String> {
     let library = std::sync::Arc::clone(&state.library);
+    let game_id = lock_mutex(&state.config, "config")?.active_game.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let (root, rows) = {
             let lib = lock_mutex(&library, "library")?;
             let root = lib.layout.root.clone();
-            let chars = Hsr::shared().characters();
-            let known: std::collections::HashSet<String> =
-                chars.iter().map(|c| c.internal_name.clone()).collect();
+            let game = games::adapter(&game_id);
+            let chars = game.characters();
+            let weapons = game.weapons();
+            let known: std::collections::HashSet<String> = chars
+                .iter()
+                .map(|c| c.internal_name.clone())
+                .chain(weapons.iter().map(|w| w.internal_name.clone()))
+                .collect();
             let rows = collect_rows_where(&lib, |m| {
                 m.category_id.is_none() && !known.contains(&m.character)
             })?;

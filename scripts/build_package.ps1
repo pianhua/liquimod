@@ -71,14 +71,17 @@ Copy-Item "$rootDir\README.md" -Destination $distDir
 
 $builtinPackages = "$rootDir\assets\builtin-core\Packages"
 if (-not (Test-Path $builtinPackages)) {
-    throw "Bundled SRMI/XXMI packages are missing: $builtinPackages"
+    throw "Bundled SRMI/XXMI/GIMI packages are missing: $builtinPackages"
 }
 foreach ($requiredPackageFile in @(
     "SRMI\Manifest.json",
     "SRMI\d3dx.ini",
     "XXMI\Manifest.json",
     "XXMI\3dmloader.dll",
-    "XXMI\d3d11.dll"
+    "XXMI\d3d11.dll",
+    "GIMI\Manifest.json",
+    "GIMI\d3dx.ini",
+    "GIMI\Core\GIMI\main.ini"
 )) {
     if (-not (Test-Path (Join-Path $builtinPackages $requiredPackageFile))) {
         throw "Required bundled runtime file is missing: $requiredPackageFile"

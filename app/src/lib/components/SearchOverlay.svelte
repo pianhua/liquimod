@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import type { CategoryDto, CharacterSummary, ModIndexDto } from "$lib/api";
+  import type { CategoryDto, CharacterSummary, ModIndexDto, WeaponSummary } from "$lib/api";
   import type { View } from "$lib/view";
   import {
     buildSearchResults,
@@ -22,11 +22,13 @@
     IconShieldCheck,
     IconSun,
     IconRefresh,
+    IconSword,
   } from "$lib/components/icons";
 
   let {
     open = $bindable(false),
     characters = [],
+    weapons = [],
     categories = [],
     mods = [],
     actions = [],
@@ -36,6 +38,7 @@
   }: {
     open?: boolean;
     characters?: CharacterSummary[];
+    weapons?: WeaponSummary[];
     categories?: CategoryDto[];
     mods?: ModIndexDto[];
     actions?: SearchAction[];
@@ -46,6 +49,7 @@
 
   const iconMap: Record<SearchIconKey, typeof IconSearch> = {
     character: IconUser,
+    weapon: IconSword,
     mod: IconPackage,
     category: IconFolder,
     home: IconHome,
@@ -65,8 +69,15 @@
   let skipRestore = false;
 
   const results = $derived(
-    buildSearchResults({ query, scope, characters, categories, mods, actions }),
+    buildSearchResults({ query, scope, characters, weapons, categories, mods, actions }),
   );
+  const scopes = $derived.by(() => {
+    if (!weapons.length) return SEARCH_SCOPES;
+    const out = [...SEARCH_SCOPES];
+    const idx = out.findIndex((s) => s.id === "mod");
+    out.splice(idx >= 0 ? idx : out.length, 0, { id: "weapon" as const, label: "武器" });
+    return out;
+  });
   const active = $derived(results.length ? Math.min(activeIndex, results.length - 1) : -1);
   const heading = $derived(searchHeading(scope, query));
   const status = $derived.by(() => {
@@ -179,7 +190,7 @@
         aria-controls="lm-cmdk-results"
         aria-autocomplete="list"
         aria-activedescendant={active >= 0 ? `lm-cmdk-opt-${active}` : undefined}
-        placeholder="搜索角色、Mod、分类或操作…"
+        placeholder={weapons.length ? "搜索角色、武器、Mod、分类或操作…" : "搜索角色、Mod、分类或操作…"}
         autocomplete="off"
         spellcheck="false"
         oninput={() => (activeIndex = 0)}
@@ -226,13 +237,13 @@
       {:else}
         <p class="lm-cmdk-empty" role="status">
           没有匹配「{query.trim()}」的结果
-          <span>试试角色名、Mod 名称，或“设置”“主题”等关键词。</span>
+          <span>试试{weapons.length ? "角色名、武器名、" : "角色名、"}Mod 名称，或“设置”“主题”等关键词。</span>
         </p>
       {/if}
     </div>
     <footer class="lm-cmdk-foot">
       <div class="lm-cmdk-scopes" role="group" aria-label="搜索范围">
-        {#each SEARCH_SCOPES as s (s.id)}
+        {#each scopes as s (s.id)}
           <button
             type="button"
             class="lm-cmdk-scope"

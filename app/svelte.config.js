@@ -13,7 +13,7 @@ const config = {
       fallback: "index.html",
     }),
     files: {
-      assets: "../assets/hsr",
+      assets: "../assets/ui",
     },
   },
 };

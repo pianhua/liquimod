@@ -13,8 +13,7 @@ use liquimod_core::archive::install::{
 };
 use liquimod_core::deploy::Deployer;
 use liquimod_core::error::LiquiModError;
-use liquimod_core::games::hsr::Hsr;
-use liquimod_core::games::{CharacterInfo, Game};
+use liquimod_core::games::{self, CharacterInfo, Game};
 use liquimod_core::library::Library;
 use liquimod_core::models::ModStorageKind;
 use liquimod_core::refresh::{is_game_running, RefreshClient, HELPER_EXE};
@@ -85,6 +84,7 @@ fn send_refresh_game(
 pub struct ConfigDto {
     pub storage_root: String,
     pub library_root: String,
+    pub active_game: String,
     pub previous_library_root: Option<String>,
     pub mods_dir: Option<String>,
     pub mod_sources: Vec<String>,
@@ -106,7 +106,55 @@ pub struct GameStatusDto {
     pub running: bool,
 }
 
-/// 配置的 exe 名优先；未配置时保留 HSR 默认进程名，兼容首次启动和旧配置。
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct GameInfoDto {
+    pub id: String,
+    pub display_name: String,
+    pub core_package: String,
+    pub asset_key: String,
+    pub process_names: Vec<String>,
+}
+
+pub fn game_info_dtos() -> Vec<GameInfoDto> {
+    let registry = games::GameRegistry::global();
+    registry
+        .list()
+        .into_iter()
+        .map(|(id, _)| {
+            let game = games::adapter(id);
+            GameInfoDto {
+                id: game.id().to_string(),
+                display_name: game.display_name().to_string(),
+                core_package: game.core_package_name().to_string(),
+                asset_key: game.asset_key().to_string(),
+                process_names: game
+                    .process_names()
+                    .iter()
+                    .map(|s| (*s).to_string())
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
+/// 所有已支持游戏的内置进程名（用于切换前确认没有任一方正在运行）。
+pub fn all_known_game_process_names() -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    let registry = games::GameRegistry::global();
+    for (id, _) in registry.list() {
+        for name in games::adapter(id).process_names() {
+            if !names
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(name))
+            {
+                names.push((*name).to_string());
+            }
+        }
+    }
+    names
+}
+
+/// 配置的 exe 名优先；未配置时使用当前活跃游戏的内置进程名。
 pub fn configured_game_process_names(config: &Config) -> Vec<String> {
     let mut names = Vec::new();
     if let Some(name) = config
@@ -117,7 +165,8 @@ pub fn configured_game_process_names(config: &Config) -> Vec<String> {
     {
         names.push(name.to_string());
     }
-    for name in Hsr::shared().process_names() {
+    let game = games::adapter(&config.active_game);
+    for name in game.process_names() {
         if !names
             .iter()
             .any(|existing| existing.eq_ignore_ascii_case(name))
@@ -277,6 +326,7 @@ pub fn config_dto(c: &Config) -> ConfigDto {
     ConfigDto {
         storage_root: c.data_root().display().to_string(),
         library_root: c.library_root.display().to_string(),
+        active_game: c.active_game.clone(),
         previous_library_root: c
             .previous_library_root
             .as_ref()
@@ -395,23 +445,77 @@ fn summary(c: &CharacterInfo, total: usize, enabled: usize, is_favorite: bool) -
     }
 }
 
-/// 角色 → 固定分类 kind。已知角色返回 None（角色虚拟类）；
-/// npc/lightcone/portrait/scene 返回对应 kind；其它一律「other」。
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct WeaponSummary {
+    pub internal_name: String,
+    pub display_name: String,
+    pub image: Option<String>,
+    pub total: usize,
+    pub enabled: usize,
+    pub weapon_type: Option<String>,
+    pub rarity: Option<u8>,
+}
+
+/// 武器图鉴汇总：返回该游戏全部武器（含 0 Mod），并按分类统计 Mod 数量；
+/// 指定分类时若存在不属于任何已知武器的 Mod，附带虚拟「未归属武器 / 通用」卡片。
+pub fn weapon_summaries(
+    lib: &Library,
+    game: &dyn Game,
+    category_id: Option<i64>,
+) -> Result<Vec<WeaponSummary>, String> {
+    let mods = lib.list().map_err(|e| e.to_string())?;
+    let weapons = game.weapons();
+    let mut known: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    let mut out = Vec::with_capacity(weapons.len() + 1);
+    for w in weapons.iter() {
+        known.insert(w.internal_name.as_str());
+        let (total, enabled) = mods
+            .iter()
+            .filter(|m| {
+                m.character == w.internal_name
+                    && match category_id {
+                        None => true,
+                        Some(cid) => m.category_id == Some(cid),
+                    }
+            })
+            .fold((0usize, 0usize), |(total, enabled), m| {
+                (total + 1, enabled + usize::from(m.enabled))
+            });
+        out.push(WeaponSummary {
+            internal_name: w.internal_name.clone(),
+            display_name: w.display_name.clone(),
+            image: Some(w.image.clone()),
+            total,
+            enabled,
+            weapon_type: w.weapon_type.clone(),
+            rarity: w.rarity,
+        });
+    }
+
+    if let Some(cid) = category_id {
+        let other_mods: Vec<_> = mods
+            .iter()
+            .filter(|m| m.category_id == Some(cid) && !known.contains(m.character.as_str()))
+            .collect();
+        if !other_mods.is_empty() {
+            out.push(WeaponSummary {
+                internal_name: "others".to_string(),
+                display_name: "未归属武器 / 通用".to_string(),
+                image: None,
+                total: other_mods.len(),
+                enabled: other_mods.iter().filter(|m| m.enabled).count(),
+                weapon_type: None,
+                rarity: None,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// 角色/武器目标 → 固定分类 kind。已知角色返回 None（角色虚拟类），
+/// 其余映射由当前游戏适配器决定。
 fn char_category_kind(character: &str, game: &dyn Game) -> Option<&'static str> {
-    if game
-        .characters()
-        .iter()
-        .any(|c| c.internal_name == character)
-    {
-        return None;
-    }
-    match character {
-        "npc" => Some("npc"),
-        "lightcone" => Some("lightcone"),
-        "portrait" => Some("portrait"),
-        "scene" => Some("scene"),
-        _ => Some("other"),
-    }
+    game.category_kind_for_target(character)
 }
 
 /// 幂等归类：对未显式分类的 Mod (category_id 为 NULL) 且属于固定分类的执行初始归类。
@@ -432,7 +536,7 @@ pub fn sync_mod_categories(lib: &Library, game: &dyn Game) -> Result<usize, Stri
                 Some(id) => Some(id),
                 None => {
                     lib.db
-                        .ensure_default_categories()
+                        .ensure_default_categories_for(game.fixed_categories())
                         .map_err(|e| e.to_string())?;
                     lib.db
                         .category_id_by_kind(kind)
@@ -453,14 +557,19 @@ pub fn sync_mod_categories(lib: &Library, game: &dyn Game) -> Result<usize, Stri
 /// 阶段一：在库锁内收集角色 Mod 的基础字段与缩略图目录（纯数据，不做 IO 重的图像工作）。
 fn collect_mod_rows(
     lib: &Library,
+    game: &dyn Game,
     character: &str,
     category_id: Option<i64>,
 ) -> Result<Vec<ModRow>, String> {
     if character == "others" {
         if let Some(cid) = category_id {
-            let chars = liquimod_core::games::hsr::Hsr::shared().characters();
-            let known: std::collections::HashSet<String> =
-                chars.iter().map(|c| c.internal_name.clone()).collect();
+            let chars = game.characters();
+            let weapons = game.weapons();
+            let known: std::collections::HashSet<String> = chars
+                .iter()
+                .map(|c| c.internal_name.clone())
+                .chain(weapons.iter().map(|w| w.internal_name.clone()))
+                .collect();
             return collect_rows_where(lib, move |m| {
                 m.category_id == Some(cid) && !known.contains(&m.character)
             });
@@ -590,8 +699,20 @@ struct ModRow {
 /// 阶段一 + 阶段二（缩略图）组合；供测试使用。
 #[allow(dead_code)]
 pub fn mod_list(lib: &Library, character: &str) -> Result<Vec<ModDto>, String> {
+    mod_list_for(lib, games::adapter("hsr"), character)
+}
+
+#[allow(dead_code)]
+pub fn mod_list_for(
+    lib: &Library,
+    game: &dyn Game,
+    character: &str,
+) -> Result<Vec<ModDto>, String> {
     let root = lib.layout.root.clone();
-    Ok(rows_to_dtos(&root, collect_mod_rows(lib, character, None)?))
+    Ok(rows_to_dtos(
+        &root,
+        collect_mod_rows(lib, game, character, None)?,
+    ))
 }
 
 pub fn save_preset_named(
@@ -750,12 +871,17 @@ pub fn install_entry(
             name,
             character,
             warnings,
-        }) => Ok(InstallResultDto::Installed {
-            mod_id,
-            name,
-            character,
-            warnings,
-        }),
+        }) => {
+            if let Err(error) = sync_mod_categories(lib, game) {
+                tracing::warn!("sync categories after install failed: {error}");
+            }
+            Ok(InstallResultDto::Installed {
+                mod_id,
+                name,
+                character,
+                warnings,
+            })
+        }
         Ok(InstallOutcome::NeedsPassword) => Ok(InstallResultDto::NeedsPassword),
         Err(error) => Err(humanize_install_error(&error)),
     }
@@ -935,6 +1061,8 @@ mod tests {
         let library = Library::init(temp.path()).unwrap();
         let config = Config {
             library_root: temp.path().to_path_buf(),
+            active_game: "hsr".into(),
+            game_profiles: std::collections::BTreeMap::new(),
             previous_library_root: None,
             mods_dir: Some(temp.path().join("Mods")),
             mod_sources: Vec::new(),
@@ -1126,6 +1254,8 @@ mod tests {
     fn set_mods_dir_rejects_missing() {
         let mut c = Config {
             library_root: PathBuf::from("x"),
+            active_game: "hsr".into(),
+            game_profiles: std::collections::BTreeMap::new(),
             previous_library_root: None,
             mods_dir: None,
             mod_sources: Vec::new(),
@@ -1452,6 +1582,8 @@ mod tests {
         let mods = tempfile::tempdir().unwrap();
         let mut c = Config {
             library_root: tmp.path().to_path_buf(),
+            active_game: "hsr".into(),
+            game_profiles: std::collections::BTreeMap::new(),
             previous_library_root: None,
             mods_dir: Some(mods.path().to_path_buf()),
             mod_sources: Vec::new(),
@@ -1627,5 +1759,77 @@ mod tests {
         assert!(mod_dir.is_dir());
         assert!(mod_dir.join("preview.png").is_file());
         assert!(mod_dir.join("alt_cover.jpg").is_file());
+    }
+
+    #[test]
+    fn genshin_weapon_summaries_and_category_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let genshin = liquimod_core::games::adapter("genshin");
+        let lib = Library::init_for(dir.path(), genshin.fixed_categories()).unwrap();
+        let src = tempfile::tempdir().unwrap();
+        lib.add_folder(src.path(), "Furina", "CharMod").unwrap();
+        lib.add_folder(src.path(), "Verdict", "WeaponMod").unwrap();
+        lib.add_folder(src.path(), "Weapons_Unknown", "OtherMod")
+            .unwrap();
+        let changed = sync_mod_categories(&lib, genshin).unwrap();
+        assert_eq!(changed, 2); // 武器 → weapon；未知 → other；角色保持 NULL
+        let mods = lib.list().unwrap();
+        let by_name = |n: &str| mods.iter().find(|m| m.name == n).unwrap().clone();
+        assert_eq!(by_name("CharMod").category_id, None);
+        let weapon_cat = lib.db.category_id_by_kind("weapon").unwrap().unwrap();
+        let other_cat = lib.db.category_id_by_kind("other").unwrap().unwrap();
+        assert_eq!(by_name("WeaponMod").category_id, Some(weapon_cat));
+        assert_eq!(by_name("OtherMod").category_id, Some(other_cat));
+
+        let weapons = weapon_summaries(&lib, genshin, Some(weapon_cat)).unwrap();
+        assert_eq!(weapons.len(), genshin.weapons().len());
+        let verdict = weapons
+            .iter()
+            .find(|w| w.internal_name == "Verdict")
+            .unwrap();
+        assert_eq!(verdict.total, 1);
+        assert_eq!(verdict.display_name, "裁断");
+        assert_eq!(verdict.weapon_type.as_deref(), Some("Claymore"));
+        assert_eq!(verdict.rarity, Some(5));
+        let the_catch = weapons
+            .iter()
+            .find(|w| w.internal_name == "The Catch")
+            .unwrap();
+        assert_eq!(the_catch.total, 0);
+        assert_eq!(the_catch.display_name, "「渔获」");
+        assert!(!weapons.iter().any(|w| w.internal_name == "others"));
+
+        // 未归属武器卡片：归类为 weapon 但 character 不是已知武器
+        lib.add_folder(src.path(), "weapon", "GenericWeapon")
+            .unwrap();
+        sync_mod_categories(&lib, genshin).unwrap();
+        let weapons = weapon_summaries(&lib, genshin, Some(weapon_cat)).unwrap();
+        let others = weapons
+            .iter()
+            .find(|w| w.internal_name == "others")
+            .unwrap();
+        assert_eq!(others.total, 1);
+        assert_eq!(others.display_name, "未归属武器 / 通用");
+    }
+
+    #[test]
+    fn genshin_install_infers_weapon_and_syncs_category() {
+        let dir = tempfile::tempdir().unwrap();
+        let genshin = liquimod_core::games::adapter("genshin");
+        let lib = Library::init_for(dir.path(), genshin.fixed_categories()).unwrap();
+        let src = tempfile::tempdir().unwrap();
+        let zip = src.path().join("HomaMod.zip");
+        write_zip(&zip, &[("mod.ini", b"; Staff of Homa staffofhoma")], None);
+        let dto = install_entry(&lib, genshin, &zip, None, None).unwrap();
+        let InstallResultDto::Installed {
+            mod_id, character, ..
+        } = dto
+        else {
+            panic!("expected installed");
+        };
+        assert_eq!(character, "Staff of Homa");
+        let entry = lib.db.get_mod(mod_id).unwrap();
+        let weapon_cat = lib.db.category_id_by_kind("weapon").unwrap().unwrap();
+        assert_eq!(entry.category_id, Some(weapon_cat));
     }
 }

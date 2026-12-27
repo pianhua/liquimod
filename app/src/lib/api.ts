@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
+import { weaponTypeLabel } from "./elements";
 
 export interface ConfigDto {
+  active_game: string;
   storage_root: string;
   library_root: string;
   previous_library_root: string | null;
@@ -34,7 +36,7 @@ export interface MigotoReleaseInfoDto {
 }
 
 export interface CorePackageStatusDto {
-  package: "SRMI" | "XXMI";
+  package: "SRMI" | "XXMI" | "GIMI";
   installed_version: string | null;
   package_dir: string;
   ready: boolean;
@@ -71,11 +73,29 @@ export interface CharacterSummary {
   is_favorite?: boolean;
 }
 
+export interface GameInfoDto {
+  id: string;
+  display_name: string;
+  core_package: string;
+  asset_key: string;
+  process_names: string[];
+}
+
+export interface WeaponSummary {
+  internal_name: string;
+  display_name: string;
+  image: string | null;
+  total: number;
+  enabled: number;
+  weapon_type: string | null;
+  rarity: number | null;
+}
+
 export interface CategoryDto {
   id: number;
   name: string;
   ord: number;
-  /** 固定分类标识（lightcone/portrait/scene/npc/other）；undefined = 用户自定义 */
+  /** 固定分类标识（lightcone/portrait/scene/npc/other 或 weapon/glider）；undefined = 用户自定义 */
   kind: string | null;
   mod_count: number;
 }
@@ -207,7 +227,7 @@ const mockCharacters: CharacterSummary[] = [
   { internal_name: "Others", display_name: "其他", image: null, total: 2, enabled: 0, element: null, rarity: null, is_favorite: false },
 ];
 
-const mockMods: ModDto[] = [
+const mockMods: (ModDto & { character?: string })[] = [
   { id: 1, name: "Summer Skin", enabled: true, installed_at: 1755000000, thumb: null, size_bytes: 12345678, file_count: 42, path: "C:/mock/Library/mods/Firefly/Summer Skin", category_id: null, note: null, cover_image: null, active_variant: "Option A", variants: [{ name: "Option A" }, { name: "Option B" }] },
   { id: 2, name: "Battle FX+", enabled: false, installed_at: 1755100000, thumb: null, size_bytes: 12345678, file_count: 42, path: "C:/mock/Library/mods/Firefly/Battle FX+", category_id: null, note: null, cover_image: null },
   { id: 3, name: "HD Textures", enabled: false, installed_at: 1755200000, thumb: null, size_bytes: 12345678, file_count: 42, path: "C:/mock/Library/mods/Firefly/HD Textures", category_id: 1, note: null, cover_image: null },
@@ -221,6 +241,7 @@ const mockPresets: PresetDto[] = [
 const mockPasswords: string[] = ["1234"];
 
 const mockConfig: ConfigDto = {
+  active_game: "hsr",
   storage_root: "C:/mock",
   library_root: "C:/mock/Library",
   previous_library_root: null,
@@ -240,7 +261,7 @@ const mockConfig: ConfigDto = {
   migoto_version: null,
 };
 
-const mockCategories: CategoryDto[] = [
+const mockHsrCategories: CategoryDto[] = [
   { id: 1, name: "光锥", ord: 1, kind: "lightcone", mod_count: 0 },
   { id: 2, name: "立绘", ord: 2, kind: "portrait", mod_count: 0 },
   { id: 3, name: "场景", ord: 3, kind: "scene", mod_count: 0 },
@@ -249,20 +270,96 @@ const mockCategories: CategoryDto[] = [
   { id: 9, name: "武器", ord: 6, kind: null, mod_count: 1 },
 ];
 
+const mockGenshinCategories: CategoryDto[] = [
+  { id: 1, name: "武器", ord: 1, kind: "weapon", mod_count: 0 },
+  { id: 2, name: "风之翼", ord: 2, kind: "glider", mod_count: 0 },
+  { id: 3, name: "场景", ord: 3, kind: "scene", mod_count: 0 },
+  { id: 4, name: "NPC", ord: 4, kind: "npc", mod_count: 0 },
+  { id: 5, name: "其他", ord: 5, kind: "other", mod_count: 0 },
+];
+
+let mockCategories: CategoryDto[] = mockHsrCategories;
+
+const mockGenshinCharacters: CharacterSummary[] = [
+  { internal_name: "Albedo", display_name: "阿贝多", image: "Albedo.png", total: 0, enabled: 0, element: "Geo", rarity: 5, is_favorite: false },
+  { internal_name: "Furina", display_name: "芙宁娜", image: "Furina.png", total: 0, enabled: 0, element: "Hydro", rarity: 5, is_favorite: false },
+  { internal_name: "Neuvillette", display_name: "那维莱特", image: "Neuvillette.png", total: 0, enabled: 0, element: "Hydro", rarity: 5, is_favorite: false },
+  { internal_name: "Paimon", display_name: "派蒙", image: "Paimon.png", total: 0, enabled: 0, element: null, rarity: null, is_favorite: false },
+];
+
+const mockGenshinWeapons: WeaponSummary[] = [
+  { internal_name: "The Catch", display_name: "「渔获」", image: "The_Catch.png", total: 0, enabled: 0, weapon_type: "Polearm", rarity: 4 },
+  { internal_name: "A Thousand Floating Dreams", display_name: "千夜浮梦", image: "A_Thousand_Floating_Dreams.png", total: 0, enabled: 0, weapon_type: "Catalyst", rarity: 5 },
+  { internal_name: "Staff of Homa", display_name: "护摩之杖", image: "Staff_of_Homa.png", total: 0, enabled: 0, weapon_type: "Polearm", rarity: 5 },
+  { internal_name: "Verdict", display_name: "裁断", image: "Verdict.webp", total: 0, enabled: 0, weapon_type: "Claymore", rarity: 5 },
+];
+
+const mockGames: GameInfoDto[] = [
+  { id: "hsr", display_name: "崩坏：星穹铁道", core_package: "SRMI", asset_key: "Honkai", process_names: ["StarRail.exe"] },
+  { id: "genshin", display_name: "原神", core_package: "GIMI", asset_key: "Genshin", process_names: ["GenshinImpact.exe", "YuanShen.exe"] },
+];
+
+function activeCharacters(): CharacterSummary[] {
+  return mockConfig.active_game === "genshin" ? mockGenshinCharacters : mockCharacters;
+}
+
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (!isTauri()) {
     switch (cmd) {
       case "get_game_status":
         return { running: false } as T;
+      case "list_games":
+        return structuredClone(mockGames) as T;
       case "get_config":
         return structuredClone(mockConfig) as T;
+      case "switch_game": {
+        const game = String(args?.game ?? "");
+        if (game !== "hsr" && game !== "genshin") throw `不支持的游戏：${game}`;
+        if (mockConfig.active_game !== game) {
+          mockConfig.active_game = game;
+          mockCategories = game === "genshin" ? mockGenshinCategories : mockHsrCategories;
+          mockConfig.library_root = game === "genshin" ? "C:/mock/Games/genshin/Library" : "C:/mock/Library";
+          mockConfig.mods_dir = null;
+        }
+        return structuredClone(mockConfig) as T;
+      }
       case "get_characters": {
         const cid = args?.categoryId == null ? null : Number(args.categoryId);
-        return structuredClone(mockCharacters).map((c) => ({
+        return structuredClone(activeCharacters()).map((c) => ({
           ...c,
           total: cid === null ? c.total : mockMods.filter((m) => m.category_id === cid).length,
           enabled: cid === null ? c.enabled : mockMods.filter((m) => m.category_id === cid && m.enabled).length,
         })) as T;
+      }
+      case "get_weapons": {
+        const cid = args?.categoryId == null ? null : Number(args.categoryId);
+        const base = mockConfig.active_game === "genshin" ? mockGenshinWeapons : [];
+        const known = new Set(base.map((w) => w.internal_name));
+        const out = base.map((w) => {
+          const mods = mockMods.filter(
+            (m) => m.character === w.internal_name && (cid === null || m.category_id === cid),
+          );
+          return {
+            ...w,
+            total: mods.length,
+            enabled: mods.filter((m) => m.enabled).length,
+          };
+        });
+        if (cid !== null) {
+          const others = mockMods.filter((m) => m.category_id === cid && !known.has(m.character ?? ""));
+          if (others.length) {
+            out.push({
+              internal_name: "others",
+              display_name: "未归属武器 / 通用",
+              image: null,
+              total: others.length,
+              enabled: others.filter((m) => m.enabled).length,
+              weapon_type: null,
+              rarity: null,
+            });
+          }
+        }
+        return structuredClone(out) as T;
       }
       case "list_mods": {
         const cid = args?.categoryId == null ? null : Number(args.categoryId);
@@ -454,7 +551,7 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
       }
       case "toggle_favorite_character": {
         const name = String(args?.internalName);
-        const c = mockCharacters.find((x) => x.internal_name === name);
+        const c = activeCharacters().find((x) => x.internal_name === name);
         if (c) {
           c.is_favorite = !c.is_favorite;
           return c.is_favorite as T;
@@ -571,6 +668,8 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         return [] as T;
       case "get_active_variable_conflicts":
         return [] as T;
+      case "get_character_image_data":
+        return null as T;
       case "get_local_asset_version":
         return "2026.08.18" as T;
       case "check_game_assets_update":
@@ -725,15 +824,20 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
           size_bytes: 1024,
           package: "XXMI",
         } as T;
-      case "get_core_package_status":
+      case "get_core_package_status": {
+        const core = mockConfig.active_game === "genshin"
+          ? { package: "GIMI", installed_version: "8.9.5", package_dir: "C:/mock/Packages/GIMI", ready: true, missing_files: [] }
+          : { package: "SRMI", installed_version: "2.4.2", package_dir: "C:/mock/Packages/SRMI", ready: true, missing_files: [] };
         return [
-          { package: "SRMI", installed_version: "2.4.2", package_dir: "C:/mock/Packages/SRMI", ready: true, missing_files: [] },
+          core,
           { package: "XXMI", installed_version: "1.0.4", package_dir: "C:/mock/Packages/XXMI", ready: true, missing_files: [] },
         ] as T;
+      }
       case "install_migoto_update":
         mockConfig.migoto_version = String(args?.versionTag ?? "v1.0.0-mock");
         return structuredClone(mockConfig) as T;
       case "install_srmi_update":
+      case "install_gimi_update":
       case "install_xxmi_update":
         return structuredClone(mockConfig) as T;
       case "migrate_mods_from_old_migoto":
@@ -759,6 +863,8 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 
 export const api = {
   getConfig: () => call<ConfigDto>("get_config"),
+  listGames: () => call<GameInfoDto[]>("list_games"),
+  switchGame: (game: string) => call<ConfigDto>("switch_game", { game }),
   chooseModsDir: (path: string) => call<ConfigDto>("choose_mods_dir", { path }),
   addModSource: (path: string) => call<ConfigDto>("add_mod_source", { path }),
   removeModSource: (path: string) => call<ConfigDto>("remove_mod_source", { path }),
@@ -768,6 +874,8 @@ export const api = {
   cleanupPreviousLibrary: () => call<number>("cleanup_previous_library"),
   getCharacters: (categoryId?: number | null) =>
     call<CharacterSummary[]>("get_characters", { categoryId: categoryId ?? null }),
+  getWeapons: (categoryId?: number | null) =>
+    call<WeaponSummary[]>("get_weapons", { categoryId: categoryId ?? null }),
   listMods: (character: string, categoryId?: number | null) =>
     call<ModDto[]>("list_mods", { character, categoryId: categoryId ?? null }),
   setModEnabled: (id: number, enabled: boolean) =>
@@ -838,8 +946,8 @@ export const api = {
   getLocalAssetVersion: () => call<string | null>("get_local_asset_version"),
   checkGameAssetsUpdate: (game = "Honkai") => call<AssetUpdateCheckResultDto>("check_game_assets_update", { game }),
   syncGameAssets: (game = "Honkai") => call<AssetSyncResultDto>("sync_game_assets", { game }),
-  getCharacterImageData: (filename: string, game = "Honkai") =>
-    call<string | null>("get_character_image_data", { filename, game }),
+  getCharacterImageData: (filename: string, game = "Honkai", kind?: string | null) =>
+    call<string | null>("get_character_image_data", { filename, game, kind: kind ?? null }),
   setModNote: (id: number, note: string | null) =>
     call<void>("set_mod_note", { id, note }),
   toggleFavoriteCharacter: (internalName: string) =>
@@ -853,6 +961,7 @@ export const api = {
   installMigotoUpdate: (downloadUrl: string, versionTag?: string) =>
     call<ConfigDto>("install_migoto_update", { downloadUrl, versionTag: versionTag ?? null }),
   installSrmiUpdate: () => call<ConfigDto>("install_srmi_update"),
+  installGimiUpdate: () => call<ConfigDto>("install_gimi_update"),
   installXxmiUpdate: () => call<ConfigDto>("install_xxmi_update"),
   switchToManagedMigoto: () => call<ConfigDto>("switch_to_managed_migoto"),
   migrateModsFromOldMigoto: (oldDir: string) =>
@@ -989,32 +1098,66 @@ export interface RepairDeploymentResultDto {
   pending_operations: number;
 }
 
-/// 立绘 URL（SvelteKit files.assets 指向 assets/hsr）。
-export function portraitUrl(image: string): string {
-  return `/images/${image}`;
+export type AssetKind = "character" | "weapon";
+
+function normalizeGame(game: string | null | undefined): "hsr" | "genshin" {
+  return game?.toLowerCase() === "genshin" ? "genshin" : "hsr";
+}
+
+/// 静态立绘 URL（SvelteKit files.assets 指向 assets/ui）。
+/// HSR：/hsr/images/<file>；原神：/genshin/images/{characters,weapons}/<file>。
+export function portraitUrl(image: string, game = "hsr", kind: AssetKind = "character"): string {
+  if (normalizeGame(game) === "genshin") {
+    const dir = kind === "weapon" ? "weapons" : "characters";
+    return `/genshin/images/${dir}/${image}`;
+  }
+  return `/hsr/images/${image}`;
 }
 
 const characterImageCache = new Map<string, string>();
 
-export async function resolveCharacterImage(filename: string, game = "Honkai"): Promise<string> {
-  if (!filename) return "/images/Others.png";
-  if (characterImageCache.has(filename)) {
-    return characterImageCache.get(filename)!;
+function imageCacheKey(filename: string, game: string, kind: AssetKind): string {
+  return `${normalizeGame(game)}:${kind}:${filename}`;
+}
+
+export async function resolveCharacterImage(
+  filename: string,
+  game = "Honkai",
+  kind: AssetKind = "character",
+): Promise<string> {
+  const normalized = normalizeGame(game);
+  if (!filename) return normalized === "genshin" ? "" : "/hsr/images/Others.png";
+  const key = imageCacheKey(filename, normalized, kind);
+  if (characterImageCache.has(key)) {
+    return characterImageCache.get(key)!;
   }
   try {
-    const data = await api.getCharacterImageData(filename, game);
+    const data = await api.getCharacterImageData(
+      filename,
+      normalized === "genshin" ? "Genshin" : "Honkai",
+      kind,
+    );
     if (data) {
-      characterImageCache.set(filename, data);
+      characterImageCache.set(key, data);
       return data;
     }
   } catch {}
-  const fallback = portraitUrl(filename);
-  characterImageCache.set(filename, fallback);
+  const fallback = portraitUrl(filename, normalized, kind);
+  characterImageCache.set(key, fallback);
   return fallback;
 }
 
-export function getCachedCharacterImage(filename: string): string | null {
-  return characterImageCache.get(filename) || null;
+export function getCachedCharacterImage(
+  filename: string,
+  game = "Honkai",
+  kind: AssetKind = "character",
+): string | null {
+  if (!filename) return null;
+  return characterImageCache.get(imageCacheKey(filename, game, kind)) || null;
+}
+
+export function clearCharacterImageCache(): void {
+  characterImageCache.clear();
 }
 
 export type CharacterSortOption = "default" | "name" | "mods" | "enabled" | "rarity";
@@ -1072,6 +1215,60 @@ export function sortCharacters(
         diff = (b.rarity ?? 0) - (a.rarity ?? 0); // 5星在前
         break;
       case "default":
+      default:
+        return 0;
+    }
+    return ascending ? diff : -diff;
+  });
+  return cloned;
+}
+
+
+/// 武器图鉴搜索与类型筛选（匹配显示名、内部名、类型中文名）。
+export function filterWeapons(
+  list: WeaponSummary[],
+  query: string,
+  typeFilter?: string | null,
+): WeaponSummary[] {
+  const q = query.trim().toLowerCase();
+  return list.filter((w) => {
+    if (typeFilter && typeFilter !== "all") {
+      if (!w.weapon_type || w.weapon_type.toLowerCase() !== typeFilter.toLowerCase()) {
+        return false;
+      }
+    }
+    if (!q) return true;
+    return (
+      w.display_name.toLowerCase().includes(q) ||
+      w.internal_name.toLowerCase().includes(q) ||
+      weaponTypeLabel(w.weapon_type).toLowerCase().includes(q)
+    );
+  });
+}
+
+/// 武器图鉴排序（默认保持后端顺序，未归属/通用卡片不参与星级排序前置）。
+export function sortWeapons(
+  list: WeaponSummary[],
+  sort: CharacterSortOption,
+  ascending = true,
+): WeaponSummary[] {
+  const cloned = [...list];
+  if (sort === "default") return cloned;
+  cloned.sort((a, b) => {
+    let diff = 0;
+    switch (sort) {
+      case "name":
+        diff = a.display_name.localeCompare(b.display_name, "zh-CN");
+        break;
+      case "mods":
+        diff = b.total - a.total;
+        break;
+      case "enabled":
+        diff = b.enabled - a.enabled;
+        break;
+      case "rarity":
+        diff = (b.rarity ?? 0) - (a.rarity ?? 0);
+        break;
       default:
         return 0;
     }

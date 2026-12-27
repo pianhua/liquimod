@@ -58,6 +58,21 @@ describe("CharacterGrid", () => {
     expect(screen.getByText("Acheron")).toBeTruthy();
   });
 
+  it("原神游戏使用原神元素筛选并过滤角色", async () => {
+    const genshinChars: CharacterSummary[] = [
+      { internal_name: "Furina", display_name: "芙宁娜", image: null, total: 1, enabled: 0, element: "Hydro" },
+      { internal_name: "Albedo", display_name: "阿贝多", image: null, total: 0, enabled: 0, element: "Geo" },
+    ];
+    const { container } = render(CharacterGrid, {
+      props: { characters: genshinChars, query: "", game: "genshin", onselect: () => {} },
+    });
+    expect(screen.getByRole("button", { name: "岩" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "量子" })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "水" }));
+    expect(container.querySelectorAll(".lm-character")).toHaveLength(1);
+    expect(screen.getByText("芙宁娜")).toBeTruthy();
+  });
+
   it("收藏页零收藏时显示小涟空态", () => {
     render(CharacterGrid, {
       props: { characters, query: "", favoritesOnly: true, onselect: () => {} },

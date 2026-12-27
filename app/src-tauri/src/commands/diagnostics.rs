@@ -11,15 +11,24 @@ pub async fn rescan_library(state: tauri::State<'_, AppState>) -> Result<RescanR
     let config = std::sync::Arc::clone(&state.config);
     let game_running = std::sync::Arc::clone(&state.game_running);
     tauri::async_runtime::spawn_blocking(move || {
-        let (mods_dir, sources) = {
+        let (mods_dir, sources, game_id) = {
             let cfg = lock_mutex(&config, "config")?;
-            (cfg.mods_dir.clone(), cfg.mod_sources.clone())
+            (
+                cfg.mods_dir.clone(),
+                cfg.mod_sources.clone(),
+                cfg.active_game.clone(),
+            )
         };
         let lib = lock_mutex(&library, "library")?;
         let deploy = !game_running.load(std::sync::atomic::Ordering::Relaxed);
-        let (added, removed) =
-            crate::reconcile_and_diff_with_sources(&lib, mods_dir.as_deref(), &sources, deploy)
-                .map_err(|e| format!("全库重新扫描失败：{e}"))?;
+        let (added, removed) = crate::reconcile_and_diff_for_game(
+            &lib,
+            games::adapter(&game_id),
+            mods_dir.as_deref(),
+            &sources,
+            deploy,
+        )
+        .map_err(|e| format!("全库重新扫描失败：{e}"))?;
         Ok(RescanResultDto { added, removed })
     })
     .await
@@ -130,12 +139,13 @@ fn collect_diagnostic_status(
         .mods_dir
         .as_deref()
         .filter(|path| !path.as_os_str().is_empty());
-    let checks = liquimod_core::diagnostics::collect_checks(
+    let checks = liquimod_core::diagnostics::collect_checks_for(
         &config.library_root,
         mods_dir,
         config.game_exe.as_deref(),
         None,
         helper_ready,
+        games::adapter(&config.active_game),
     );
     let filesystem = mods_dir.and_then(|mods| {
         liquimod_core::filesystem::same_volume_filesystem(&config.library_root, mods)
@@ -551,10 +561,14 @@ pub struct AssetUpdateCheckResultDto {
 pub async fn get_local_asset_version(
     state: tauri::State<'_, AppState>,
 ) -> Result<Option<String>, String> {
-    let asset_root = lock_mutex(&state.config, "config")?
-        .data_root()
-        .join("GameAssets");
-    liquimod_core::games::hsr::Hsr::set_asset_root(asset_root.clone());
+    let (game_id, asset_root) = {
+        let config = lock_mutex(&state.config, "config")?;
+        (
+            config.active_game.clone(),
+            config.data_root().join("GameAssets"),
+        )
+    };
+    liquimod_core::games::set_asset_root_for(&game_id, asset_root.clone());
     let service = liquimod_core::assets_sync::AssetSyncService::with_root(asset_root);
     Ok(service.get_local_version().await)
 }
@@ -562,16 +576,20 @@ pub async fn get_local_asset_version(
 #[tauri::command]
 pub async fn check_game_assets_update(
     state: tauri::State<'_, AppState>,
-    game: Option<String>,
+    _game: Option<String>,
 ) -> Result<AssetUpdateCheckResultDto, String> {
-    let asset_root = lock_mutex(&state.config, "config")?
-        .data_root()
-        .join("GameAssets");
-    liquimod_core::games::hsr::Hsr::set_asset_root(asset_root.clone());
+    let (game_id, asset_root) = {
+        let config = lock_mutex(&state.config, "config")?;
+        (
+            config.active_game.clone(),
+            config.data_root().join("GameAssets"),
+        )
+    };
+    liquimod_core::games::set_asset_root_for(&game_id, asset_root.clone());
     let service = liquimod_core::assets_sync::AssetSyncService::with_root(asset_root);
     let local = service.get_local_version().await;
-    let filter = game.as_deref().or(Some("Honkai"));
-    match service.check_for_updates(filter).await {
+    let asset_key = games::adapter(&game_id).asset_key();
+    match service.check_for_updates(Some(asset_key)).await {
         Ok(remote_opt) => {
             let has_update = remote_opt.is_some();
             Ok(AssetUpdateCheckResultDto {
@@ -588,12 +606,16 @@ pub async fn check_game_assets_update(
 pub async fn sync_game_assets(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
-    game: Option<String>,
+    _game: Option<String>,
 ) -> Result<liquimod_core::assets_sync::AssetSyncResult, String> {
-    let asset_root = lock_mutex(&state.config, "config")?
-        .data_root()
-        .join("GameAssets");
-    liquimod_core::games::hsr::Hsr::set_asset_root(asset_root.clone());
+    let (game_id, asset_root) = {
+        let config = lock_mutex(&state.config, "config")?;
+        (
+            config.active_game.clone(),
+            config.data_root().join("GameAssets"),
+        )
+    };
+    liquimod_core::games::set_asset_root_for(&game_id, asset_root.clone());
     let service = liquimod_core::assets_sync::AssetSyncService::with_root(asset_root);
     let (tx, mut rx) = tokio::sync::mpsc::channel(32);
 
@@ -604,14 +626,17 @@ pub async fn sync_game_assets(
         }
     });
 
-    let filter = game.as_deref().or(Some("Honkai"));
-    let result = service.sync(filter, Some(tx)).await;
+    let asset_key = games::adapter(&game_id).asset_key();
+    let result = service.sync(Some(asset_key), Some(tx)).await;
     let _ = forward_task.await;
 
     match result {
         Ok(res) => {
-            Hsr::shared().reload();
-            let _ = app.emit("game-assets-updated", ());
+            games::adapter(&game_id).reload();
+            let _ = app.emit(
+                "game-assets-updated",
+                serde_json::json!({ "game": game_id }),
+            );
             Ok(res)
         }
         Err(e) => Err(e),
@@ -623,6 +648,7 @@ pub async fn get_character_image_data(
     state: tauri::State<'_, AppState>,
     game: Option<String>,
     filename: String,
+    kind: Option<String>,
 ) -> Result<Option<String>, String> {
     let raw_game = game.as_deref().unwrap_or("Honkai");
     // 安全防御 (LM-P1-003): 游戏目录白名单校验
@@ -639,36 +665,29 @@ pub async fn get_character_image_data(
         return Ok(None);
     };
 
-    let asset_root = state
-        .config
-        .lock()
-        .unwrap()
+    let asset_root = lock_mutex(&state.config, "config")?
         .data_root()
         .join("GameAssets")
         .join(game_name);
 
-    // 尝试多个可能路径（支持大小写与子目录）
-    let candidates = [
-        asset_root
-            .join("Images")
-            .join("Characters")
-            .join(&safe_file),
-        asset_root
-            .join("images")
-            .join("Characters")
-            .join(&safe_file),
-        asset_root
-            .join("Images")
-            .join("characters")
-            .join(&safe_file),
-        asset_root
-            .join("images")
-            .join("characters")
-            .join(&safe_file),
-        asset_root.join("Images").join(&safe_file),
-        asset_root.join("images").join(&safe_file),
-        asset_root.join(&safe_file),
-    ];
+    // 尝试多个可能路径（支持角色/武器与大小写子目录）
+    let kind_dir_candidates: &[&str] = if kind
+        .as_deref()
+        .is_some_and(|value| value.eq_ignore_ascii_case("weapon"))
+    {
+        &["Weapons", "weapons"]
+    } else {
+        &["Characters", "characters"]
+    };
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    for root_name in ["Images", "images"] {
+        for sub in kind_dir_candidates {
+            candidates.push(asset_root.join(root_name).join(sub).join(&safe_file));
+        }
+    }
+    candidates.push(asset_root.join("Images").join(&safe_file));
+    candidates.push(asset_root.join("images").join(&safe_file));
+    candidates.push(asset_root.join(&safe_file));
 
     for path in &candidates {
         if path.is_file() {
