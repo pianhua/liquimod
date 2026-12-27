@@ -523,15 +523,24 @@ pub async fn get_diagnostics_center(
 pub async fn repair_deployment(
     state: tauri::State<'_, AppState>,
 ) -> Result<RepairDeploymentResultDto, String> {
-    ensure_game_stopped(state.inner(), "修复 Mod 部署").map_err(|e| e.to_string())?;
+    ensure_game_stopped(state.inner(), "修复 Mod 部署")?;
+    let _launch_guard = LaunchExclusiveGuard::acquire(state.inner(), "修复 Mod 部署")?;
     let library = std::sync::Arc::clone(&state.library);
     let config = std::sync::Arc::clone(&state.config);
     tauri::async_runtime::spawn_blocking(move || {
-        let mods_dir = lock_mutex(&config, "config")?
-            .mods_dir
-            .clone()
-            .ok_or_else(|| "未配置 3Dmigoto Mods 目录，无法修复部署".to_string())?;
+        let (mods_dir, process_names) = {
+            let config = lock_mutex(&config, "config")?;
+            let mods_dir = config
+                .mods_dir
+                .clone()
+                .ok_or_else(|| "未配置 3Dmigoto Mods 目录，无法修复部署".to_string())?;
+            (mods_dir, configured_game_process_names(&config))
+        };
         let lib = lock_mutex(&library, "library")?;
+        let process_refs: Vec<&str> = process_names.iter().map(String::as_str).collect();
+        if is_game_running(&process_refs) {
+            return Err("检测到游戏已运行，请退出游戏后再修复 Mod 部署".to_string());
+        }
         let deployer = Deployer::new(&lib, &mods_dir);
         let before = deployer
             .inspect_status()
