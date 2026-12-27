@@ -1,0 +1,2439 @@
+[
+  {
+    "Keys": [
+      "阿贝多"
+    ],
+    "Image": "Albedo.png",
+    "Rarity": 5,
+    "Element": "Geo",
+    "InternalName": "Albedo",
+    "DisplayName": "阿贝多",
+    "ReleaseDate": "2020-12-23T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Albedo",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "艾尔海森"
+    ],
+    "Image": "Alhaitham.png",
+    "Rarity": 5,
+    "Element": "Dendro",
+    "InternalName": "Alhaitham",
+    "DisplayName": "艾尔海森",
+    "ReleaseDate": "2023-01-18T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Sumeru"
+    ],
+    "ModFilesName": "Alhaitham",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "埃洛伊"
+    ],
+    "Image": "Aloy.png",
+    "Rarity": 5,
+    "Element": "Cryo",
+    "InternalName": "Aloy",
+    "DisplayName": "埃洛伊",
+    "ReleaseDate": "2021-09-01T00:00:00",
+    "Class": "Bow",
+    "Region": [
+      "Crossover"
+    ],
+    "ModFilesName": "Aloy",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "安柏"
+    ],
+    "Image": "Amber.png",
+    "Rarity": 4,
+    "Element": "Pyro",
+    "InternalName": "Amber",
+    "DisplayName": "安柏",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Bow",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Amber",
+    "InGameSkins": [
+      {
+        "ModFilesName": "AmberCN",
+        "Image": "AmberCN.png",
+        "InternalName": "AmberCN",
+        "DisplayName": "AmberCN"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "荒泷一斗",
+      "arataki",
+      "itto",
+      "aratakiitto"
+    ],
+    "Image": "Arataki_Itto.png",
+    "Rarity": 5,
+    "Element": "Geo",
+    "InternalName": "Arataki Itto",
+    "DisplayName": "荒泷一斗",
+    "ReleaseDate": "2021-11-24T00:00:00",
+    "Class": "Claymore",
+    "Region": [
+      "Inazuma"
+    ],
+    "ModFilesName": "Itto",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "白术"
+    ],
+    "Image": "Baizhu.png",
+    "Rarity": 5,
+    "Element": "Dendro",
+    "InternalName": "Baizhu",
+    "DisplayName": "白术",
+    "ReleaseDate": "2023-04-12T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Liyue"
+    ],
+    "ModFilesName": "Baizhu",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "芭芭拉"
+    ],
+    "Image": "Barbara.png",
+    "Rarity": 4,
+    "Element": "Hydro",
+    "InternalName": "Barbara",
+    "DisplayName": "芭芭拉",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Barbara",
+    "InGameSkins": [
+      {
+        "ModFilesName": "BarbaraSummertime",
+        "Image": "BarbaraSummertime.png",
+        "InternalName": "Barbara Summertime Sparkle",
+        "DisplayName": "Summertime Sparkle"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "北斗"
+    ],
+    "Image": "Beidou.png",
+    "Rarity": 4,
+    "Element": "Electro",
+    "InternalName": "Beidou",
+    "DisplayName": "北斗",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Claymore",
+    "Region": [
+      "Liyue"
+    ],
+    "ModFilesName": "Beidou",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "班尼特"
+    ],
+    "Image": "Bennett.png",
+    "Rarity": 4,
+    "Element": "Pyro",
+    "InternalName": "Bennett",
+    "DisplayName": "班尼特",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Bennett",
+    "InGameSkins": [
+      {
+        "ModFilesName": "BennettAdventure",
+        "Image": "BennettAdventuresInBlazingHue.png",
+        "InternalName": "Bennett Adventures in Blazing Hue",
+        "DisplayName": "Adventures in Blazing Hue"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "坎蒂丝"
+    ],
+    "Image": "Candace.png",
+    "Rarity": 4,
+    "Element": "Hydro",
+    "InternalName": "Candace",
+    "DisplayName": "坎蒂丝",
+    "ReleaseDate": "2022-09-28T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Sumeru"
+    ],
+    "ModFilesName": "Candace",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "夏洛蒂"
+    ],
+    "Image": "Charlotte.png",
+    "Rarity": 4,
+    "Element": "Cryo",
+    "InternalName": "Charlotte",
+    "DisplayName": "夏洛蒂",
+    "ReleaseDate": "2023-11-08T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Fontaine"
+    ],
+    "ModFilesName": "Charlotte",
+    "InGameSkins": [
+      {
+        "ModFilesName": "CharlotteHurlockVariations",
+        "Image": "CharlotteHurlockVariations.png",
+        "InternalName": "CharlotteHurlockVariations",
+        "DisplayName": "Hurlock Variations"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "重云"
+    ],
+    "Image": "Chongyun.png",
+    "Rarity": 4,
+    "Element": "Cryo",
+    "InternalName": "Chongyun",
+    "DisplayName": "重云",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Claymore",
+    "Region": [
+      "Liyue"
+    ],
+    "ModFilesName": "Chongyun",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "柯莱"
+    ],
+    "Image": "Collei.png",
+    "Rarity": 4,
+    "Element": "Dendro",
+    "InternalName": "Collei",
+    "DisplayName": "柯莱",
+    "ReleaseDate": "2022-08-24T00:00:00",
+    "Class": "Bow",
+    "Region": [
+      "Sumeru"
+    ],
+    "ModFilesName": "Collei",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "赛诺"
+    ],
+    "Image": "Cyno.png",
+    "Rarity": 5,
+    "Element": "Electro",
+    "InternalName": "Cyno",
+    "DisplayName": "赛诺",
+    "ReleaseDate": "2022-09-28T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Sumeru"
+    ],
+    "ModFilesName": "Cyno",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "迪希雅"
+    ],
+    "Image": "Dehya.png",
+    "Rarity": 5,
+    "Element": "Pyro",
+    "InternalName": "Dehya",
+    "DisplayName": "迪希雅",
+    "ReleaseDate": "2023-03-01T00:00:00",
+    "Class": "Claymore",
+    "Region": [
+      "Sumeru"
+    ],
+    "ModFilesName": "Dehya",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "迪卢克"
+    ],
+    "Image": "Diluc.png",
+    "Rarity": 5,
+    "Element": "Pyro",
+    "InternalName": "Diluc",
+    "DisplayName": "迪卢克",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Claymore",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Diluc",
+    "InGameSkins": [
+      {
+        "ModFilesName": "DilucFlamme",
+        "Image": "DilucFlamme.png",
+        "InternalName": "Diluc Red Dead of Night",
+        "DisplayName": "Red Dead of Night"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "迪奥娜"
+    ],
+    "Image": "Diona.png",
+    "Rarity": 4,
+    "Element": "Cryo",
+    "InternalName": "Diona",
+    "DisplayName": "迪奥娜",
+    "ReleaseDate": "2020-11-11T00:00:00",
+    "Class": "Bow",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Diona",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "多莉"
+    ],
+    "Image": "Dori.png",
+    "Rarity": 4,
+    "Element": "Electro",
+    "InternalName": "Dori",
+    "DisplayName": "多莉",
+    "ReleaseDate": "2022-08-24T00:00:00",
+    "Class": "Claymore",
+    "Region": [
+      "Sumeru"
+    ],
+    "ModFilesName": "Dori",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "优菈"
+    ],
+    "Image": "Eula.png",
+    "Rarity": 5,
+    "Element": "Cryo",
+    "InternalName": "Eula",
+    "DisplayName": "优菈",
+    "ReleaseDate": "2021-01-28T00:00:00",
+    "Class": "Claymore",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Eula",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "珐露珊"
+    ],
+    "Image": "Faruzan.png",
+    "Rarity": 4,
+    "Element": "Anemo",
+    "InternalName": "Faruzan",
+    "DisplayName": "珐露珊",
+    "ReleaseDate": "2022-12-07T00:00:00",
+    "Class": "Bow",
+    "Region": [
+      "Sumeru"
+    ],
+    "ModFilesName": "Faruzan",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "菲谢尔"
+    ],
+    "Image": "Fischl.png",
+    "Rarity": 4,
+    "Element": "Electro",
+    "InternalName": "Fischl",
+    "DisplayName": "菲谢尔",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Bow",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Fischl",
+    "InGameSkins": [
+      {
+        "ModFilesName": "FischlHighness",
+        "Image": "FischlHighness.png",
+        "InternalName": "Fischl Ein Immernachtstraum",
+        "DisplayName": "Ein Immernachtstraum"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "菲米尼"
+    ],
+    "Image": "Freminet.png",
+    "Rarity": 4,
+    "Element": "Cryo",
+    "InternalName": "Freminet",
+    "DisplayName": "菲米尼",
+    "ReleaseDate": "2023-09-05T00:00:00",
+    "Class": "Claymore",
+    "Region": [
+      "Fontaine"
+    ],
+    "ModFilesName": "Freminet",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "芙宁娜",
+      "focalors"
+    ],
+    "Image": "Furina.png",
+    "Rarity": 5,
+    "Element": "Hydro",
+    "InternalName": "Furina",
+    "DisplayName": "芙宁娜",
+    "ReleaseDate": "2023-11-08T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Fontaine"
+    ],
+    "ModFilesName": "Furina",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "甘雨"
+    ],
+    "Image": "Ganyu.png",
+    "Rarity": 5,
+    "Element": "Cryo",
+    "InternalName": "Ganyu",
+    "DisplayName": "甘雨",
+    "ReleaseDate": "2020-12-23T00:00:00",
+    "Class": "Bow",
+    "Region": [
+      "Liyue"
+    ],
+    "ModFilesName": "Ganyu",
+    "InGameSkins": [
+      {
+        "ModFilesName": "GanyuTwilight",
+        "Image": "GanyuTwilight.png",
+        "InternalName": "GanyuTwilight",
+        "DisplayName": "Twilight Blossom"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "五郎"
+    ],
+    "Image": "Gorou.png",
+    "Rarity": 4,
+    "Element": "Geo",
+    "InternalName": "Gorou",
+    "DisplayName": "五郎",
+    "ReleaseDate": "2021-11-24T00:00:00",
+    "Class": "Bow",
+    "Region": [
+      "Inazuma"
+    ],
+    "ModFilesName": "Gorou",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "胡桃",
+      "hu",
+      "tao",
+      "hutao"
+    ],
+    "Image": "Hu_Tao.png",
+    "Rarity": 5,
+    "Element": "Pyro",
+    "InternalName": "Hu Tao",
+    "DisplayName": "胡桃",
+    "ReleaseDate": "2021-02-03T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Liyue"
+    ],
+    "ModFilesName": "HuTao",
+    "InGameSkins": [
+      {
+        "ModFilesName": "CherryHuTao",
+        "Image": "HuTaoCherriesSnow-Laden.png",
+        "InternalName": "Hu Tao Cherries Snow-Laden",
+        "DisplayName": "Cherries Snow-Laden"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "琴"
+    ],
+    "Image": "Jean.png",
+    "Rarity": 5,
+    "Element": "Anemo",
+    "InternalName": "Jean",
+    "DisplayName": "琴",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Jean",
+    "InGameSkins": [
+      {
+        "ModFilesName": "JeanCN",
+        "Image": "JeanCN.png",
+        "InternalName": "JeanCN",
+        "DisplayName": "JeanCN"
+      },
+      {
+        "ModFilesName": "JeanSea",
+        "Image": "JeanSea.png",
+        "InternalName": "Jean Sea Breeze Dandelion",
+        "DisplayName": "Sea Breeze Dandelion"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "枫原万叶",
+      "kaedehara",
+      "kazuha",
+      "kaedeharakazuha"
+    ],
+    "Image": "Kaedehara_Kazuha.png",
+    "Rarity": 5,
+    "Element": "Anemo",
+    "InternalName": "Kaedehara Kazuha",
+    "DisplayName": "枫原万叶",
+    "ReleaseDate": "2021-06-09T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Inazuma"
+    ],
+    "ModFilesName": "Kazuha",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "凯亚"
+    ],
+    "Image": "Kaeya.png",
+    "Rarity": 4,
+    "Element": "Cryo",
+    "InternalName": "Kaeya",
+    "DisplayName": "凯亚",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Mondstadt",
+      "Khaenri'ah"
+    ],
+    "ModFilesName": "Kaeya",
+    "InGameSkins": [
+      {
+        "ModFilesName": "KaeyaSailwind",
+        "Image": "KaeyaSailwind.png",
+        "InternalName": "Kaeya Sailwind Shadow",
+        "DisplayName": "Sailwind Shadow"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "神里绫华",
+      "kamisato",
+      "ayaka",
+      "kamisatoayaka"
+    ],
+    "Image": "Kamisato_Ayaka.png",
+    "Rarity": 5,
+    "Element": "Cryo",
+    "InternalName": "Kamisato Ayaka",
+    "DisplayName": "神里绫华",
+    "ReleaseDate": "2021-07-21T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Inazuma"
+    ],
+    "ModFilesName": "Ayaka",
+    "InGameSkins": [
+      {
+        "ModFilesName": "AyakaSpringbloom",
+        "Image": "AyakaSpringbloom.png",
+        "InternalName": "Ayaka Springbloom Missive",
+        "DisplayName": "Springbloom Missive"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "神里绫人",
+      "kamisato",
+      "ayato",
+      "kamisatoayato"
+    ],
+    "Image": "Kamisato_Ayato.png",
+    "Rarity": 5,
+    "Element": "Hydro",
+    "InternalName": "Kamisato Ayato",
+    "DisplayName": "神里绫人",
+    "ReleaseDate": "2022-03-30T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Inazuma"
+    ],
+    "ModFilesName": "Ayato",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "卡维"
+    ],
+    "Image": "Kaveh.png",
+    "Rarity": 4,
+    "Element": "Dendro",
+    "InternalName": "Kaveh",
+    "DisplayName": "卡维",
+    "ReleaseDate": "2023-04-12T00:00:00",
+    "Class": "Claymore",
+    "Region": [
+      "Sumeru"
+    ],
+    "ModFilesName": "Kaveh",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "刻晴"
+    ],
+    "Image": "Keqing.png",
+    "Rarity": 5,
+    "Element": "Electro",
+    "InternalName": "Keqing",
+    "DisplayName": "刻晴",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Liyue"
+    ],
+    "ModFilesName": "Keqing",
+    "InGameSkins": [
+      {
+        "ModFilesName": "KeqingOpulent",
+        "Image": "KeqingOpulent.png",
+        "InternalName": "Keqing Opulent Splendor",
+        "DisplayName": "Opulent Splendor"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "绮良良"
+    ],
+    "Image": "Kirara.png",
+    "Rarity": 4,
+    "Element": "Dendro",
+    "InternalName": "Kirara",
+    "DisplayName": "绮良良",
+    "ReleaseDate": "2023-06-24T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Inazuma"
+    ],
+    "ModFilesName": "Kirara",
+    "InGameSkins": [
+      {
+        "ModFilesName": "KiraraPhantom",
+        "Image": "KiraraPhantom.webp",
+        "InternalName": "Kirara Phantom in Boots",
+        "DisplayName": "Phantom in Boots"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "可莉"
+    ],
+    "Image": "Klee.png",
+    "Rarity": 5,
+    "Element": "Pyro",
+    "InternalName": "Klee",
+    "DisplayName": "可莉",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Klee",
+    "InGameSkins": [
+      {
+        "ModFilesName": "KleeBlossoming",
+        "Image": "KleeBlossoming.png",
+        "InternalName": "Klee Blossoming Starlight",
+        "DisplayName": "Blossoming Starlight"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "九条裟罗",
+      "kujou",
+      "sara",
+      "kujousara"
+    ],
+    "Image": "Kujou_Sara.png",
+    "Rarity": 4,
+    "Element": "Electro",
+    "InternalName": "Kujou Sara",
+    "DisplayName": "九条裟罗",
+    "ReleaseDate": "2021-09-01T00:00:00",
+    "Class": "Bow",
+    "Region": [
+      "Inazuma"
+    ],
+    "ModFilesName": "KujouSara",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "久岐忍",
+      "kuki",
+      "shinobu",
+      "kukishinobu"
+    ],
+    "Image": "Kuki_Shinobu.png",
+    "Rarity": 4,
+    "Element": "Electro",
+    "InternalName": "Kuki Shinobu",
+    "DisplayName": "久岐忍",
+    "ReleaseDate": "2022-03-31T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Inazuma"
+    ],
+    "ModFilesName": "Shinobu",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "莱依拉"
+    ],
+    "Image": "Layla.png",
+    "Rarity": 4,
+    "Element": "Cryo",
+    "InternalName": "Layla",
+    "DisplayName": "莱依拉",
+    "ReleaseDate": "2022-11-02T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Sumeru"
+    ],
+    "ModFilesName": "Layla",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "丽莎"
+    ],
+    "Image": "Lisa.png",
+    "Rarity": 4,
+    "Element": "Electro",
+    "InternalName": "Lisa",
+    "DisplayName": "丽莎",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Lisa",
+    "InGameSkins": [
+      {
+        "ModFilesName": "LisaSobriquet",
+        "Image": "LisaSobriquet.png",
+        "InternalName": "Lisa A Sobriquet Under Shade",
+        "DisplayName": "A Sobriquet Under Shade"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "琳妮特"
+    ],
+    "Image": "Lynette.png",
+    "Rarity": 4,
+    "Element": "Anemo",
+    "InternalName": "Lynette",
+    "DisplayName": "琳妮特",
+    "ReleaseDate": "2023-08-16T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Fontaine"
+    ],
+    "ModFilesName": "Lynette",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "林尼"
+    ],
+    "Image": "Lyney.png",
+    "Rarity": 5,
+    "Element": "Pyro",
+    "InternalName": "Lyney",
+    "DisplayName": "林尼",
+    "ReleaseDate": "2023-08-16T00:00:00",
+    "Class": "Bow",
+    "Region": [
+      "Fontaine"
+    ],
+    "ModFilesName": "Lyney",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "米卡"
+    ],
+    "Image": "Mika.png",
+    "Rarity": 4,
+    "Element": "Cryo",
+    "InternalName": "Mika",
+    "DisplayName": "米卡",
+    "ReleaseDate": "2023-03-01T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Mika",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "莫娜"
+    ],
+    "Image": "Mona.png",
+    "Rarity": 5,
+    "Element": "Hydro",
+    "InternalName": "Mona",
+    "DisplayName": "莫娜",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Mona",
+    "InGameSkins": [
+      {
+        "ModFilesName": "MonaCN",
+        "Image": "MonaCN.png",
+        "InternalName": "MonaCN",
+        "DisplayName": "MonaCN"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "纳西妲",
+      "buer"
+    ],
+    "Image": "Nahida.png",
+    "Rarity": 5,
+    "Element": "Dendro",
+    "InternalName": "Nahida",
+    "DisplayName": "纳西妲",
+    "ReleaseDate": "2022-11-02T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Sumeru"
+    ],
+    "ModFilesName": "Nahida",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "娜维娅"
+    ],
+    "Image": "Navia.png",
+    "Rarity": 5,
+    "Element": "Geo",
+    "InternalName": "Navia",
+    "DisplayName": "娜维娅",
+    "ReleaseDate": "2023-12-20T00:00:00",
+    "Class": "Claymore",
+    "Region": [
+      "Fontaine"
+    ],
+    "ModFilesName": "Navia",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "那维莱特"
+    ],
+    "Image": "Neuvillette.png",
+    "Rarity": 5,
+    "Element": "Hydro",
+    "InternalName": "Neuvillette",
+    "DisplayName": "那维莱特",
+    "ReleaseDate": "2023-09-27T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Fontaine"
+    ],
+    "ModFilesName": "Neuvillette",
+    "InGameSkins": [
+      {
+        "ModFilesName": "MelusentGift",
+        "Image": "NeuvilletteMelusentGift.webp",
+        "InternalName": "MelusentGift",
+        "DisplayName": "Melusent Gift"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "妮露"
+    ],
+    "Image": "Nilou.png",
+    "Rarity": 5,
+    "Element": "Hydro",
+    "InternalName": "Nilou",
+    "DisplayName": "妮露",
+    "ReleaseDate": "2022-09-28T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Sumeru"
+    ],
+    "ModFilesName": "Nilou",
+    "InGameSkins": [
+      {
+        "ModFilesName": "NilouBreeze",
+        "Image": "NilouBreeze.webp",
+        "InternalName": "Nilou Breeze of Sabaa",
+        "DisplayName": "Breeze of Sabaa"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "凝光"
+    ],
+    "Image": "Ningguang.png",
+    "Rarity": 4,
+    "Element": "Geo",
+    "InternalName": "Ningguang",
+    "DisplayName": "凝光",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Liyue"
+    ],
+    "ModFilesName": "Ningguang",
+    "InGameSkins": [
+      {
+        "ModFilesName": "NingguangOrchid",
+        "Image": "NingguangOrchid.png",
+        "InternalName": "Ningguang Orchid's Evening Gown",
+        "DisplayName": "Orchid's Evening Gown"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "诺艾尔"
+    ],
+    "Image": "Noelle.png",
+    "Rarity": 4,
+    "Element": "Geo",
+    "InternalName": "Noelle",
+    "DisplayName": "诺艾尔",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Claymore",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Noelle",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "派蒙"
+    ],
+    "Image": "Paimon.png",
+    "Rarity": null,
+    "Element": null,
+    "InternalName": "Paimon",
+    "DisplayName": "派蒙",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Region": [],
+    "ModFilesName": "Paimon",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "七七"
+    ],
+    "Image": "Qiqi.png",
+    "Rarity": 5,
+    "Element": "Cryo",
+    "InternalName": "Qiqi",
+    "DisplayName": "七七",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Liyue"
+    ],
+    "ModFilesName": "Qiqi",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "雷电将军",
+      "raiden",
+      "shogun",
+      "raidenshogun"
+    ],
+    "Image": "Raiden_Shogun.png",
+    "Rarity": 5,
+    "Element": "Electro",
+    "InternalName": "Raiden Shogun",
+    "DisplayName": "雷电将军",
+    "ReleaseDate": "2021-09-01T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Inazuma"
+    ],
+    "ModFilesName": "RaidenShogun",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "雷泽"
+    ],
+    "Image": "Razor.png",
+    "Rarity": 4,
+    "Element": "Electro",
+    "InternalName": "Razor",
+    "DisplayName": "雷泽",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Claymore",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Razor",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "罗莎莉亚"
+    ],
+    "Image": "Rosaria.png",
+    "Rarity": 4,
+    "Element": "Cryo",
+    "InternalName": "Rosaria",
+    "DisplayName": "罗莎莉亚",
+    "ReleaseDate": "2021-03-17T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Rosaria",
+    "InGameSkins": [
+      {
+        "ModFilesName": "RosariaCN",
+        "Image": "RosariaCN.png",
+        "InternalName": "RosariaCN",
+        "DisplayName": "RosariaCN"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "珊瑚宫心海",
+      "sangonomiya",
+      "kokomi",
+      "sangonomiyakokomi"
+    ],
+    "Image": "Sangonomiya_Kokomi.png",
+    "Rarity": 5,
+    "Element": "Hydro",
+    "InternalName": "Sangonomiya Kokomi",
+    "DisplayName": "珊瑚宫心海",
+    "ReleaseDate": "2021-09-01T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Inazuma"
+    ],
+    "ModFilesName": "Kokomi",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "早柚"
+    ],
+    "Image": "Sayu.png",
+    "Rarity": 4,
+    "Element": "Anemo",
+    "InternalName": "Sayu",
+    "DisplayName": "早柚",
+    "ReleaseDate": "2021-07-21T00:00:00",
+    "Class": "Claymore",
+    "Region": [
+      "Inazuma"
+    ],
+    "ModFilesName": "Sayu",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "申鹤"
+    ],
+    "Image": "Shenhe.png",
+    "Rarity": 5,
+    "Element": "Cryo",
+    "InternalName": "Shenhe",
+    "DisplayName": "申鹤",
+    "ReleaseDate": "2022-01-05T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Liyue"
+    ],
+    "ModFilesName": "Shenhe",
+    "InGameSkins": [
+      {
+        "ModFilesName": "ShenheFrostflower",
+        "Image": "ShenheFrostflower.png",
+        "InternalName": "ShenheFrostflower",
+        "DisplayName": "Frostflower Dew"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "鹿野院平藏",
+      "shikanoin",
+      "heizou",
+      "shikanoinheizou"
+    ],
+    "Image": "Shikanoin_Heizou.png",
+    "Rarity": 4,
+    "Element": "Anemo",
+    "InternalName": "Shikanoin Heizou",
+    "DisplayName": "鹿野院平藏",
+    "ReleaseDate": "2022-07-13T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Inazuma"
+    ],
+    "ModFilesName": "Heizou",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "砂糖"
+    ],
+    "Image": "Sucrose.png",
+    "Rarity": 4,
+    "Element": "Anemo",
+    "InternalName": "Sucrose",
+    "DisplayName": "砂糖",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Sucrose",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "达达利亚",
+      "childe"
+    ],
+    "Image": "Tartaglia.png",
+    "Rarity": 5,
+    "Element": "Hydro",
+    "InternalName": "Tartaglia",
+    "DisplayName": "达达利亚",
+    "ReleaseDate": "2020-11-11T00:00:00",
+    "Class": "Bow",
+    "Region": [
+      "Snezhnaya"
+    ],
+    "ModFilesName": "Tartaglia",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "托马"
+    ],
+    "Image": "Thoma.png",
+    "Rarity": 4,
+    "Element": "Pyro",
+    "InternalName": "Thoma",
+    "DisplayName": "托马",
+    "ReleaseDate": "2021-10-13T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Inazuma"
+    ],
+    "ModFilesName": "Thoma",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "提纳里"
+    ],
+    "Image": "Tighnari.png",
+    "Rarity": 5,
+    "Element": "Dendro",
+    "InternalName": "Tighnari",
+    "DisplayName": "提纳里",
+    "ReleaseDate": "2022-08-24T00:00:00",
+    "Class": "Bow",
+    "Region": [
+      "Sumeru"
+    ],
+    "ModFilesName": "Tighnari",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "旅行者（女）",
+      "traveler",
+      "lumine",
+      "旅行者女"
+    ],
+    "Image": "Traveler_(Female).png",
+    "Rarity": 5,
+    "Element": "Anemo",
+    "InternalName": "Traveler (Female)",
+    "DisplayName": "旅行者（女）",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Outlander"
+    ],
+    "ModFilesName": "TravelerGirl",
+    "InGameSkins": [
+      {
+        "ModFilesName": "LumineSkin",
+        "Image": "LumineAsHeavenAndEarthAreMadeAnew.webp",
+        "InternalName": "Lumine As Heaven and Earth Are Made Anew",
+        "DisplayName": "As Heaven and Earth Are Made Anew"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "旅行者（男）",
+      "traveler",
+      "aether",
+      "旅行者男"
+    ],
+    "Image": "Traveler_(Male).png",
+    "Rarity": 5,
+    "Element": "Anemo",
+    "InternalName": "Traveler (Male)",
+    "DisplayName": "旅行者（男）",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Outlander"
+    ],
+    "ModFilesName": "TravelerBoy",
+    "InGameSkins": [
+      {
+        "ModFilesName": "AetherSkin",
+        "Image": "AetherAsHeavenAndEarthAreMadeAnew.webp",
+        "InternalName": "Aether As Heaven and Earth Are Made Anew",
+        "DisplayName": "As Heaven and Earth Are Made Anew"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "温迪"
+    ],
+    "Image": "Venti.png",
+    "Rarity": 5,
+    "Element": "Anemo",
+    "InternalName": "Venti",
+    "DisplayName": "温迪",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Bow",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Venti",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "流浪者"
+    ],
+    "Image": "Wanderer.png",
+    "Rarity": 5,
+    "Element": "Anemo",
+    "InternalName": "Wanderer",
+    "DisplayName": "流浪者",
+    "ReleaseDate": "2022-12-07T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Sumeru",
+      "Snezhnaya",
+      "Inazuma"
+    ],
+    "ModFilesName": "Wanderer",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "香菱"
+    ],
+    "Image": "Xiangling.png",
+    "Rarity": 4,
+    "Element": "Pyro",
+    "InternalName": "Xiangling",
+    "DisplayName": "香菱",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Liyue"
+    ],
+    "ModFilesName": "Xiangling",
+    "InGameSkins": [
+      {
+        "ModFilesName": "XianglingNewyear",
+        "Image": "XianglingNewYearsCheer.webp",
+        "InternalName": "Xiangling New Year's Cheer",
+        "DisplayName": "New Year's Cheer"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "魈"
+    ],
+    "Image": "Xiao.png",
+    "Rarity": 5,
+    "Element": "Anemo",
+    "InternalName": "Xiao",
+    "DisplayName": "魈",
+    "ReleaseDate": "2021-02-03T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Liyue"
+    ],
+    "ModFilesName": "Xiao",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "行秋"
+    ],
+    "Image": "Xingqiu.png",
+    "Rarity": 4,
+    "Element": "Hydro",
+    "InternalName": "Xingqiu",
+    "DisplayName": "行秋",
+    "ReleaseDate": "2020-09-28T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Liyue"
+    ],
+    "ModFilesName": "Xingqiu",
+    "InGameSkins": [
+      {
+        "ModFilesName": "XingqiuBamboo",
+        "Image": "XingqiuBambooRain.png",
+        "InternalName": "Xingqiu Bamboo Rain",
+        "DisplayName": "Bamboo Rain"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "辛焱"
+    ],
+    "Image": "Xinyan.png",
+    "Rarity": 4,
+    "Element": "Pyro",
+    "InternalName": "Xinyan",
+    "DisplayName": "辛焱",
+    "ReleaseDate": "2020-11-11T00:00:00",
+    "Class": "Claymore",
+    "Region": [
+      "Liyue"
+    ],
+    "ModFilesName": "Xinyan",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "八重神子",
+      "yae",
+      "miko",
+      "yaemiko"
+    ],
+    "Image": "Yae_Miko.png",
+    "Rarity": 5,
+    "Element": "Electro",
+    "InternalName": "Yae Miko",
+    "DisplayName": "八重神子",
+    "ReleaseDate": "2022-02-16T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Inazuma"
+    ],
+    "ModFilesName": "Yae",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "烟绯"
+    ],
+    "Image": "Yanfei.png",
+    "Rarity": 4,
+    "Element": "Pyro",
+    "InternalName": "Yanfei",
+    "DisplayName": "烟绯",
+    "ReleaseDate": "2021-04-28T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Liyue"
+    ],
+    "ModFilesName": "Yanfei",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "瑶瑶"
+    ],
+    "Image": "Yaoyao.png",
+    "Rarity": 4,
+    "Element": "Dendro",
+    "InternalName": "Yaoyao",
+    "DisplayName": "瑶瑶",
+    "ReleaseDate": "2023-01-18T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Liyue"
+    ],
+    "ModFilesName": "YaoYao",
+    "InGameSkins": [
+      {
+        "ModFilesName": "YaoyaoRainlit",
+        "Image": "YaoyaoRainlitBambooReverie.png",
+        "InternalName": "Rainlit Bamboo Reverie",
+        "DisplayName": "Rainlit Bamboo Reverie"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "夜兰"
+    ],
+    "Image": "Yelan.png",
+    "Rarity": 5,
+    "Element": "Hydro",
+    "InternalName": "Yelan",
+    "DisplayName": "夜兰",
+    "ReleaseDate": "2022-03-31T00:00:00",
+    "Class": "Bow",
+    "Region": [
+      "Liyue"
+    ],
+    "ModFilesName": "Yelan",
+    "InGameSkins": [
+      {
+        "ModFilesName": "YelanTranquil",
+        "Image": "YelanTranquilBanquet.png",
+        "InternalName": "Yelan Tranquil Banquet",
+        "DisplayName": "Tranquil Banquet"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "宵宫"
+    ],
+    "Image": "Yoimiya.png",
+    "Rarity": 5,
+    "Element": "Pyro",
+    "InternalName": "Yoimiya",
+    "DisplayName": "宵宫",
+    "ReleaseDate": "2021-07-21T00:00:00",
+    "Class": "Bow",
+    "Region": [
+      "Inazuma"
+    ],
+    "ModFilesName": "Yoimiya",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "云堇",
+      "yun",
+      "jin",
+      "yunjin"
+    ],
+    "Image": "Yun_Jin.png",
+    "Rarity": 4,
+    "Element": "Geo",
+    "InternalName": "Yun Jin",
+    "DisplayName": "云堇",
+    "ReleaseDate": "2022-01-05T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Liyue"
+    ],
+    "ModFilesName": "YunJin",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "钟离"
+    ],
+    "Image": "Zhongli.png",
+    "Rarity": 5,
+    "Element": "Geo",
+    "InternalName": "Zhongli",
+    "DisplayName": "钟离",
+    "ReleaseDate": "2020-11-11T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Liyue"
+    ],
+    "ModFilesName": "Zhongli",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "莱欧斯利"
+    ],
+    "Image": "Wriothesley.png",
+    "Rarity": 5,
+    "Element": "Cryo",
+    "InternalName": "Wriothesley",
+    "DisplayName": "莱欧斯利",
+    "ReleaseDate": "2023-10-17T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Fontaine"
+    ],
+    "ModFilesName": "Wriothesley",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "夏沃蕾"
+    ],
+    "Image": "Chevreuse.png",
+    "Rarity": 4,
+    "Element": "Pyro",
+    "InternalName": "Chevreuse",
+    "DisplayName": "夏沃蕾",
+    "ReleaseDate": "2024-01-09T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Fontaine"
+    ],
+    "ModFilesName": "Chevreuse",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "闲云"
+    ],
+    "Image": "Xianyun.png",
+    "Rarity": 5,
+    "Element": "Anemo",
+    "InternalName": "Xianyun",
+    "DisplayName": "闲云",
+    "ReleaseDate": "2024-01-31T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Liyue"
+    ],
+    "ModFilesName": "Xianyun",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "嘉明"
+    ],
+    "Image": "Gaming.png",
+    "Rarity": 4,
+    "Element": "Pyro",
+    "InternalName": "Gaming",
+    "DisplayName": "嘉明",
+    "ReleaseDate": "2024-01-31T00:00:00",
+    "Class": "Claymore",
+    "Region": [
+      "Liyue"
+    ],
+    "ModFilesName": "Gaming",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "千织"
+    ],
+    "Image": "Chiori.png",
+    "Rarity": 5,
+    "Element": "Geo",
+    "InternalName": "Chiori",
+    "DisplayName": "千织",
+    "ReleaseDate": "2024-03-13T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Inazuma"
+    ],
+    "ModFilesName": "Chiori",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "阿蕾奇诺"
+    ],
+    "Image": "Arlecchino.png",
+    "Rarity": 5,
+    "Element": "Pyro",
+    "InternalName": "Arlecchino",
+    "DisplayName": "阿蕾奇诺",
+    "ReleaseDate": "2024-04-24T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Fontaine"
+    ],
+    "ModFilesName": "Arlecchino",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "克洛琳德"
+    ],
+    "Image": "Clorinde.png",
+    "Rarity": 5,
+    "Element": "Electro",
+    "InternalName": "Clorinde",
+    "DisplayName": "克洛琳德",
+    "ReleaseDate": "2024-06-05T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Fontaine"
+    ],
+    "ModFilesName": "Clorinde",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "希格雯"
+    ],
+    "Image": "Sigewinne.png",
+    "Rarity": 5,
+    "Element": "Hydro",
+    "InternalName": "Sigewinne",
+    "DisplayName": "希格雯",
+    "ReleaseDate": "2024-06-05T00:00:00",
+    "Class": "Bow",
+    "Region": [
+      "Fontaine"
+    ],
+    "ModFilesName": "Sigewinne",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "赛索斯"
+    ],
+    "Image": "Sethos.png",
+    "Rarity": 4,
+    "Element": "Electro",
+    "InternalName": "Sethos",
+    "DisplayName": "赛索斯",
+    "ReleaseDate": "2024-06-05T00:00:00",
+    "Class": "Bow",
+    "Region": [
+      "Fontaine"
+    ],
+    "ModFilesName": "Sethos",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "艾梅莉埃"
+    ],
+    "Image": "Emilie.png",
+    "Rarity": 5,
+    "Element": "Dendro",
+    "InternalName": "Emilie",
+    "DisplayName": "艾梅莉埃",
+    "ReleaseDate": "2024-08-06T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Fontaine"
+    ],
+    "ModFilesName": "Emilie",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "玛拉妮"
+    ],
+    "Image": "Mualani.png",
+    "Rarity": 5,
+    "Element": "Hydro",
+    "InternalName": "Mualani",
+    "DisplayName": "玛拉妮",
+    "ReleaseDate": "2024-08-28T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Natlan"
+    ],
+    "ModFilesName": "Mualani",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "基尼奇"
+    ],
+    "Image": "Kinich.png",
+    "Rarity": 5,
+    "Element": "Dendro",
+    "InternalName": "Kinich",
+    "DisplayName": "基尼奇",
+    "ReleaseDate": "2024-09-18T00:00:00",
+    "Class": "Claymore",
+    "Region": [
+      "Natlan"
+    ],
+    "ModFilesName": "Kinich",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "卡齐娜"
+    ],
+    "Image": "Kachina.png",
+    "Rarity": 4,
+    "Element": "Geo",
+    "InternalName": "Kachina",
+    "DisplayName": "卡齐娜",
+    "ReleaseDate": "2024-08-06T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Natlan"
+    ],
+    "ModFilesName": "Kachina",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "希诺宁"
+    ],
+    "Image": "Xilonen.png",
+    "Rarity": 5,
+    "Element": "Geo",
+    "InternalName": "Xilonen",
+    "DisplayName": "希诺宁",
+    "ReleaseDate": "2024-10-09T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Natlan"
+    ],
+    "ModFilesName": "Xilonen",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "恰斯卡"
+    ],
+    "Image": "Chasca.png",
+    "Rarity": 5,
+    "Element": "Anemo",
+    "InternalName": "Chasca",
+    "DisplayName": "恰斯卡",
+    "ReleaseDate": "2024-11-20T00:00:00",
+    "Class": "Bow",
+    "Region": [
+      "Natlan"
+    ],
+    "ModFilesName": "Chasca",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "欧洛伦"
+    ],
+    "Image": "Ororon.png",
+    "Rarity": 4,
+    "Element": "Electro",
+    "InternalName": "Ororon",
+    "DisplayName": "欧洛伦",
+    "ReleaseDate": "2024-11-20T00:00:00",
+    "Class": "Bow",
+    "Region": [
+      "Natlan"
+    ],
+    "ModFilesName": "Ororon",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "茜特菈莉"
+    ],
+    "Image": "Citlali.png",
+    "Rarity": 5,
+    "Element": "Cryo",
+    "InternalName": "Citlali",
+    "DisplayName": "茜特菈莉",
+    "ReleaseDate": "2024-11-20T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Natlan"
+    ],
+    "ModFilesName": "Citlali",
+    "InGameSkins": [
+      {
+        "ModFilesName": "CitlaliWhispersOfStarsAndSmoke",
+        "Image": "CitlaliWhispersOfStarsAndSmoke.png",
+        "InternalName": "CitlaliWhispersOfStarsAndSmoke",
+        "DisplayName": "Whispers of Stars and Smoke"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "玛薇卡"
+    ],
+    "Image": "Mavuika.png",
+    "Rarity": 5,
+    "Element": "Pyro",
+    "InternalName": "Mavuika",
+    "DisplayName": "玛薇卡",
+    "ReleaseDate": "2024-11-20T00:00:00",
+    "Class": "Claymore",
+    "Region": [
+      "Natlan"
+    ],
+    "ModFilesName": "Mavuika",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "蓝砚",
+      "Lan",
+      "Yan",
+      "lanyan"
+    ],
+    "Image": "Lan_Yan.png",
+    "Rarity": 4,
+    "Element": "Anemo",
+    "InternalName": "Lan Yan",
+    "DisplayName": "蓝砚",
+    "ReleaseDate": "2024-11-20T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Liyue"
+    ],
+    "ModFilesName": "LanYan",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "梦见月瑞希",
+      "Yumemizuki",
+      "yumemizukimizuki"
+    ],
+    "Image": "Mizuki.png",
+    "Rarity": 5,
+    "Element": "Anemo",
+    "InternalName": "Yumemizuki Mizuki",
+    "DisplayName": "梦见月瑞希",
+    "ReleaseDate": "2025-02-12T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Inazuma"
+    ],
+    "ModFilesName": "Mizuki",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "瓦雷莎"
+    ],
+    "Image": "Varesa.png",
+    "Rarity": 5,
+    "Element": "Electro",
+    "InternalName": "Varesa",
+    "DisplayName": "瓦雷莎",
+    "ReleaseDate": "2025-03-26T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Natlan"
+    ],
+    "ModFilesName": "Varesa",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "伊安珊"
+    ],
+    "Image": "Iansan.png",
+    "Rarity": 5,
+    "Element": "Electro",
+    "InternalName": "Iansan",
+    "DisplayName": "伊安珊",
+    "ReleaseDate": "2025-03-26T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Natlan"
+    ],
+    "ModFilesName": "Iansan",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "爱可菲"
+    ],
+    "Image": "Escoffier.png",
+    "Rarity": 5,
+    "Element": "Cryo",
+    "InternalName": "Escoffier",
+    "DisplayName": "爱可菲",
+    "ReleaseDate": "2025-05-08T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Fontaine"
+    ],
+    "ModFilesName": "Escoffier",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "丝柯克"
+    ],
+    "Image": "Skirk.png",
+    "Rarity": 5,
+    "Element": "Cryo",
+    "InternalName": "Skirk",
+    "DisplayName": "丝柯克",
+    "ReleaseDate": "2025-06-18T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Extraterrestrial"
+    ],
+    "ModFilesName": "Skirk",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "塔利雅"
+    ],
+    "Image": "Dahlia.png",
+    "Rarity": 4,
+    "Element": "Hydro",
+    "InternalName": "Dahlia",
+    "DisplayName": "塔利雅",
+    "ReleaseDate": "2025-06-18T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Dahlia",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "伊涅芙"
+    ],
+    "Image": "Ineffa.png",
+    "Rarity": 5,
+    "Element": "Electro",
+    "InternalName": "Ineffa",
+    "DisplayName": "伊涅芙",
+    "ReleaseDate": "2025-07-30T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Nod-Krai"
+    ],
+    "ModFilesName": "Ineffa",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "爱诺"
+    ],
+    "Image": "Aino.png",
+    "Rarity": 4,
+    "Element": "Hydro",
+    "InternalName": "Aino",
+    "DisplayName": "爱诺",
+    "ReleaseDate": "2025-07-30T00:00:00",
+    "Class": "Claymore",
+    "Region": [
+      "Nod-Krai"
+    ],
+    "ModFilesName": "Aino",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "菲林斯"
+    ],
+    "Image": "Flins.png",
+    "Rarity": 5,
+    "Element": "Electro",
+    "InternalName": "Flins",
+    "DisplayName": "菲林斯",
+    "ReleaseDate": "2025-07-30T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Nod-Krai"
+    ],
+    "ModFilesName": "Flins",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "菈乌玛"
+    ],
+    "Image": "Lauma.png",
+    "Rarity": 5,
+    "Element": "Dendro",
+    "InternalName": "Lauma",
+    "DisplayName": "菈乌玛",
+    "ReleaseDate": "2025-07-30T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Nod-Krai"
+    ],
+    "ModFilesName": "Lauma",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "奈芙尔"
+    ],
+    "Image": "Nefer.png",
+    "Rarity": 5,
+    "Element": "Dendro",
+    "InternalName": "Nefer",
+    "DisplayName": "奈芙尔",
+    "ReleaseDate": "2025-10-22T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Nod-Krai"
+    ],
+    "ModFilesName": "Nefer",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "奇域人偶",
+      "Wonderland"
+    ],
+    "Image": "Manekin.png",
+    "Rarity": 5,
+    "Element": "Anemo",
+    "InternalName": "Manekin",
+    "DisplayName": "奇域人偶",
+    "ReleaseDate": "2025-10-22T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Wonderland"
+    ],
+    "ModFilesName": "Manekin",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "杜林"
+    ],
+    "Image": "Durin.webp",
+    "Rarity": 5,
+    "Element": "Pyro",
+    "InternalName": "Durin",
+    "DisplayName": "杜林",
+    "ReleaseDate": "2025-12-22T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Durin",
+    "InGameSkins": [
+      {
+        "ModFilesName": "DurinTowardTheDistantHorizon",
+        "Image": "DurinTowardTheDistantHorizon.png",
+        "InternalName": "DurinTowardTheDistantHorizon",
+        "DisplayName": "Toward the Distant Horizon"
+      }
+    ]
+  },
+  {
+    "Keys": [
+      "雅珂达"
+    ],
+    "Image": "Jahoda.webp",
+    "Rarity": 4,
+    "Element": "Anemo",
+    "InternalName": "Jahoda",
+    "DisplayName": "雅珂达",
+    "ReleaseDate": "2025-12-22T00:00:00",
+    "Class": "Bow",
+    "Region": [
+      "Nod-Krai"
+    ],
+    "ModFilesName": "Jahoda",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "哥伦比娅",
+      "Hyposelenia"
+    ],
+    "Image": "Columbina.webp",
+    "Rarity": 5,
+    "Element": "Hydro",
+    "InternalName": "Columbina",
+    "DisplayName": "哥伦比娅",
+    "ReleaseDate": "2026-01-14T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Nod-Krai"
+    ],
+    "ModFilesName": "Columbina",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "兹白"
+    ],
+    "Image": "Zibai.webp",
+    "Rarity": 5,
+    "Element": "Geo",
+    "InternalName": "Zibai",
+    "DisplayName": "兹白",
+    "ReleaseDate": "2026-02-03T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Liyue"
+    ],
+    "ModFilesName": "Zibai",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "叶洛亚"
+    ],
+    "Image": "Illuga.png",
+    "Rarity": 4,
+    "Element": "Geo",
+    "InternalName": "Illuga",
+    "DisplayName": "叶洛亚",
+    "ReleaseDate": "2026-02-03T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Nod-Krai"
+    ],
+    "ModFilesName": "Illuga",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "法尔伽"
+    ],
+    "Image": "Varka.webp",
+    "Rarity": 5,
+    "Element": "Anemo",
+    "InternalName": "Varka",
+    "DisplayName": "法尔伽",
+    "ReleaseDate": "2026-02-25T00:00:00",
+    "Class": "Claymore",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Varka",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "莉奈娅"
+    ],
+    "Image": "Linnea.webp",
+    "Rarity": 5,
+    "Element": "Geo",
+    "InternalName": "Linnea",
+    "DisplayName": "莉奈娅",
+    "ReleaseDate": "2026-04-08T00:00:00",
+    "Class": "Bow",
+    "Region": [
+      "Nod-Krai"
+    ],
+    "ModFilesName": "Linnea",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "妮可"
+    ],
+    "Image": "Nicole.png",
+    "Rarity": 5,
+    "Element": "Pyro",
+    "InternalName": "Nicole",
+    "DisplayName": "妮可",
+    "ReleaseDate": "2026-05-20T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Nod-Krai"
+    ],
+    "ModFilesName": "Nicole",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "布伦妮"
+    ],
+    "Image": "Prune.png",
+    "Rarity": 4,
+    "Element": "Anemo",
+    "InternalName": "Prune",
+    "DisplayName": "布伦妮",
+    "ReleaseDate": "2026-05-20T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Prune",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "洛恩"
+    ],
+    "Image": "Lohen.png",
+    "Rarity": 5,
+    "Element": "Cryo",
+    "InternalName": "Lohen",
+    "DisplayName": "洛恩",
+    "ReleaseDate": "2026-06-09T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Mondstadt"
+    ],
+    "ModFilesName": "Lohen",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "桑多涅"
+    ],
+    "Image": "Sandrone.png",
+    "Rarity": 5,
+    "Element": "Cryo",
+    "InternalName": "Sandrone",
+    "DisplayName": "桑多涅",
+    "ReleaseDate": "2026-07-1T00:00:00",
+    "Class": "Claymore",
+    "Region": [
+      "Snezhnaya"
+    ],
+    "ModFilesName": "Sandrone",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "阿廖沙"
+    ],
+    "Image": "Alyosha.png",
+    "Rarity": 4,
+    "Element": "Electro",
+    "InternalName": "Alyosha",
+    "DisplayName": "阿廖沙",
+    "ReleaseDate": "2026-08-12T00:00:00",
+    "Class": "Polearm",
+    "Region": [
+      "Snezhnaya"
+    ],
+    "ModFilesName": "Alyosha",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "伊法"
+    ],
+    "Image": "Ifa.png",
+    "Rarity": 4,
+    "Element": "Anemo",
+    "InternalName": "Ifa",
+    "DisplayName": "伊法",
+    "ReleaseDate": "2025-05-07T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Natlan"
+    ],
+    "ModFilesName": "Ifa",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "奥黛特"
+    ],
+    "Image": "Odette.png",
+    "Rarity": 5,
+    "Element": "Cryo",
+    "InternalName": "Odette",
+    "DisplayName": "奥黛特",
+    "ReleaseDate": "2026-08-12T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Snezhnaya"
+    ],
+    "ModFilesName": "Odette",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "薇斯纳"
+    ],
+    "Image": "Vesna.png",
+    "Rarity": 5,
+    "Element": "Anemo",
+    "InternalName": "Vesna",
+    "DisplayName": "薇斯纳",
+    "ReleaseDate": "2026-09-23T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Snezhnaya"
+    ],
+    "ModFilesName": "Vesna",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "沃雅妮莎"
+    ],
+    "Image": "Vodyanitsa.png",
+    "Rarity": 5,
+    "Element": "Hydro",
+    "InternalName": "Vodyanitsa",
+    "DisplayName": "沃雅妮莎",
+    "ReleaseDate": "2026-09-23T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Snezhnaya"
+    ],
+    "ModFilesName": "Vodyanitsa",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "米提亚"
+    ],
+    "Image": "Mitya.png",
+    "Rarity": 5,
+    "Element": "Electro",
+    "InternalName": "Mitya",
+    "DisplayName": "米提亚",
+    "ReleaseDate": "2026-11-04T00:00:00",
+    "Class": "Catalyst",
+    "Region": [
+      "Snezhnaya"
+    ],
+    "ModFilesName": "Mitya",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "瓦列里"
+    ],
+    "Image": "Valeriy.png",
+    "Rarity": 4,
+    "Element": "Electro",
+    "InternalName": "Valeriy",
+    "DisplayName": "瓦列里",
+    "ReleaseDate": "2026-11-04T00:00:00",
+    "Class": "Sword",
+    "Region": [
+      "Snezhnaya"
+    ],
+    "ModFilesName": "Valeriy",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "安娜丝塔夏"
+    ],
+    "Image": "Anastasya.png",
+    "Rarity": 5,
+    "Element": "Cryo",
+    "InternalName": "Anastasya",
+    "DisplayName": "安娜丝塔夏",
+    "ReleaseDate": "2026-12-16T00:00:00",
+    "Class": "Bow",
+    "Region": [
+      "Snezhnaya"
+    ],
+    "ModFilesName": "Anastasya",
+    "InGameSkins": []
+  },
+  {
+    "Keys": [
+      "达妮卡"
+    ],
+    "Image": "Danica.png",
+    "Rarity": 5,
+    "Element": "Electro",
+    "InternalName": "Danica",
+    "DisplayName": "达妮卡",
+    "ReleaseDate": "2026-12-16T00:00:00",
+    "Class": "Claymore",
+    "Region": [
+      "Snezhnaya"
+    ],
+    "ModFilesName": "Danica",
+    "InGameSkins": []
+  }
+]

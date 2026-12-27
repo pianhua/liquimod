@@ -7,7 +7,8 @@
     undoInstall,
     type InstallJob,
   } from "$lib/install.svelte";
-  import type { CategoryDto, CharacterSummary } from "$lib/api";
+  import type { CategoryDto, CharacterSummary, WeaponSummary } from "$lib/api";
+  import { weaponTypeLabel } from "$lib/elements";
   import {
     IconCheckCircle,
     IconAlertCircle,
@@ -18,12 +19,14 @@
   let {
     jobs,
     characters,
+    weapons = [],
     categories,
     gameRunning = false,
     onInstalled,
   }: {
     jobs: InstallJob[];
     characters: CharacterSummary[];
+    weapons?: WeaponSummary[];
     categories: CategoryDto[];
     gameRunning?: boolean;
     onInstalled: () => void;
@@ -31,8 +34,10 @@
 
   let passwords = $state<Record<number, string>>({});
 
-  // 每个待分类 job 的选择状态：大类和角色
+  // 每个待分类 job 的选择状态：大类与角色/武器
   let pick = $state<Record<number, { scope: string | null; character: string | null }>>({});
+  let weaponQueries = $state<Record<number, string>>({});
+  const hasWeapons = $derived(weapons.length > 0);
 
   /** 固定分类（kind 非空），用于「选分类」面板的大类选项。 */
   let fixedTypes = $derived(
@@ -40,7 +45,29 @@
   );
 
   function displayName(internal: string): string {
-    return characters.find((c) => c.internal_name === internal)?.display_name ?? internal;
+    const char = characters.find((c) => c.internal_name === internal);
+    if (char) return char.display_name;
+    const weapon = weapons.find((w) => w.internal_name === internal);
+    if (weapon) return weapon.display_name;
+    if (hasWeapons && (internal === "weapon" || internal === "weapons" || internal === "others")) {
+      return weapons.find((w) => w.internal_name === "others")?.display_name ?? "未归属武器 / 通用";
+    }
+    return internal;
+  }
+
+  function setWeapon(job: InstallJob, internal: string | null) {
+    pick[job.id] = { scope: "weapon", character: internal };
+  }
+
+  function weaponsFor(job: InstallJob): WeaponSummary[] {
+    const q = (weaponQueries[job.id] ?? "").trim().toLowerCase();
+    if (!q) return weapons;
+    return weapons.filter(
+      (w) =>
+        w.display_name.toLowerCase().includes(q) ||
+        w.internal_name.toLowerCase().includes(q) ||
+        weaponTypeLabel(w.weapon_type).toLowerCase().includes(q),
+    );
   }
 
   function scopeOf(job: InstallJob): string | null {
@@ -64,6 +91,8 @@
     if (s === "character") {
       const c = charPicked(job);
       if (c) startInstallWithCategory(job, c, onInstalled);
+    } else if (s === "weapon" && hasWeapons) {
+      startInstallWithCategory(job, charPicked(job) || "weapon", onInstalled);
     } else if (s) {
       startInstallWithCategory(job, s, onInstalled);
     }
@@ -219,6 +248,34 @@
                       onclick={() => setChar(job, c.internal_name)}
                     >{c.display_name}</button>
                   {/each}
+                </div>
+              {:else if scopeOf(job) === "weapon" && hasWeapons}
+                <div class="lm-install-weapons">
+                  <input
+                    type="search"
+                    class="lm-field lm-install-wsearch"
+                    placeholder="搜索武器…"
+                    aria-label="搜索武器"
+                    value={weaponQueries[job.id] ?? ""}
+                    oninput={(e) => (weaponQueries[job.id] = (e.currentTarget as HTMLInputElement).value)}
+                  />
+                  <div class="lm-install-chars lm-install-weaponlist">
+                    <button
+                      type="button"
+                      class="lm-outline lm-install-char"
+                      aria-pressed={charPicked(job) === null}
+                      onclick={() => setWeapon(job, null)}
+                    >未归属武器 / 通用</button>
+                    {#each weaponsFor(job) as w (w.internal_name)}
+                      <button
+                        type="button"
+                        class="lm-outline lm-install-char"
+                        aria-pressed={charPicked(job) === w.internal_name}
+                        title={`${w.display_name}${w.weapon_type ? ` · ${weaponTypeLabel(w.weapon_type)}` : ""}`}
+                        onclick={() => setWeapon(job, w.internal_name)}
+                      >{w.display_name}</button>
+                    {/each}
+                  </div>
                 </div>
               {/if}
               <div class="lm-install-actions">
@@ -382,6 +439,23 @@
     background: var(--lm-selected);
     font-weight: 600;
     opacity: 1;
+  }
+  .lm-install-weapons {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding-top: 8px;
+    border-top: 1px solid var(--lm-line);
+  }
+  .lm-install-wsearch {
+    height: 30px;
+    font-size: 12px;
+    padding: 0 10px;
+    background: var(--lm-canvas);
+  }
+  .lm-install-weaponlist {
+    padding-top: 0;
+    border-top: none;
   }
   .lm-install-actions {
     display: flex;

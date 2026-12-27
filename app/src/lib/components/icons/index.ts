@@ -50,3 +50,5 @@ export { default as IconSortAlpha } from "./IconSortAlpha.svelte";
 export { default as IconSortSize } from "./IconSortSize.svelte";
 export { default as IconGrid } from "./IconGrid.svelte";
 export { default as IconList } from "./IconList.svelte";
+export { default as IconSword } from "./IconSword.svelte";
+export { default as IconWings } from "./IconWings.svelte";

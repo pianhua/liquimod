@@ -8,9 +8,12 @@ pub fn get_game_status(state: tauri::State<AppState>) -> GameStatusDto {
 }
 
 #[tauri::command]
-pub async fn auto_detect_game_exe() -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let found = liquimod_core::discovery::auto_detect_game_exe();
+pub async fn auto_detect_game_exe(
+    state: tauri::State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    let game_id = lock_mutex(&state.config, "config")?.active_game.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let found = liquimod_core::discovery::auto_detect_game_exe_for(&game_id);
         Ok(found.map(|p| p.display().to_string()))
     })
     .await
@@ -29,7 +32,7 @@ pub async fn launch_game(
         return Err("已有模组启动任务正在进行，请稍候".to_string());
     }
     let refresh = std::sync::Arc::clone(&state.refresh);
-    let (game_path, work_mode, delay_ms, data_root) = {
+    let (game_path, work_mode, delay_ms, data_root, game_id) = {
         let config = lock_mutex(&state.config, "config")?;
         let game_path = config
             .game_exe
@@ -53,6 +56,7 @@ pub async fn launch_game(
             work_mode,
             config.injection_delay_ms,
             config.data_root(),
+            config.active_game.clone(),
         )
     };
     let pin =
@@ -75,10 +79,11 @@ pub async fn launch_game(
     let task_result = tauri::async_runtime::spawn_blocking(move || {
         // 普通权限 UI 先准备并同步托管运行时；提权 helper 只从钉扎 data-root
         // 解析运行时路径并执行 Hook 生命周期，不再在 helper 中接受任意 DLL 路径。
-        liquimod_core::migoto_sync::prepare_managed_runtime(
-            &data_root, &game_path, work_mode, delay_ms,
+        let game = games::adapter(&game_id);
+        liquimod_core::migoto_sync::prepare_managed_runtime_for(
+            &data_root, &game_path, work_mode, delay_ms, game,
         )
-        .map_err(|e| format!("准备 XXMI/SRMI 运行时失败：{e}"))?;
+        .map_err(|e| format!("准备 XXMI/{} 运行时失败：{e}", game.core_package_name()))?;
         let mut client = {
             let mut guard = lock_mutex(&refresh, "refresh")?;
             if guard.as_ref().is_some_and(|client| client.pin() != &pin) {
@@ -140,12 +145,15 @@ pub fn launch_game_native(
 pub fn launch_official_launcher(
     state: tauri::State<AppState>,
 ) -> Result<liquimod_core::launcher::LaunchResult, String> {
-    let game_exe = lock_mutex(&state.config, "config")?.game_exe.clone();
+    let (game_exe, game_id) = {
+        let config = lock_mutex(&state.config, "config")?;
+        (config.game_exe.clone(), config.active_game.clone())
+    };
 
     let launcher_path = game_exe
         .as_deref()
         .and_then(liquimod_core::discovery::find_launcher_from_game_exe)
-        .or_else(liquimod_core::discovery::auto_detect_official_launcher);
+        .or_else(|| liquimod_core::discovery::auto_detect_official_launcher_for(&game_id));
 
     let Some(launcher) = launcher_path else {
         return Err(
@@ -159,10 +167,15 @@ pub fn launch_official_launcher(
 #[tauri::command]
 pub async fn trigger_refresh_game(state: tauri::State<'_, AppState>) -> Result<(), String> {
     let refresh = std::sync::Arc::clone(&state.refresh);
-    let (process_names, pin) = {
+    let (process_names, pin, fallback_process) = {
         let config = lock_mutex(&state.config, "config")?;
         let pin = current_launch_pin(&config)?;
-        (configured_game_process_names(&config), pin)
+        let fallback = games::adapter(&config.active_game).default_target_hint();
+        (
+            configured_game_process_names(&config),
+            pin,
+            fallback.to_string(),
+        )
     };
     if state
         .launch_in_progress
@@ -179,7 +192,7 @@ pub async fn trigger_refresh_game(state: tauri::State<'_, AppState>) -> Result<(
             .iter()
             .find(|name| is_game_running(&[name.as_str()]))
             .map(String::as_str)
-            .unwrap_or("StarRail.exe");
+            .unwrap_or(fallback_process.as_str());
         tracing::info!(process = %process_name, "F10 refresh command requested");
         let result = send_refresh_game(&refresh, process_name, pin);
         match &result {

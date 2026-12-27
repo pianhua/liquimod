@@ -6,6 +6,7 @@
     portraitUrl,
     getCachedCharacterImage,
     resolveCharacterImage,
+    type AssetKind,
     type CategoryDto,
     type CharacterSummary,
     type ModDto,
@@ -42,6 +43,9 @@
   let {
     character,
     categories,
+    game = "hsr",
+    assetKind = "character",
+    assetMeta = undefined,
     categoryId = null,
     categoryName = undefined,
     modsDirConfigured,
@@ -57,6 +61,12 @@
   }: {
     character: CharacterSummary;
     categories: CategoryDto[];
+    /** 当前游戏：影响立绘目录 */
+    game?: "hsr" | "genshin";
+    /** 详情对象类型：角色或武器 */
+    assetKind?: AssetKind;
+    /** 武器类型/星级等补充说明 */
+    assetMeta?: string;
     categoryId?: number | null;
     categoryName?: string;
     modsDirConfigured: boolean;
@@ -76,15 +86,23 @@
   let customAvatar = $state<string | null>(null);
   let avatarFailed = $state(false);
 
+  const imageGame = $derived(game === "genshin" ? "Genshin" : "Honkai");
   let resolvedAvatar = $derived(
-    customAvatar || (character.image ? (getCachedCharacterImage(character.image) || `/images/${character.image}`) : "")
+    customAvatar ||
+      (character.image
+        ? getCachedCharacterImage(character.image, imageGame, assetKind) ||
+          portraitUrl(character.image, game, assetKind)
+        : ""),
   );
 
   $effect(() => {
     let active = true;
     const imgName = character.image;
+    const targetGame = imageGame;
+    const kind = assetKind;
+    customAvatar = null;
     if (imgName) {
-      resolveCharacterImage(imgName, "Honkai").then((src) => {
+      resolveCharacterImage(imgName, targetGame, kind).then((src) => {
         if (active && src) customAvatar = src;
       });
     }
@@ -94,8 +112,10 @@
   });
 
   $effect(() => {
-    // 角色图片变化时清除加载失败标记，避免残留旧状态
+    // 角色/武器图片变化时清除加载失败标记，避免残留旧状态
     void character.image;
+    void game;
+    void assetKind;
     avatarFailed = false;
   });
 
@@ -824,7 +844,7 @@
         },
         {
           id: "reassign",
-          label: "重新分配角色…",
+          label: assetKind === "weapon" ? "重新分配武器…" : "重新分配角色…",
           icon: "detail",
           disabled: gameRunning,
           action: () => {
@@ -1023,9 +1043,17 @@
       viewportWidth = window.innerWidth;
     };
     window.addEventListener("resize", handleResize);
-    void api.getCharacters().then((res) => {
-      allCharacters = res;
-    }).catch(() => {});
+    void (assetKind === "weapon" ? api.getWeapons() : api.getCharacters())
+      .then((res) => {
+        allCharacters = res.map((item) => ({
+          internal_name: item.internal_name,
+          display_name: item.display_name,
+          image: item.image,
+          total: item.total,
+          enabled: item.enabled,
+        }));
+      })
+      .catch(() => {});
 
     function handleKey(e: KeyboardEvent) {
       // 模态对话框打开时由对话框接管按键，避免触发底层列表的快捷键
@@ -1195,6 +1223,7 @@
     {/snippet}
 
     {#snippet meta()}
+      {#if assetMeta}<span>{assetMeta}</span>{/if}
       <span>{mods.length} 个 Mod · {enabledCount} 已启用</span>
     {/snippet}
 
@@ -1587,6 +1616,9 @@
       mod={reassignTargetMod}
       currentCharacter={character.internal_name}
       characters={allCharacters}
+      {game}
+      {assetKind}
+      entityLabel={assetKind === "weapon" ? "武器" : "角色"}
       onClose={() => (reassignTargetMod = null)}
       onReassigned={async (target) => {
         // 如果批量选中，将选中的其余项也一起迁移

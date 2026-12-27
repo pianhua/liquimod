@@ -254,4 +254,148 @@ describe("主窗口整合", () => {
     expect(await screen.findByText("尚未配置 3Dmigoto Mods 目录")).toBeTruthy();
     expect(screen.getByRole("button", { name: "前往配置" })).toBeTruthy();
   });
+
+  it("从设置切换到原神后重置会话，并展示武器图鉴与武器详情", async () => {
+    const baseImpl = ipc.getMockImplementation()!;
+    let game: "hsr" | "genshin" = "hsr";
+    const games = [
+      { id: "hsr", display_name: "崩坏：星穹铁道", core_package: "SRMI", asset_key: "Honkai", process_names: ["StarRail.exe"] },
+      { id: "genshin", display_name: "原神", core_package: "GIMI", asset_key: "Genshin", process_names: ["GenshinImpact.exe"] },
+    ];
+    const genshinCategories = [
+      { id: 11, name: "武器", kind: "weapon", ord: 1, mod_count: 1 },
+      { id: 12, name: "风之翼", kind: "glider", ord: 2, mod_count: 0 },
+      { id: 13, name: "场景", kind: "scene", ord: 3, mod_count: 0 },
+      { id: 14, name: "NPC", kind: "npc", ord: 4, mod_count: 0 },
+      { id: 15, name: "其他", kind: "other", ord: 5, mod_count: 0 },
+    ];
+    const genshinCharacters = [
+      { internal_name: "Furina", display_name: "芙宁娜", image: "Furina.png", total: 0, enabled: 0, element: "Hydro", rarity: 5 },
+    ];
+    const genshinWeapons = [
+      { internal_name: "Staff of Homa", display_name: "护摩之杖", image: "Staff_of_Homa.png", total: 1, enabled: 1, weapon_type: "Polearm", rarity: 5 },
+      { internal_name: "The Catch", display_name: "渔获", image: "The_Catch.png", total: 0, enabled: 0, weapon_type: "Polearm", rarity: 4 },
+    ];
+    const weaponMod = { ...newMod(20, "护摩之杖外观"), enabled: true, category_id: 11 };
+    const cfg = (g: "hsr" | "genshin") => ({
+      library_root: g === "genshin" ? "C:/test/Games/genshin/Library" : "C:/test/Library",
+      mods_dir: g === "genshin" ? "C:/test/Games/genshin/Mods" : "C:/test/Mods",
+      theme: "dark",
+      character_category_name: g === "genshin" ? "角色" : "角色库",
+      active_game: g,
+      work_mode: "play",
+      warn_multiple_mods: true,
+    });
+    ipc.mockImplementation(async (cmd, args) => {
+      switch (cmd) {
+        case "get_config": return cfg(game) as never;
+        case "list_games": return games as never;
+        case "switch_game":
+          game = String((args as { game?: string } | undefined)?.game) as "hsr" | "genshin";
+          return cfg(game) as never;
+        case "list_passwords": return [] as never;
+        case "read_log": return "" as never;
+        case "get_local_asset_version": return "v1" as never;
+        case "get_storage_info": return null as never;
+        case "get_core_package_status": return [] as never;
+        case "get_diagnostic_status": return null as never;
+        case "list_categories": return game === "genshin" ? genshinCategories as never : baseImpl(cmd, args);
+        case "get_characters": return game === "genshin" ? genshinCharacters as never : baseImpl(cmd, args);
+        case "get_weapons": return genshinWeapons as never;
+        case "list_mods": {
+          const a = args as { character?: string } | undefined;
+          if (game === "genshin" && a?.character === "Staff of Homa") return [weaponMod] as never;
+          if (game === "genshin") return [] as never;
+          return baseImpl(cmd, args);
+        }
+        default: return baseImpl(cmd, args);
+      }
+    });
+
+    render(Page);
+    await screen.findByRole("button", { name: /^流萤/ });
+    await click("设置");
+    await screen.findByRole("heading", { name: "设置" });
+    await fireEvent.click(screen.getByRole("tab", { name: "游戏与核心" }));
+    await click("原神");
+    expect(await screen.findByText("切换到《原神》")).toBeTruthy();
+    await click("切换游戏");
+    await waitFor(() => expect(ipc).toHaveBeenCalledWith("switch_game", { game: "genshin" }));
+    await waitFor(() => expect(ipc.mock.calls.some(([cmd]) => cmd === "get_weapons")).toBe(true));
+
+    await click("返回");
+    await screen.findByRole("button", { name: /^芙宁娜/ });
+    expect(screen.getByText("原神", { selector: "b" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^流萤/ })).toBeNull();
+
+    await click("武器");
+    await screen.findByRole("heading", { name: "武器" });
+    await waitFor(() => expect(ipc).toHaveBeenCalledWith("get_weapons", { categoryId: 11 }));
+    expect(screen.getByRole("button", { name: /^护摩之杖/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^渔获/ })).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: /^护摩之杖/ }));
+    await screen.findByRole("heading", { name: "护摩之杖" });
+    expect(await screen.findByText("护摩之杖外观")).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        ipc.mock.calls.filter(
+          ([cmd, args]) =>
+            cmd === "get_weapons" &&
+            (args as { categoryId?: number | null } | undefined)?.categoryId === 11,
+        ).length,
+      ).toBeGreaterThanOrEqual(2),
+    );
+    expect(ipc).toHaveBeenCalledWith("list_mods", { character: "Staff of Homa", categoryId: 11 });
+  });
+
+  it("收到 game-switched 事件后重置旧游戏视图并按新游戏加载", async () => {
+    const baseImpl = ipc.getMockImplementation()!;
+    let game: "hsr" | "genshin" = "hsr";
+    const genshinCfg = {
+      library_root: "C:/test/Games/genshin/Library",
+      mods_dir: "C:/test/Games/genshin/Mods",
+      theme: "dark",
+      character_category_name: "角色",
+      active_game: "genshin",
+      work_mode: "play",
+      warn_multiple_mods: true,
+    };
+    ipc.mockImplementation(async (cmd, args) => {
+      switch (cmd) {
+        case "get_config":
+          return (game === "genshin"
+            ? genshinCfg
+            : { library_root: "C:/test/Library", mods_dir: "C:/test/Mods", theme: "dark", character_category_name: "角色库", active_game: "hsr" }) as never;
+        case "list_categories":
+          return game === "genshin"
+            ? [{ id: 11, name: "武器", kind: "weapon", ord: 1, mod_count: 0 }] as never
+            : baseImpl(cmd, args);
+        case "get_characters":
+          return game === "genshin"
+            ? [{ internal_name: "Furina", display_name: "芙宁娜", image: "Furina.png", total: 0, enabled: 0, element: "Hydro", rarity: 5 }] as never
+            : baseImpl(cmd, args);
+        case "get_weapons":
+          return [] as never;
+        case "list_mods":
+          return game === "genshin" ? [] as never : baseImpl(cmd, args);
+        default: return baseImpl(cmd, args);
+      }
+    });
+
+    render(Page);
+    await screen.findByRole("button", { name: /^流萤/ });
+    await click(/^流萤/);
+    await screen.findByRole("heading", { name: "流萤" });
+
+    game = "genshin";
+    native.events.get("game-switched")?.({
+      payload: { game: "genshin", display_name: "原神", config: genshinCfg },
+    });
+    await waitFor(() => expect(screen.getByText("原神", { selector: "b" })).toBeTruthy());
+    expect(screen.queryByRole("heading", { name: "流萤" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^流萤/ })).toBeNull();
+    await screen.findByRole("button", { name: /^芙宁娜/ });
+    expect(screen.getByRole("button", { name: "武器" })).toBeTruthy();
+  });
 });

@@ -85,7 +85,10 @@ jobs:
             "$packageDir/README.md",
             "$packageDir/LICENSE",
             "$packageDir/Packages/SRMI/Manifest.json",
-            "$packageDir/Packages/XXMI/Manifest.json"
+            "$packageDir/Packages/XXMI/Manifest.json",
+            "$packageDir/Packages/GIMI/Manifest.json",
+            "$packageDir/Packages/GIMI/d3dx.ini",
+            "$packageDir/Packages/GIMI/Core/GIMI/main.ini"
           )
           foreach ($path in $required) {
             if (-not (Test-Path $path)) { throw "Missing release package file: $path" }

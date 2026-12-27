@@ -103,6 +103,12 @@ describe("视图与分类的关系", () => {
         9,
       ),
     ).toBe(true);
+    expect(
+      viewUsesCategory(
+        { kind: "weapon", name: "Verdict", display: "裁断", categoryId: 9, categoryName: "武器" },
+        9,
+      ),
+    ).toBe(true);
     expect(viewUsesCategory({ kind: "home" }, 9)).toBe(false);
     expect(viewUsesCategory({ kind: "favorites" }, 9)).toBe(false);
   });
@@ -126,6 +132,13 @@ describe("视图与分类的关系", () => {
       categoryId: 9,
       categoryName: "兵器",
     });
+    expect(
+      renameCategoryInView(
+        { kind: "weapon", name: "Verdict", display: "裁断", categoryId: 9, categoryName: "武器" },
+        9,
+        "兵器",
+      ),
+    ).toEqual({ kind: "weapon", name: "Verdict", display: "裁断", categoryId: 9, categoryName: "兵器" });
     const home = { kind: "home" } as const;
     expect(renameCategoryInView(home, 9, "兵器")).toBe(home);
   });
@@ -135,6 +148,12 @@ describe("视图与分类的关系", () => {
     expect(
       dropCategoryFromView(
         { kind: "character", name: "A", display: "A", categoryId: 9, categoryName: "武器" },
+        9,
+      ),
+    ).toEqual({ kind: "home" });
+    expect(
+      dropCategoryFromView(
+        { kind: "weapon", name: "Verdict", display: "裁断", categoryId: 9, categoryName: "武器" },
         9,
       ),
     ).toEqual({ kind: "home" });

@@ -24,12 +24,16 @@ vi.mock("$lib/api", async (importOriginal) => {
       getStorageInfo: vi.fn(),
       migrateStorage: vi.fn(),
       cleanupPreviousLibrary: vi.fn(),
+      listGames: vi.fn(),
+      switchGame: vi.fn(),
+      installGimiUpdate: vi.fn(),
     },
     isTauri: () => false,
   };
 });
 
 const config: import("$lib/api").ConfigDto = {
+  active_game: "hsr",
   storage_root: "C:/mock",
   library_root: "C:/mock/Library",
   previous_library_root: null,
@@ -48,6 +52,7 @@ const config: import("$lib/api").ConfigDto = {
   migoto_version: "v2.4.2",
 };
 const testConfig: import("$lib/api").ConfigDto = {
+  active_game: "hsr",
   storage_root: "C:/",
   library_root: "C:/L",
   previous_library_root: null,
@@ -104,6 +109,12 @@ describe("Settings", () => {
     vi.mocked(api.removePassword).mockResolvedValue(undefined);
     vi.mocked(api.setAutoEnable).mockResolvedValue(testConfig);
     vi.mocked(api.setWarnMultipleMods).mockResolvedValue(testConfig);
+    vi.mocked(api.listGames).mockResolvedValue([
+      { id: "hsr", display_name: "崩坏：星穹铁道", core_package: "SRMI", asset_key: "Honkai", process_names: ["StarRail.exe"] },
+      { id: "genshin", display_name: "原神", core_package: "GIMI", asset_key: "Genshin", process_names: ["GenshinImpact.exe", "YuanShen.exe"] },
+    ]);
+    vi.mocked(api.switchGame).mockResolvedValue({ ...testConfig, active_game: "genshin" });
+    vi.mocked(api.switchGame).mockClear();
     vi.mocked(api.readLog).mockResolvedValue("2026-08-18T10:00:00 INFO hello log");
     vi.mocked(api.readLog).mockClear();
     vi.mocked(api.setAutoEnable).mockClear();
@@ -293,5 +304,47 @@ describe("Settings", () => {
     await openTab("更新与网络");
     expect(screen.getByRole("button", { name: "同步星铁数据" }).className).toContain("lm-primary");
     expect(screen.getByRole("button", { name: "保存加速配置" }).className).toContain("lm-outline");
+  });
+
+  it("切换游戏前弹窗确认，成功后调用 switchGame 并通知父级", async () => {
+    const onchanged = vi.fn();
+    const ongamechanged = vi.fn();
+    render(Settings, {
+      props: { config, onback: vi.fn(), onchanged, ongamechanged },
+    });
+    await openTab("游戏与核心");
+    await fireEvent.click(screen.getByRole("button", { name: "原神" }));
+    expect(await screen.findByText("切换到《原神》")).toBeTruthy();
+    expect(screen.getByText("切换后将使用《原神》独立的 Mod 仓库、3Dmigoto 工作区与 GIMI 核心套件。")).toBeTruthy();
+    expect(api.switchGame).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "切换游戏" }));
+    await waitFor(() => expect(api.switchGame).toHaveBeenCalledWith("genshin"));
+    expect(ongamechanged).toHaveBeenCalledTimes(1);
+    expect(onchanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("游戏运行中禁用切换游戏按钮", async () => {
+    render(Settings, {
+      props: { config, onback: vi.fn(), onchanged: vi.fn(), gameRunning: true },
+    });
+    await openTab("游戏与核心");
+    const btn = screen.getByRole("button", { name: "原神" }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(btn.getAttribute("title")).toContain("游戏运行中");
+  });
+
+  it("原神配置展示 GIMI 与同步原神数据入口", async () => {
+    render(Settings, {
+      props: {
+        config: { ...config, active_game: "genshin" },
+        onback: vi.fn(),
+        onchanged: vi.fn(),
+      },
+    });
+    await openTab("游戏与核心");
+    expect(screen.getByRole("button", { name: "检查 GIMI 更新" })).toBeTruthy();
+    await openTab("更新与网络");
+    expect(screen.getByText("原神 角色与武器数据")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "同步原神数据" })).toBeTruthy();
   });
 });

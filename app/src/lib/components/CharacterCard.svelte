@@ -1,17 +1,25 @@
 <script lang="ts">
-  import { getCachedCharacterImage, resolveCharacterImage, type CharacterSummary } from "$lib/api";
+  import {
+    getCachedCharacterImage,
+    portraitUrl,
+    resolveCharacterImage,
+    type CharacterSummary,
+  } from "$lib/api";
   import { portraitVars } from "$lib/portraits";
   import { elementLabel } from "$lib/elements";
   import { IconAlertTriangle } from "$lib/components/icons";
 
   let {
     character,
+    game = "hsr",
     warnMultipleEnabled = true,
     onclick,
     onmenu,
     ontogglefavorite,
   }: {
     character: CharacterSummary;
+    /** 当前游戏：影响立绘目录与元素名解析 */
+    game?: "hsr" | "genshin";
     warnMultipleEnabled?: boolean;
     onclick: () => void;
     onmenu?: (e: MouseEvent, character: CharacterSummary) => void;
@@ -22,8 +30,10 @@
   let failed = $state(false);
 
   const imgName = $derived(character.image);
+  const imageGame = $derived(game === "genshin" ? "Genshin" : "Honkai");
   const displaySrc = $derived(
-    customSrc || (imgName ? getCachedCharacterImage(imgName) || `/images/${imgName}` : ""),
+    customSrc ||
+      (imgName ? getCachedCharacterImage(imgName, imageGame) || portraitUrl(imgName, game) : ""),
   );
 
   $effect(() => {
@@ -33,7 +43,7 @@
     customSrc = null;
     failed = false;
     if (!name) return;
-    resolveCharacterImage(name, "Honkai").then((src) => {
+    resolveCharacterImage(name, imageGame).then((src) => {
       if (active && src) customSrc = src;
     });
     return () => {

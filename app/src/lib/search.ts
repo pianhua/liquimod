@@ -1,10 +1,12 @@
-import type { CharacterSummary, CategoryDto, ModIndexDto } from "$lib/api";
+import type { CharacterSummary, CategoryDto, ModIndexDto, WeaponSummary } from "$lib/api";
+import { weaponTypeLabel } from "$lib/elements";
 import type { View } from "$lib/view";
 
-export type SearchScope = "all" | "character" | "mod" | "category" | "action";
+export type SearchScope = "all" | "character" | "weapon" | "mod" | "category" | "action";
 export type SearchKind = Exclude<SearchScope, "all">;
 export type SearchIconKey =
   | "character"
+  | "weapon"
   | "mod"
   | "category"
   | "home"
@@ -50,9 +52,10 @@ export const SEARCH_SCOPES: { id: SearchScope; label: string }[] = [
 const MAX_RESULTS = 60;
 const KIND_PRIORITY: Record<SearchKind, number> = {
   character: 0,
-  mod: 1,
-  category: 2,
-  action: 3,
+  weapon: 1,
+  mod: 2,
+  category: 3,
+  action: 4,
 };
 
 interface Ranked {
@@ -82,6 +85,8 @@ export function searchHeading(scope: SearchScope, query: string): string {
   switch (scope) {
     case "character":
       return "全部角色";
+    case "weapon":
+      return "全部武器";
     case "mod":
       return "全部 Mod";
     case "category":
@@ -95,11 +100,13 @@ export function buildSearchResults(args: {
   query: string;
   scope: SearchScope;
   characters: CharacterSummary[];
+  weapons?: WeaponSummary[];
   categories: CategoryDto[];
   mods: ModIndexDto[];
   actions: SearchAction[];
 }): SearchResult[] {
   const { characters, categories, mods, actions } = args;
+  const weapons = args.weapons ?? [];
   const q = args.query.trim().toLowerCase();
   const scope = args.scope;
 
@@ -129,6 +136,39 @@ export function buildSearchResults(args: {
         activation: {
           kind: "navigate",
           view: { kind: "character", name: c.internal_name, display: c.display_name },
+        },
+      },
+    };
+  });
+
+
+  const weaponCategory = categories.find((c) => c.kind === "weapon");
+  const weaponRows: Ranked[] = weapons.map((w, order) => {
+    const score = q ? bestScore([w.display_name, w.internal_name], q) : 0;
+    const subtitle = ["武器"];
+    if (w.weapon_type) subtitle.push(weaponTypeLabel(w.weapon_type));
+    if (w.internal_name !== w.display_name) subtitle.push(w.internal_name);
+    return {
+      score,
+      order,
+      matched: !q || score >= 0,
+      item: {
+        key: `weapon:${w.internal_name}`,
+        kind: "weapon",
+        title: w.display_name,
+        subtitle: subtitle.join(" · "),
+        meta: w.total > 0 ? `${w.enabled}/${w.total} 已启用` : "暂无 Mod",
+        tone: w.enabled > 0 ? "accent" : undefined,
+        icon: "weapon",
+        activation: {
+          kind: "navigate",
+          view: {
+            kind: "weapon",
+            name: w.internal_name,
+            display: w.display_name,
+            categoryId: weaponCategory?.id ?? null,
+            categoryName: weaponCategory?.name,
+          },
         },
       },
     };
@@ -201,6 +241,7 @@ export function buildSearchResults(args: {
 
   const groups: Record<SearchKind, Ranked[]> = {
     character: characterRows,
+    weapon: weaponRows,
     mod: modRows,
     category: categoryRows,
     action: actionRows,
@@ -214,6 +255,7 @@ export function buildSearchResults(args: {
   if (scope === "all") {
     selected = [
       ...characterRows,
+      ...weaponRows,
       ...modRows,
       ...categoryRows,
       ...actionRows,

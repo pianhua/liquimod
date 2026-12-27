@@ -1,9 +1,178 @@
 use super::*;
+use crate::config::GameProfile;
 
 #[tauri::command]
 pub fn get_config(state: tauri::State<AppState>) -> Result<ConfigDto, String> {
     let config = lock_mutex(&state.config, "config")?;
     Ok(config_dto(&config))
+}
+
+#[tauri::command]
+pub fn list_games() -> Vec<GameInfoDto> {
+    game_info_dtos()
+}
+
+fn restart_after_failed_switch(app: &tauri::AppHandle, state: &AppState) {
+    crate::start_watcher(app, state);
+    crate::start_game_watchdog(app, state);
+}
+
+async fn switch_game_inner(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    target: &str,
+) -> Result<ConfigDto, String> {
+    let base_root = Config::config_root(&state.config_path);
+    let (current, target_profile) = {
+        let config = lock_mutex(&state.config, "config")?;
+        if config.active_game == target {
+            return Ok(config_dto(&config));
+        }
+        let profile = config
+            .game_profiles
+            .get(target)
+            .cloned()
+            .unwrap_or_else(|| GameProfile::for_game(&base_root, target));
+        (config.clone(), profile)
+    };
+    ensure_game_stopped(state, "切换游戏")?;
+
+    // 即使看门狗尚未刷新，也直接检查所有已支持游戏与配置的外部 exe 是否在运行。
+    let mut process_names = all_known_game_process_names();
+    for exe in [current.game_exe.as_ref(), target_profile.game_exe.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        if let Some(name) = exe.file_name().and_then(|n| n.to_str()) {
+            if !process_names
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(name))
+            {
+                process_names.push(name.to_string());
+            }
+        }
+    }
+    let running = tauri::async_runtime::spawn_blocking(move || {
+        let refs: Vec<&str> = process_names.iter().map(String::as_str).collect();
+        liquimod_core::refresh::is_game_running(&refs)
+    })
+    .await
+    .map_err(|e| format!("检查游戏进程任务失败：{e}"))?;
+    if running {
+        return Err("检测到游戏正在运行，请先退出当前游戏和目标游戏后再切换".to_string());
+    }
+
+    let mut next_config = current.clone();
+    next_config.switch_active_game(target, &base_root)?;
+
+    // 停止旧游戏的目录监控、看门狗与刷新 helper；准备失败时恢复。
+    let old_watcher = lock_mutex(&state.watcher, "watcher")?.take();
+    drop(old_watcher);
+    let old_watchdog = lock_mutex(&state.game_watchdog, "game_watchdog")?.take();
+    drop(old_watchdog);
+    let old_refresh = lock_mutex(&state.refresh, "refresh")?.take();
+    drop(old_refresh);
+
+    let config_path = state.config_path.clone();
+    let prepare_config = next_config.clone();
+    let prepared = tauri::async_runtime::spawn_blocking(move || {
+        let game = games::adapter(&prepare_config.active_game);
+        let data_root = prepare_config.data_root();
+        if let Err(error) = std::fs::create_dir_all(&data_root) {
+            return Err(format!("创建游戏数据目录失败：{error}"));
+        }
+        if let Err(error) = liquimod_core::migoto_sync::seed_bundled_packages(&data_root) {
+            tracing::warn!(
+                "seed bundled packages for {} failed: {error}",
+                prepare_config.active_game
+            );
+        }
+        liquimod_core::migoto_sync::init_migoto_workspace_for(
+            &prepare_config.managed_migoto_dir(),
+            game.core_package_name(),
+        )
+        .map_err(|e| format!("初始化目标游戏 3DMigoto 工作区失败：{e}"))?;
+        let categories = game.fixed_categories();
+        let library = Library::open_for(&prepare_config.library_root, categories)
+            .or_else(|_| Library::init_for(&prepare_config.library_root, categories))
+            .map_err(|e| format!("打开目标游戏 Mod 库失败：{e}"))?;
+        if let Err(error) = crate::reconcile_and_diff_for_game(
+            &library,
+            game,
+            prepare_config.mods_dir.as_deref(),
+            &prepare_config.mod_sources,
+            true,
+        ) {
+            tracing::warn!("switch game initial scan failed: {error}");
+        }
+        prepare_config
+            .save_to(&config_path)
+            .map_err(|e| format!("保存游戏切换配置失败：{e}"))?;
+        Ok::<Library, String>(library)
+    })
+    .await;
+
+    let new_library = match prepared {
+        Ok(Ok(library)) => library,
+        Ok(Err(error)) => {
+            restart_after_failed_switch(app, state);
+            return Err(error);
+        }
+        Err(error) => {
+            restart_after_failed_switch(app, state);
+            return Err(format!("切换游戏任务失败：{error}"));
+        }
+    };
+
+    {
+        let mut config = lock_mutex(&state.config, "config")?;
+        *config = next_config.clone();
+    }
+    {
+        let mut library = lock_mutex(&state.library, "library")?;
+        *library = new_library;
+    }
+    liquimod_core::games::set_asset_root_for(
+        &next_config.active_game,
+        next_config.data_root().join("GameAssets"),
+    );
+    games::adapter(&next_config.active_game).reload();
+    state.game_running.store(false, Ordering::Relaxed);
+    if let Ok(mut cleanup) = lock_mutex(&state.deferred_runtime_cleanup, "deferred_runtime_cleanup")
+    {
+        cleanup.clear();
+    }
+
+    crate::start_watcher(app, state);
+    crate::start_game_watchdog(app, state);
+    let dto = config_dto(&next_config);
+    let _ = app.emit(
+        "game-switched",
+        serde_json::json!({
+            "game": next_config.active_game,
+            "display_name": games::adapter(&next_config.active_game).display_name(),
+            "config": dto,
+        }),
+    );
+    Ok(dto)
+}
+
+#[tauri::command]
+pub async fn switch_game(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    game: String,
+) -> Result<ConfigDto, String> {
+    let target = game.trim().to_string();
+    if !Config::is_supported_game(&target) {
+        return Err(format!("不支持的游戏：{target}"));
+    }
+    if state.launch_in_progress.swap(true, Ordering::AcqRel) {
+        return Err("已有启动或切换任务正在进行，请稍候".to_string());
+    }
+    let result = switch_game_inner(&app, state.inner(), &target).await;
+    state.launch_in_progress.store(false, Ordering::Release);
+    result
 }
 
 #[tauri::command]
@@ -183,6 +352,8 @@ pub async fn migrate_storage(
     let config_path = state.config_path.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let old_config = lock_mutex(&config, "config")?.clone();
+        let game_id = old_config.active_game.clone();
+        let game = games::adapter(&game_id);
         let old_library_root = old_config.library_root.clone();
         let old_managed_migoto = old_config.managed_migoto_dir();
         let managed_migoto = old_config
@@ -205,11 +376,14 @@ pub async fn migrate_storage(
                 let _ = std::fs::remove_dir_all(&report.library_root);
                 return Err(format!("3DMigoto 迁移失败：{error}"));
             }
-            liquimod_core::migoto_sync::init_migoto_workspace(&new_managed_migoto)
-                .map_err(|e| format!("初始化迁移后的 3DMigoto 失败：{e}"))?;
+            liquimod_core::migoto_sync::init_migoto_workspace_for(
+                &new_managed_migoto,
+                game.core_package_name(),
+            )
+            .map_err(|e| format!("初始化迁移后的 3DMigoto 失败：{e}"))?;
         }
 
-        let new_library = Library::open(&report.library_root)
+        let new_library = Library::open_for(&report.library_root, game.fixed_categories())
             .map_err(|e| format!("无法打开迁移后的仓库：{e}"))?;
         new_library
             .db
@@ -231,13 +405,18 @@ pub async fn migrate_storage(
             return Err(format!("保存新存储配置失败：{error}"));
         }
 
+        if let Err(error) = liquimod_core::migoto_sync::seed_bundled_packages(&target_root) {
+            tracing::warn!("seed bundled packages after storage migration failed: {error}");
+        }
         *lock_mutex(&config, "config")? = next_config.clone();
         let deployment_warning = {
             let mut library_guard = lock_mutex(&library, "library")?;
             *library_guard = new_library;
-            liquimod_core::games::hsr::Hsr::set_asset_root(
+            liquimod_core::games::set_asset_root_for(
+                &next_config.active_game,
                 next_config.data_root().join("GameAssets"),
             );
+            games::adapter(&next_config.active_game).reload();
             next_config.mods_dir.as_deref().and_then(|mods_dir| {
                 Deployer::new(&library_guard, mods_dir)
                     .reconcile()
@@ -386,9 +565,15 @@ pub fn choose_game_exe(
 }
 
 #[tauri::command]
-pub fn init_migoto_workspace(target_dir: String) -> Result<String, String> {
+pub fn init_migoto_workspace(
+    state: tauri::State<AppState>,
+    target_dir: String,
+) -> Result<String, String> {
     let p = PathBuf::from(target_dir);
-    let ini = liquimod_core::migoto_sync::init_migoto_workspace(&p).map_err(|e| e.to_string())?;
+    let game_id = lock_mutex(&state.config, "config")?.active_game.clone();
+    let core = games::adapter(&game_id).core_package_name();
+    let ini = liquimod_core::migoto_sync::init_migoto_workspace_for(&p, core)
+        .map_err(|e| e.to_string())?;
     Ok(ini.display().to_string())
 }
 
@@ -396,7 +581,7 @@ pub fn init_migoto_workspace(target_dir: String) -> Result<String, String> {
 pub async fn check_migoto_update(
     state: tauri::State<'_, AppState>,
 ) -> Result<liquimod_core::migoto_sync::MigotoReleaseInfo, String> {
-    let (token, mirror) = {
+    let (token, mirror, game_id) = {
         let config = lock_mutex(&state.config, "config")?;
         let t = if config.github_token.is_empty() {
             None
@@ -408,12 +593,21 @@ pub async fn check_migoto_update(
         } else {
             Some(config.github_mirror.clone())
         };
-        (t, m)
+        (t, m, config.active_game.clone())
     };
 
-    liquimod_core::migoto_sync::check_latest_srmi_release(token.as_deref(), mirror.as_deref())
-        .await
-        .map_err(|e| e.to_string())
+    if games::adapter(&game_id)
+        .core_package_name()
+        .eq_ignore_ascii_case("GIMI")
+    {
+        liquimod_core::migoto_sync::check_latest_gimi_release(token.as_deref(), mirror.as_deref())
+            .await
+            .map_err(|e| e.to_string())
+    } else {
+        liquimod_core::migoto_sync::check_latest_srmi_release(token.as_deref(), mirror.as_deref())
+            .await
+            .map_err(|e| e.to_string())
+    }
 }
 
 #[tauri::command]
@@ -436,8 +630,18 @@ pub async fn check_xxmi_update(
 pub fn get_core_package_status(
     state: tauri::State<AppState>,
 ) -> Result<Vec<liquimod_core::migoto_sync::PackageStatus>, String> {
-    let data_root = lock_mutex(&state.config, "config")?.data_root();
-    Ok(liquimod_core::migoto_sync::package_statuses(&data_root))
+    let (data_root, core) = {
+        let config = lock_mutex(&state.config, "config")?;
+        (
+            config.data_root(),
+            games::adapter(&config.active_game)
+                .core_package_name()
+                .to_string(),
+        )
+    };
+    Ok(liquimod_core::migoto_sync::package_statuses_for(
+        &data_root, &core,
+    ))
 }
 
 async fn install_latest_core_package(
@@ -469,6 +673,13 @@ async fn install_latest_core_package(
             )
             .await
         }
+        liquimod_core::migoto_sync::PackageKind::Gimi => {
+            liquimod_core::migoto_sync::check_latest_gimi_release(
+                token.as_deref(),
+                mirror.as_deref(),
+            )
+            .await
+        }
     }
     .map_err(|e| e.to_string())?;
     let (tx, mut rx) = tokio::sync::mpsc::channel(32);
@@ -492,7 +703,11 @@ async fn install_latest_core_package(
 
     let mut config = lock_mutex(&state.config, "config")?;
     config.mods_dir = Some(liquimod_core::migoto_sync::runtime_paths(&data_root).mods_dir);
-    if package == liquimod_core::migoto_sync::PackageKind::Srmi {
+    if matches!(
+        package,
+        liquimod_core::migoto_sync::PackageKind::Srmi
+            | liquimod_core::migoto_sync::PackageKind::Gimi
+    ) {
         config.migoto_version = Some(release.tag_name.clone());
     }
     config
@@ -533,6 +748,20 @@ pub async fn install_srmi_update(
 }
 
 #[tauri::command]
+pub async fn install_gimi_update(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<ConfigDto, String> {
+    ensure_game_stopped(state.inner(), "更新 GIMI 核心")?;
+    install_latest_core_package(
+        &app,
+        state.inner(),
+        liquimod_core::migoto_sync::PackageKind::Gimi,
+    )
+    .await
+}
+
+#[tauri::command]
 pub async fn install_migoto_update(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
@@ -553,8 +782,12 @@ pub fn switch_to_managed_migoto(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<ConfigDto, String> {
-    let def_dir = lock_mutex(&state.config, "config")?.managed_migoto_dir();
-    let _ = liquimod_core::migoto_sync::init_migoto_workspace(&def_dir)
+    let (def_dir, game_id) = {
+        let config = lock_mutex(&state.config, "config")?;
+        (config.managed_migoto_dir(), config.active_game.clone())
+    };
+    let core = games::adapter(&game_id).core_package_name();
+    let _ = liquimod_core::migoto_sync::init_migoto_workspace_for(&def_dir, core)
         .map_err(|e| format!("初始化内置 3Dmigoto 失败：{e}"))?;
 
     let mut cfg = lock_mutex(&state.config, "config")?;
@@ -585,7 +818,9 @@ pub async fn migrate_mods_from_old_migoto(
     old_dir: String,
 ) -> Result<MigrateResultDto, String> {
     let library = std::sync::Arc::clone(&state.library);
+    let game_id = lock_mutex(&state.config, "config")?.active_game.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let game = games::adapter(&game_id);
         let p = PathBuf::from(old_dir);
         let mods_path = if p.join("Mods").is_dir() {
             p.join("Mods")
@@ -629,8 +864,8 @@ pub async fn migrate_mods_from_old_migoto(
 
                 total_found += 1;
 
-                // 1. 尝试推断角色
-                let character = liquimod_core::games::infer_character(&path, Hsr::shared())
+                // 1. 尝试推断角色/武器
+                let character = liquimod_core::games::infer_character(&path, game)
                     .unwrap_or_else(|| "others".to_string());
 
                 // 2. 清洗 Mod 名
@@ -650,7 +885,7 @@ pub async fn migrate_mods_from_old_migoto(
         }
 
         // 统一自动归类
-        let _ = sync_mod_categories(&lib, Hsr::shared());
+        let _ = sync_mod_categories(&lib, game);
 
         Ok(MigrateResultDto {
             total_found,

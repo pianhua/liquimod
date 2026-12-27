@@ -1,0 +1,2354 @@
+[
+  {
+    "Keys": [
+      "「渔获」",
+      "渔获",
+      "thecatch"
+    ],
+    "Image": "The_Catch.png",
+    "Rarity": 4,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "The Catch",
+    "DisplayName": "「渔获」"
+  },
+  {
+    "Keys": [
+      "千夜浮梦",
+      "athousandfloatingdreams"
+    ],
+    "Image": "A_Thousand_Floating_Dreams.png",
+    "Rarity": 5,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "A Thousand Floating Dreams",
+    "DisplayName": "千夜浮梦"
+  },
+  {
+    "Keys": [
+      "恶王丸"
+    ],
+    "Image": "Akuoumaru.png",
+    "Rarity": 4,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Akuoumaru",
+    "DisplayName": "恶王丸"
+  },
+  {
+    "Keys": [
+      "暗巷猎手",
+      "alleyhunter"
+    ],
+    "Image": "Alley_Hunter.png",
+    "Rarity": 4,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Alley Hunter",
+    "DisplayName": "暗巷猎手"
+  },
+  {
+    "Keys": [
+      "天目影打刀",
+      "amenomakageuchi"
+    ],
+    "Image": "Amenoma_Kageuchi.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Amenoma Kageuchi",
+    "DisplayName": "天目影打刀"
+  },
+  {
+    "Keys": [
+      "阿莫斯之弓",
+      "amosbow"
+    ],
+    "Image": "Amos'_Bow.png",
+    "Rarity": 5,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Amos' Bow",
+    "DisplayName": "阿莫斯之弓"
+  },
+  {
+    "Keys": [
+      "学徒笔记",
+      "apprenticesnotes"
+    ],
+    "Image": "Apprentice's_Notes.png",
+    "Rarity": 1,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Apprentice's Notes",
+    "DisplayName": "学徒笔记"
+  },
+  {
+    "Keys": [
+      "若水",
+      "aquasimulacra"
+    ],
+    "Image": "Aqua_Simulacra.png",
+    "Rarity": 5,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Aqua Simulacra",
+    "DisplayName": "若水"
+  },
+  {
+    "Keys": [
+      "风鹰剑",
+      "aquilafavonia"
+    ],
+    "Image": "Aquila_Favonia.png",
+    "Rarity": 5,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Aquila Favonia",
+    "DisplayName": "风鹰剑"
+  },
+  {
+    "Keys": [
+      "无垠蔚蓝之歌",
+      "balladoftheboundlessblue"
+    ],
+    "Image": "Ballad_of_the_Boundless_Blue.png",
+    "Rarity": 4,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Ballad of the Boundless Blue",
+    "DisplayName": "无垠蔚蓝之歌"
+  },
+  {
+    "Keys": [
+      "峡湾长歌",
+      "balladofthefjords"
+    ],
+    "Image": "Ballad_of_the_Fjords.png",
+    "Rarity": 4,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Ballad of the Fjords",
+    "DisplayName": "峡湾长歌"
+  },
+  {
+    "Keys": [
+      "苇海信标",
+      "beaconofthereedsea"
+    ],
+    "Image": "Beacon_of_the_Reed_Sea.png",
+    "Rarity": 5,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Beacon of the Reed Sea",
+    "DisplayName": "苇海信标"
+  },
+  {
+    "Keys": [
+      "新手长枪",
+      "beginnersprotector"
+    ],
+    "Image": "Beginner's_Protector.png",
+    "Rarity": 1,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Beginner's Protector",
+    "DisplayName": "新手长枪"
+  },
+  {
+    "Keys": [
+      "黑缨枪",
+      "blacktassel"
+    ],
+    "Image": "Black_Tassel.png",
+    "Rarity": 3,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Black Tassel",
+    "DisplayName": "黑缨枪"
+  },
+  {
+    "Keys": [
+      "黑岩绯玉",
+      "blackcliffagate"
+    ],
+    "Image": "Blackcliff_Agate.png",
+    "Rarity": 4,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Blackcliff Agate",
+    "DisplayName": "黑岩绯玉"
+  },
+  {
+    "Keys": [
+      "黑岩长剑",
+      "blackclifflongsword"
+    ],
+    "Image": "Blackcliff_Longsword.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Blackcliff Longsword",
+    "DisplayName": "黑岩长剑"
+  },
+  {
+    "Keys": [
+      "黑岩刺枪",
+      "blackcliffpole"
+    ],
+    "Image": "Blackcliff_Pole.png",
+    "Rarity": 4,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Blackcliff Pole",
+    "DisplayName": "黑岩刺枪"
+  },
+  {
+    "Keys": [
+      "黑岩斩刀",
+      "blackcliffslasher"
+    ],
+    "Image": "Blackcliff_Slasher.png",
+    "Rarity": 4,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Blackcliff Slasher",
+    "DisplayName": "黑岩斩刀"
+  },
+  {
+    "Keys": [
+      "黑岩战弓",
+      "blackcliffwarbow"
+    ],
+    "Image": "Blackcliff_Warbow.png",
+    "Rarity": 4,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Blackcliff Warbow",
+    "DisplayName": "黑岩战弓"
+  },
+  {
+    "Keys": [
+      "沐浴龙血的剑",
+      "bloodtaintedgreatsword"
+    ],
+    "Image": "Bloodtainted_Greatsword.png",
+    "Rarity": 3,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Bloodtainted Greatsword",
+    "DisplayName": "沐浴龙血的剑"
+  },
+  {
+    "Keys": [
+      "息灾",
+      "calamityqueller"
+    ],
+    "Image": "Calamity_Queller.png",
+    "Rarity": 5,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Calamity Queller",
+    "DisplayName": "息灾"
+  },
+  {
+    "Keys": [
+      "金流监督",
+      "cashflowsupervision"
+    ],
+    "Image": "Cashflow_Supervision.png",
+    "Rarity": 5,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Cashflow Supervision",
+    "DisplayName": "金流监督"
+  },
+  {
+    "Keys": [
+      "辰砂之纺锤",
+      "cinnabarspindle"
+    ],
+    "Image": "Cinnabar_Spindle.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Cinnabar Spindle",
+    "DisplayName": "辰砂之纺锤"
+  },
+  {
+    "Keys": [
+      "钢轮弓",
+      "compoundbow"
+    ],
+    "Image": "Compound_Bow.png",
+    "Rarity": 4,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Compound Bow",
+    "DisplayName": "钢轮弓"
+  },
+  {
+    "Keys": [
+      "冷刃",
+      "coolsteel"
+    ],
+    "Image": "Cool_Steel.png",
+    "Rarity": 3,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Cool Steel",
+    "DisplayName": "冷刃"
+  },
+  {
+    "Keys": [
+      "流月针",
+      "crescentpike"
+    ],
+    "Image": "Crescent_Pike.png",
+    "Rarity": 4,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Crescent Pike",
+    "DisplayName": "流月针"
+  },
+  {
+    "Keys": [
+      "暗铁剑",
+      "darkironsword"
+    ],
+    "Image": "Dark_Iron_Sword.png",
+    "Rarity": 3,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Dark Iron Sword",
+    "DisplayName": "暗铁剑"
+  },
+  {
+    "Keys": [
+      "决斗之枪"
+    ],
+    "Image": "Deathmatch.png",
+    "Rarity": 4,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Deathmatch",
+    "DisplayName": "决斗之枪"
+  },
+  {
+    "Keys": [
+      "以理服人",
+      "debateclub"
+    ],
+    "Image": "Debate_Club.png",
+    "Rarity": 3,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Debate Club",
+    "DisplayName": "以理服人"
+  },
+  {
+    "Keys": [
+      "嘟嘟可故事集",
+      "dodocotales"
+    ],
+    "Image": "Dodoco_Tales.png",
+    "Rarity": 4,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Dodoco Tales",
+    "DisplayName": "嘟嘟可故事集"
+  },
+  {
+    "Keys": [
+      "匣里灭辰",
+      "dragonsbane"
+    ],
+    "Image": "Dragon's_Bane.png",
+    "Rarity": 4,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Dragon's Bane",
+    "DisplayName": "匣里灭辰"
+  },
+  {
+    "Keys": [
+      "龙脊长枪",
+      "dragonspinespear"
+    ],
+    "Image": "Dragonspine_Spear.png",
+    "Rarity": 4,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Dragonspine Spear",
+    "DisplayName": "龙脊长枪"
+  },
+  {
+    "Keys": [
+      "无锋剑",
+      "dullblade"
+    ],
+    "Image": "Dull_Blade.png",
+    "Rarity": 1,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Dull Blade",
+    "DisplayName": "无锋剑"
+  },
+  {
+    "Keys": [
+      "终末嗟叹之诗",
+      "elegyfortheend"
+    ],
+    "Image": "Elegy_for_the_End.png",
+    "Rarity": 5,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Elegy for the End",
+    "DisplayName": "终末嗟叹之诗"
+  },
+  {
+    "Keys": [
+      "翡玉法球",
+      "emeraldorb"
+    ],
+    "Image": "Emerald_Orb.png",
+    "Rarity": 3,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Emerald Orb",
+    "DisplayName": "翡玉法球"
+  },
+  {
+    "Keys": [
+      "竭泽",
+      "endoftheline"
+    ],
+    "Image": "End_of_the_Line.png",
+    "Rarity": 4,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "End of the Line",
+    "DisplayName": "竭泽"
+  },
+  {
+    "Keys": [
+      "薙草之稻光",
+      "engulfinglightning"
+    ],
+    "Image": "Engulfing_Lightning.png",
+    "Rarity": 5,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Engulfing Lightning",
+    "DisplayName": "薙草之稻光"
+  },
+  {
+    "Keys": [
+      "不灭月华",
+      "everlastingmoonglow"
+    ],
+    "Image": "Everlasting_Moonglow.png",
+    "Rarity": 5,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Everlasting Moonglow",
+    "DisplayName": "不灭月华"
+  },
+  {
+    "Keys": [
+      "昭心",
+      "eyeofperception"
+    ],
+    "Image": "Eye_of_Perception.png",
+    "Rarity": 4,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Eye of Perception",
+    "DisplayName": "昭心"
+  },
+  {
+    "Keys": [
+      "落霞",
+      "fadingtwilight"
+    ],
+    "Image": "Fading_Twilight.png",
+    "Rarity": 4,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Fading Twilight",
+    "DisplayName": "落霞"
+  },
+  {
+    "Keys": [
+      "西风秘典",
+      "favoniuscodex"
+    ],
+    "Image": "Favonius_Codex.png",
+    "Rarity": 4,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Favonius Codex",
+    "DisplayName": "西风秘典"
+  },
+  {
+    "Keys": [
+      "西风大剑",
+      "favoniusgreatsword"
+    ],
+    "Image": "Favonius_Greatsword.png",
+    "Rarity": 4,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Favonius Greatsword",
+    "DisplayName": "西风大剑"
+  },
+  {
+    "Keys": [
+      "西风长枪",
+      "favoniuslance"
+    ],
+    "Image": "Favonius_Lance.png",
+    "Rarity": 4,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Favonius Lance",
+    "DisplayName": "西风长枪"
+  },
+  {
+    "Keys": [
+      "西风剑",
+      "favoniussword"
+    ],
+    "Image": "Favonius_Sword.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Favonius Sword",
+    "DisplayName": "西风剑"
+  },
+  {
+    "Keys": [
+      "西风猎弓",
+      "favoniuswarbow"
+    ],
+    "Image": "Favonius_Warbow.png",
+    "Rarity": 4,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Favonius Warbow",
+    "DisplayName": "西风猎弓"
+  },
+  {
+    "Keys": [
+      "铁影阔剑",
+      "ferrousshadow"
+    ],
+    "Image": "Ferrous_Shadow.png",
+    "Rarity": 3,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Ferrous Shadow",
+    "DisplayName": "铁影阔剑"
+  },
+  {
+    "Keys": [
+      "腐殖之剑",
+      "festeringdesire"
+    ],
+    "Image": "Festering_Desire.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Festering Desire",
+    "DisplayName": "腐殖之剑"
+  },
+  {
+    "Keys": [
+      "吃虎鱼刀",
+      "filletblade"
+    ],
+    "Image": "Fillet_Blade.png",
+    "Rarity": 3,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Fillet Blade",
+    "DisplayName": "吃虎鱼刀"
+  },
+  {
+    "Keys": [
+      "海渊终曲",
+      "finaleofthedeep"
+    ],
+    "Image": "Finale_of_the_Deep.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Finale of the Deep",
+    "DisplayName": "海渊终曲"
+  },
+  {
+    "Keys": [
+      "灰河渡手",
+      "fleuvecendreferryman"
+    ],
+    "Image": "Fleuve_Cendre_Ferryman.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Fleuve Cendre Ferryman",
+    "DisplayName": "灰河渡手"
+  },
+  {
+    "Keys": [
+      "纯水流华",
+      "flowingpurity"
+    ],
+    "Image": "Flowing_Purity.png",
+    "Rarity": 4,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Flowing Purity",
+    "DisplayName": "纯水流华"
+  },
+  {
+    "Keys": [
+      "森林王器",
+      "forestregalia"
+    ],
+    "Image": "Forest_Regalia.png",
+    "Rarity": 4,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Forest Regalia",
+    "DisplayName": "森林王器"
+  },
+  {
+    "Keys": [
+      "苍古自由之誓",
+      "freedomsworn"
+    ],
+    "Image": "Freedom-Sworn.png",
+    "Rarity": 5,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Freedom-Sworn",
+    "DisplayName": "苍古自由之誓"
+  },
+  {
+    "Keys": [
+      "忍冬之果"
+    ],
+    "Image": "Frostbearer.png",
+    "Rarity": 4,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Frostbearer",
+    "DisplayName": "忍冬之果"
+  },
+  {
+    "Keys": [
+      "盈满之实",
+      "fruitoffulfillment"
+    ],
+    "Image": "Fruit_of_Fulfillment.png",
+    "Rarity": 4,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Fruit of Fulfillment",
+    "DisplayName": "盈满之实"
+  },
+  {
+    "Keys": [
+      "白辰之环",
+      "hakushinring"
+    ],
+    "Image": "Hakushin_Ring.png",
+    "Rarity": 4,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Hakushin Ring",
+    "DisplayName": "白辰之环"
+  },
+  {
+    "Keys": [
+      "钺矛"
+    ],
+    "Image": "Halberd.png",
+    "Rarity": 3,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Halberd",
+    "DisplayName": "钺矛"
+  },
+  {
+    "Keys": [
+      "破魔之弓"
+    ],
+    "Image": "Hamayumi.png",
+    "Rarity": 4,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Hamayumi",
+    "DisplayName": "破魔之弓"
+  },
+  {
+    "Keys": [
+      "波乱月白经津",
+      "harangeppakufutsu"
+    ],
+    "Image": "Haran_Geppaku_Futsu.png",
+    "Rarity": 5,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Haran Geppaku Futsu",
+    "DisplayName": "波乱月白经津"
+  },
+  {
+    "Keys": [
+      "黎明神剑",
+      "harbingerofdawn"
+    ],
+    "Image": "Harbinger_of_Dawn.png",
+    "Rarity": 3,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Harbinger of Dawn",
+    "DisplayName": "黎明神剑"
+  },
+  {
+    "Keys": [
+      "猎弓",
+      "huntersbow"
+    ],
+    "Image": "Hunter's_Bow.png",
+    "Rarity": 1,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Hunter's Bow",
+    "DisplayName": "猎弓"
+  },
+  {
+    "Keys": [
+      "猎人之径",
+      "hunterspath"
+    ],
+    "Image": "Hunter's_Path.png",
+    "Rarity": 5,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Hunter's Path",
+    "DisplayName": "猎人之径"
+  },
+  {
+    "Keys": [
+      "铁尖枪",
+      "ironpoint"
+    ],
+    "Image": "Iron_Point.png",
+    "Rarity": 2,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Iron Point",
+    "DisplayName": "铁尖枪"
+  },
+  {
+    "Keys": [
+      "铁蜂刺",
+      "ironsting"
+    ],
+    "Image": "Iron_Sting.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Iron Sting",
+    "DisplayName": "铁蜂刺"
+  },
+  {
+    "Keys": [
+      "碧落之珑",
+      "jadefallssplendor"
+    ],
+    "Image": "Jadefall's_Splendor.png",
+    "Rarity": 5,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Jadefall's Splendor",
+    "DisplayName": "碧落之珑"
+  },
+  {
+    "Keys": [
+      "笼钓瓶一心",
+      "kagotsurubeisshin"
+    ],
+    "Image": "Kagotsurube_Isshin.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Kagotsurube Isshin",
+    "DisplayName": "笼钓瓶一心"
+  },
+  {
+    "Keys": [
+      "桂木斩长正",
+      "katsuragikirinagamasa"
+    ],
+    "Image": "Katsuragikiri_Nagamasa.png",
+    "Rarity": 4,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Katsuragikiri Nagamasa",
+    "DisplayName": "桂木斩长正"
+  },
+  {
+    "Keys": [
+      "神乐之真意",
+      "kagurasverity"
+    ],
+    "Image": "Kagura's_Verity.png",
+    "Rarity": 5,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Kagura's Verity",
+    "DisplayName": "神乐之真意"
+  },
+  {
+    "Keys": [
+      "圣显之钥",
+      "keyofkhajnisut"
+    ],
+    "Image": "Key_of_Khaj-Nisut.png",
+    "Rarity": 5,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Key of Khaj-Nisut",
+    "DisplayName": "圣显之钥"
+  },
+  {
+    "Keys": [
+      "王下近侍",
+      "kingssquire"
+    ],
+    "Image": "King's_Squire.png",
+    "Rarity": 4,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "King's Squire",
+    "DisplayName": "王下近侍"
+  },
+  {
+    "Keys": [
+      "喜多院十文字",
+      "kitaincrossspear"
+    ],
+    "Image": "Kitain_Cross_Spear.png",
+    "Rarity": 4,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Kitain Cross Spear",
+    "DisplayName": "喜多院十文字"
+  },
+  {
+    "Keys": [
+      "裁叶萃光",
+      "lightoffoliarincision"
+    ],
+    "Image": "Light_of_Foliar_Incision.png",
+    "Rarity": 5,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Light of Foliar Incision",
+    "DisplayName": "裁叶萃光"
+  },
+  {
+    "Keys": [
+      "匣里龙吟",
+      "lionsroar"
+    ],
+    "Image": "Lion's_Roar.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Lion's Roar",
+    "DisplayName": "匣里龙吟"
+  },
+  {
+    "Keys": [
+      "千岩古剑",
+      "lithicblade"
+    ],
+    "Image": "Lithic_Blade.png",
+    "Rarity": 4,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Lithic Blade",
+    "DisplayName": "千岩古剑"
+  },
+  {
+    "Keys": [
+      "千岩长枪",
+      "lithicspear"
+    ],
+    "Image": "Lithic_Spear.png",
+    "Rarity": 4,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Lithic Spear",
+    "DisplayName": "千岩长枪"
+  },
+  {
+    "Keys": [
+      "四风原典",
+      "lostprayertothesacredwinds"
+    ],
+    "Image": "Lost_Prayer_to_the_Sacred_Winds.png",
+    "Rarity": 5,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Lost Prayer to the Sacred Winds",
+    "DisplayName": "四风原典"
+  },
+  {
+    "Keys": [
+      "衔珠海皇",
+      "luxurioussealord"
+    ],
+    "Image": "Luxurious_Sea-Lord.png",
+    "Rarity": 4,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Luxurious Sea-Lord",
+    "DisplayName": "衔珠海皇"
+  },
+  {
+    "Keys": [
+      "魔导绪论",
+      "magicguide"
+    ],
+    "Image": "Magic_Guide.png",
+    "Rarity": 3,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Magic Guide",
+    "DisplayName": "魔导绪论"
+  },
+  {
+    "Keys": [
+      "饰铁之花",
+      "mailedflower"
+    ],
+    "Image": "Mailed_Flower.png",
+    "Rarity": 4,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Mailed Flower",
+    "DisplayName": "饰铁之花"
+  },
+  {
+    "Keys": [
+      "玛海菈的水色",
+      "makhairaaquamarine"
+    ],
+    "Image": "Makhaira_Aquamarine.png",
+    "Rarity": 4,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Makhaira Aquamarine",
+    "DisplayName": "玛海菈的水色"
+  },
+  {
+    "Keys": [
+      "万国诸海图谱",
+      "mappamare"
+    ],
+    "Image": "Mappa_Mare.png",
+    "Rarity": 4,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Mappa Mare",
+    "DisplayName": "万国诸海图谱"
+  },
+  {
+    "Keys": [
+      "尘世之锁",
+      "memoryofdust"
+    ],
+    "Image": "Memory_of_Dust.png",
+    "Rarity": 5,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Memory of Dust",
+    "DisplayName": "尘世之锁"
+  },
+  {
+    "Keys": [
+      "信使"
+    ],
+    "Image": "Messenger.png",
+    "Rarity": 3,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Messenger",
+    "DisplayName": "信使"
+  },
+  {
+    "Keys": [
+      "风信之锋",
+      "missivewindspear"
+    ],
+    "Image": "Missive_Windspear.png",
+    "Rarity": 4,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Missive Windspear",
+    "DisplayName": "风信之锋"
+  },
+  {
+    "Keys": [
+      "雾切之回光",
+      "mistsplitterreforged"
+    ],
+    "Image": "Mistsplitter_Reforged.png",
+    "Rarity": 5,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Mistsplitter Reforged",
+    "DisplayName": "雾切之回光"
+  },
+  {
+    "Keys": [
+      "幽夜华尔兹",
+      "mitternachtswaltz"
+    ],
+    "Image": "Mitternachts_Waltz.png",
+    "Rarity": 4,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Mitternachts Waltz",
+    "DisplayName": "幽夜华尔兹"
+  },
+  {
+    "Keys": [
+      "贯月矢"
+    ],
+    "Image": "Moonpiercer.png",
+    "Rarity": 4,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Moonpiercer",
+    "DisplayName": "贯月矢"
+  },
+  {
+    "Keys": [
+      "曚云之月",
+      "mouunsmoon"
+    ],
+    "Image": "Mouun's_Moon.png",
+    "Rarity": 4,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Mouun's Moon",
+    "DisplayName": "曚云之月"
+  },
+  {
+    "Keys": [
+      "证誓之明瞳",
+      "oathsworneye"
+    ],
+    "Image": "Oathsworn_Eye.png",
+    "Rarity": 4,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Oathsworn Eye",
+    "DisplayName": "证誓之明瞳"
+  },
+  {
+    "Keys": [
+      "佣兵重剑",
+      "oldmercspal"
+    ],
+    "Image": "Old_Merc's_Pal.png",
+    "Rarity": 2,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Old Merc's Pal",
+    "DisplayName": "佣兵重剑"
+  },
+  {
+    "Keys": [
+      "异世界行记",
+      "otherworldlystory"
+    ],
+    "Image": "Otherworldly_Story.png",
+    "Rarity": 3,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Otherworldly Story",
+    "DisplayName": "异世界行记"
+  },
+  {
+    "Keys": [
+      "口袋魔导书",
+      "pocketgrimoire"
+    ],
+    "Image": "Pocket_Grimoire.png",
+    "Rarity": 2,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Pocket Grimoire",
+    "DisplayName": "口袋魔导书"
+  },
+  {
+    "Keys": [
+      "冬极白星",
+      "polarstar"
+    ],
+    "Image": "Polar_Star.png",
+    "Rarity": 5,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Polar Star",
+    "DisplayName": "冬极白星"
+  },
+  {
+    "Keys": [
+      "便携动力锯",
+      "portablepowersaw"
+    ],
+    "Image": "Portable_Power_Saw.png",
+    "Rarity": 4,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Portable Power Saw",
+    "DisplayName": "便携动力锯"
+  },
+  {
+    "Keys": [
+      "掠食者"
+    ],
+    "Image": "Predator.png",
+    "Rarity": 4,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Predator",
+    "DisplayName": "掠食者"
+  },
+  {
+    "Keys": [
+      "磐岩结绿",
+      "primordialjadecutter"
+    ],
+    "Image": "Primordial_Jade_Cutter.png",
+    "Rarity": 5,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Primordial Jade Cutter",
+    "DisplayName": "磐岩结绿"
+  },
+  {
+    "Keys": [
+      "和璞鸢",
+      "primordialjadewingedspear"
+    ],
+    "Image": "Primordial_Jade_Winged-Spear.png",
+    "Rarity": 5,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Primordial Jade Winged-Spear",
+    "DisplayName": "和璞鸢"
+  },
+  {
+    "Keys": [
+      "勘探钻机",
+      "prospectorsdrill"
+    ],
+    "Image": "Prospector's_Drill.png",
+    "Rarity": 4,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Prospector's Drill",
+    "DisplayName": "勘探钻机"
+  },
+  {
+    "Keys": [
+      "试作金珀",
+      "prototypeamber"
+    ],
+    "Image": "Prototype_Amber.png",
+    "Rarity": 4,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Prototype Amber",
+    "DisplayName": "试作金珀"
+  },
+  {
+    "Keys": [
+      "试作古华",
+      "prototypearchaic"
+    ],
+    "Image": "Prototype_Archaic.png",
+    "Rarity": 4,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Prototype Archaic",
+    "DisplayName": "试作古华"
+  },
+  {
+    "Keys": [
+      "试作澹月",
+      "prototypecrescent"
+    ],
+    "Image": "Prototype_Crescent.png",
+    "Rarity": 4,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Prototype Crescent",
+    "DisplayName": "试作澹月"
+  },
+  {
+    "Keys": [
+      "试作斩岩",
+      "prototyperancour"
+    ],
+    "Image": "Prototype_Rancour.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Prototype Rancour",
+    "DisplayName": "试作斩岩"
+  },
+  {
+    "Keys": [
+      "试作星镰",
+      "prototypestarglitter"
+    ],
+    "Image": "Prototype_Starglitter.png",
+    "Rarity": 4,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Prototype Starglitter",
+    "DisplayName": "试作星镰"
+  },
+  {
+    "Keys": [
+      "雨裁"
+    ],
+    "Image": "Rainslasher.png",
+    "Rarity": 4,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Rainslasher",
+    "DisplayName": "雨裁"
+  },
+  {
+    "Keys": [
+      "测距规",
+      "rangegauge"
+    ],
+    "Image": "Range_Gauge.png",
+    "Rarity": 4,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Range Gauge",
+    "DisplayName": "测距规"
+  },
+  {
+    "Keys": [
+      "鸦羽弓",
+      "ravenbow"
+    ],
+    "Image": "Raven_Bow.png",
+    "Rarity": 3,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Raven Bow",
+    "DisplayName": "鸦羽弓"
+  },
+  {
+    "Keys": [
+      "反曲弓",
+      "recurvebow"
+    ],
+    "Image": "Recurve_Bow.png",
+    "Rarity": 3,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Recurve Bow",
+    "DisplayName": "反曲弓"
+  },
+  {
+    "Keys": [
+      "赤角石溃杵",
+      "redhornstonethresher"
+    ],
+    "Image": "Redhorn_Stonethresher.png",
+    "Rarity": 5,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Redhorn Stonethresher",
+    "DisplayName": "赤角石溃杵"
+  },
+  {
+    "Keys": [
+      "公义的酬报",
+      "rightfulreward"
+    ],
+    "Image": "Rightful_Reward.png",
+    "Rarity": 4,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Rightful Reward",
+    "DisplayName": "公义的酬报"
+  },
+  {
+    "Keys": [
+      "宗室长弓",
+      "royalbow"
+    ],
+    "Image": "Royal_Bow.png",
+    "Rarity": 4,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Royal Bow",
+    "DisplayName": "宗室长弓"
+  },
+  {
+    "Keys": [
+      "宗室大剑",
+      "royalgreatsword"
+    ],
+    "Image": "Royal_Greatsword.png",
+    "Rarity": 4,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Royal Greatsword",
+    "DisplayName": "宗室大剑"
+  },
+  {
+    "Keys": [
+      "宗室秘法录",
+      "royalgrimoire"
+    ],
+    "Image": "Royal_Grimoire.png",
+    "Rarity": 4,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Royal Grimoire",
+    "DisplayName": "宗室秘法录"
+  },
+  {
+    "Keys": [
+      "宗室长剑",
+      "royallongsword"
+    ],
+    "Image": "Royal_Longsword.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Royal Longsword",
+    "DisplayName": "宗室长剑"
+  },
+  {
+    "Keys": [
+      "宗室猎枪",
+      "royalspear"
+    ],
+    "Image": "Royal_Spear.png",
+    "Rarity": 4,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Royal Spear",
+    "DisplayName": "宗室猎枪"
+  },
+  {
+    "Keys": [
+      "弓藏"
+    ],
+    "Image": "Rust.png",
+    "Rarity": 4,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Rust",
+    "DisplayName": "弓藏"
+  },
+  {
+    "Keys": [
+      "祭礼弓",
+      "sacrificialbow"
+    ],
+    "Image": "Sacrificial_Bow.png",
+    "Rarity": 4,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Sacrificial Bow",
+    "DisplayName": "祭礼弓"
+  },
+  {
+    "Keys": [
+      "祭礼残章",
+      "sacrificialfragments"
+    ],
+    "Image": "Sacrificial_Fragments.png",
+    "Rarity": 4,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Sacrificial Fragments",
+    "DisplayName": "祭礼残章"
+  },
+  {
+    "Keys": [
+      "祭礼大剑",
+      "sacrificialgreatsword"
+    ],
+    "Image": "Sacrificial_Greatsword.png",
+    "Rarity": 4,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Sacrificial Greatsword",
+    "DisplayName": "祭礼大剑"
+  },
+  {
+    "Keys": [
+      "遗祀玉珑",
+      "sacrificialjade"
+    ],
+    "Image": "Sacrificial_Jade.png",
+    "Rarity": 4,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Sacrificial Jade",
+    "DisplayName": "遗祀玉珑"
+  },
+  {
+    "Keys": [
+      "祭礼剑",
+      "sacrificialsword"
+    ],
+    "Image": "Sacrificial_Sword.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Sacrificial Sword",
+    "DisplayName": "祭礼剑"
+  },
+  {
+    "Keys": [
+      "原木刀",
+      "sapwoodblade"
+    ],
+    "Image": "Sapwood_Blade.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Sapwood Blade",
+    "DisplayName": "原木刀"
+  },
+  {
+    "Keys": [
+      "烈阳之嗣",
+      "scionoftheblazingsun"
+    ],
+    "Image": "Scion_of_the_Blazing_Sun.png",
+    "Rarity": 4,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Scion of the Blazing Sun",
+    "DisplayName": "烈阳之嗣"
+  },
+  {
+    "Keys": [
+      "历练的猎弓",
+      "seasonedhuntersbow"
+    ],
+    "Image": "Seasoned_Hunter's_Bow.png",
+    "Rarity": 2,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Seasoned Hunter's Bow",
+    "DisplayName": "历练的猎弓"
+  },
+  {
+    "Keys": [
+      "螭骨剑",
+      "serpentspine"
+    ],
+    "Image": "Serpent_Spine.png",
+    "Rarity": 4,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Serpent Spine",
+    "DisplayName": "螭骨剑"
+  },
+  {
+    "Keys": [
+      "神射手之誓",
+      "sharpshootersoath"
+    ],
+    "Image": "Sharpshooter's_Oath.png",
+    "Rarity": 3,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Sharpshooter's Oath",
+    "DisplayName": "神射手之誓"
+  },
+  {
+    "Keys": [
+      "银剑",
+      "silversword"
+    ],
+    "Image": "Silver_Sword.png",
+    "Rarity": 2,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Silver Sword",
+    "DisplayName": "银剑"
+  },
+  {
+    "Keys": [
+      "飞天大御剑",
+      "skyridergreatsword"
+    ],
+    "Image": "Skyrider_Greatsword.png",
+    "Rarity": 3,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Skyrider Greatsword",
+    "DisplayName": "飞天大御剑"
+  },
+  {
+    "Keys": [
+      "飞天御剑",
+      "skyridersword"
+    ],
+    "Image": "Skyrider_Sword.png",
+    "Rarity": 3,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Skyrider Sword",
+    "DisplayName": "飞天御剑"
+  },
+  {
+    "Keys": [
+      "天空之卷",
+      "skywardatlas"
+    ],
+    "Image": "Skyward_Atlas.png",
+    "Rarity": 5,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Skyward Atlas",
+    "DisplayName": "天空之卷"
+  },
+  {
+    "Keys": [
+      "天空之刃",
+      "skywardblade"
+    ],
+    "Image": "Skyward_Blade.png",
+    "Rarity": 5,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Skyward Blade",
+    "DisplayName": "天空之刃"
+  },
+  {
+    "Keys": [
+      "天空之翼",
+      "skywardharp"
+    ],
+    "Image": "Skyward_Harp.png",
+    "Rarity": 5,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Skyward Harp",
+    "DisplayName": "天空之翼"
+  },
+  {
+    "Keys": [
+      "天空之傲",
+      "skywardpride"
+    ],
+    "Image": "Skyward_Pride.png",
+    "Rarity": 5,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Skyward Pride",
+    "DisplayName": "天空之傲"
+  },
+  {
+    "Keys": [
+      "天空之脊",
+      "skywardspine"
+    ],
+    "Image": "Skyward_Spine.png",
+    "Rarity": 5,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Skyward Spine",
+    "DisplayName": "天空之脊"
+  },
+  {
+    "Keys": [
+      "弹弓"
+    ],
+    "Image": "Slingshot.png",
+    "Rarity": 3,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Slingshot",
+    "DisplayName": "弹弓"
+  },
+  {
+    "Keys": [
+      "雪葬的星银",
+      "snowtombedstarsilver"
+    ],
+    "Image": "Snow-Tombed_Starsilver.png",
+    "Rarity": 4,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Snow-Tombed Starsilver",
+    "DisplayName": "雪葬的星银"
+  },
+  {
+    "Keys": [
+      "匣里日月",
+      "solarpearl"
+    ],
+    "Image": "Solar_Pearl.png",
+    "Rarity": 4,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Solar Pearl",
+    "DisplayName": "匣里日月"
+  },
+  {
+    "Keys": [
+      "松籁响起之时",
+      "songofbrokenpines"
+    ],
+    "Image": "Song_of_Broken_Pines.png",
+    "Rarity": 5,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Song of Broken Pines",
+    "DisplayName": "松籁响起之时"
+  },
+  {
+    "Keys": [
+      "静谧之曲",
+      "songofstillness"
+    ],
+    "Image": "Song_of_Stillness.png",
+    "Rarity": 4,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Song of Stillness",
+    "DisplayName": "静谧之曲"
+  },
+  {
+    "Keys": [
+      "静水流涌之辉",
+      "splendoroftranquilwaters"
+    ],
+    "Image": "Splendor_of_Tranquil_Waters.png",
+    "Rarity": 5,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Splendor of Tranquil Waters",
+    "DisplayName": "静水流涌之辉"
+  },
+  {
+    "Keys": [
+      "护摩之杖",
+      "staffofhoma"
+    ],
+    "Image": "Staff_of_Homa.png",
+    "Rarity": 5,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Staff of Homa",
+    "DisplayName": "护摩之杖"
+  },
+  {
+    "Keys": [
+      "赤沙之杖",
+      "staffofthescarletsands"
+    ],
+    "Image": "Staff_of_the_Scarlet_Sands.png",
+    "Rarity": 5,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Staff of the Scarlet Sands",
+    "DisplayName": "赤沙之杖"
+  },
+  {
+    "Keys": [
+      "斫峰之刃",
+      "summitshaper"
+    ],
+    "Image": "Summit_Shaper.png",
+    "Rarity": 5,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Summit Shaper",
+    "DisplayName": "斫峰之刃"
+  },
+  {
+    "Keys": [
+      "降临之剑",
+      "swordofdescension"
+    ],
+    "Image": "Sword_of_Descension.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Sword of Descension",
+    "DisplayName": "降临之剑"
+  },
+  {
+    "Keys": [
+      "水仙十字之剑",
+      "swordofnarzissenkreuz"
+    ],
+    "Image": "Sword_of_Narzissenkreuz.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Sword of Narzissenkreuz",
+    "DisplayName": "水仙十字之剑"
+  },
+  {
+    "Keys": [
+      "聊聊棒",
+      "talkingstick"
+    ],
+    "Image": "Talking_Stick.png",
+    "Rarity": 4,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Talking Stick",
+    "DisplayName": "聊聊棒"
+  },
+  {
+    "Keys": [
+      "暗巷闪光",
+      "thealleyflash"
+    ],
+    "Image": "The_Alley_Flash.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "The Alley Flash",
+    "DisplayName": "暗巷闪光"
+  },
+  {
+    "Keys": [
+      "钟剑",
+      "thebell"
+    ],
+    "Image": "The_Bell.png",
+    "Rarity": 4,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "The Bell",
+    "DisplayName": "钟剑"
+  },
+  {
+    "Keys": [
+      "黑剑",
+      "theblacksword"
+    ],
+    "Image": "The_Black_Sword.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "The Black Sword",
+    "DisplayName": "黑剑"
+  },
+  {
+    "Keys": [
+      "船坞长剑",
+      "thedockhandsassistant"
+    ],
+    "Image": "The_Dockhand's_Assistant.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "The Dockhand's Assistant",
+    "DisplayName": "船坞长剑"
+  },
+  {
+    "Keys": [
+      "最初的大魔术",
+      "thefirstgreatmagic"
+    ],
+    "Image": "The_First_Great_Magic.png",
+    "Rarity": 5,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "The First Great Magic",
+    "DisplayName": "最初的大魔术"
+  },
+  {
+    "Keys": [
+      "笛剑",
+      "theflute"
+    ],
+    "Image": "The_Flute.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "The Flute",
+    "DisplayName": "笛剑"
+  },
+  {
+    "Keys": [
+      "绝弦",
+      "thestringless"
+    ],
+    "Image": "The_Stringless.png",
+    "Rarity": 4,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "The Stringless",
+    "DisplayName": "绝弦"
+  },
+  {
+    "Keys": [
+      "无工之剑",
+      "theunforged"
+    ],
+    "Image": "The_Unforged.png",
+    "Rarity": 5,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "The Unforged",
+    "DisplayName": "无工之剑"
+  },
+  {
+    "Keys": [
+      "苍翠猎弓",
+      "theviridescenthunt"
+    ],
+    "Image": "The_Viridescent_Hunt.png",
+    "Rarity": 4,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "The Viridescent Hunt",
+    "DisplayName": "苍翠猎弓"
+  },
+  {
+    "Keys": [
+      "流浪乐章",
+      "thewidsith"
+    ],
+    "Image": "The_Widsith.png",
+    "Rarity": 4,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "The Widsith",
+    "DisplayName": "流浪乐章"
+  },
+  {
+    "Keys": [
+      "讨龙英杰谭",
+      "thrillingtalesofdragonslayers"
+    ],
+    "Image": "Thrilling_Tales_of_Dragon_Slayers.png",
+    "Rarity": 3,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Thrilling Tales of Dragon Slayers",
+    "DisplayName": "讨龙英杰谭"
+  },
+  {
+    "Keys": [
+      "飞雷之弦振",
+      "thunderingpulse"
+    ],
+    "Image": "Thundering_Pulse.png",
+    "Rarity": 5,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Thundering Pulse",
+    "DisplayName": "飞雷之弦振"
+  },
+  {
+    "Keys": [
+      "浪影阔剑",
+      "tidalshadow"
+    ],
+    "Image": "Tidal_Shadow.png",
+    "Rarity": 4,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Tidal Shadow",
+    "DisplayName": "浪影阔剑"
+  },
+  {
+    "Keys": [
+      "万世流涌大典",
+      "tomeoftheeternalflow"
+    ],
+    "Image": "Tome_of_the_Eternal_Flow.png",
+    "Rarity": 5,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Tome of the Eternal Flow",
+    "DisplayName": "万世流涌大典"
+  },
+  {
+    "Keys": [
+      "东花坊时雨",
+      "toukaboushigure"
+    ],
+    "Image": "Toukabou_Shigure.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Toukabou Shigure",
+    "DisplayName": "东花坊时雨"
+  },
+  {
+    "Keys": [
+      "旅行剑",
+      "travelershandysword"
+    ],
+    "Image": "Traveler's_Handy_Sword.png",
+    "Rarity": 3,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Traveler's Handy Sword",
+    "DisplayName": "旅行剑"
+  },
+  {
+    "Keys": [
+      "图莱杜拉的回忆",
+      "tulaytullahsremembrance"
+    ],
+    "Image": "Tulaytullah's_Remembrance.png",
+    "Rarity": 5,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Tulaytullah's Remembrance",
+    "DisplayName": "图莱杜拉的回忆"
+  },
+  {
+    "Keys": [
+      "甲级宝珏",
+      "twinnephrite"
+    ],
+    "Image": "Twin_Nephrite.png",
+    "Rarity": 3,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Twin Nephrite",
+    "DisplayName": "甲级宝珏"
+  },
+  {
+    "Keys": [
+      "贯虹之槊",
+      "vortexvanquisher"
+    ],
+    "Image": "Vortex_Vanquisher.png",
+    "Rarity": 5,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Vortex Vanquisher",
+    "DisplayName": "贯虹之槊"
+  },
+  {
+    "Keys": [
+      "流浪的晚星",
+      "wanderingevenstar"
+    ],
+    "Image": "Wandering_Evenstar.png",
+    "Rarity": 4,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Wandering Evenstar",
+    "DisplayName": "流浪的晚星"
+  },
+  {
+    "Keys": [
+      "训练大剑",
+      "wastergreatsword"
+    ],
+    "Image": "Waster_Greatsword.png",
+    "Rarity": 1,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Waster Greatsword",
+    "DisplayName": "训练大剑"
+  },
+  {
+    "Keys": [
+      "断浪长鳍",
+      "wavebreakersfin"
+    ],
+    "Image": "Wavebreaker's_Fin.png",
+    "Rarity": 4,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Wavebreaker's Fin",
+    "DisplayName": "断浪长鳍"
+  },
+  {
+    "Keys": [
+      "白铁大剑",
+      "whiteirongreatsword"
+    ],
+    "Image": "White_Iron_Greatsword.png",
+    "Rarity": 3,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "White Iron Greatsword",
+    "DisplayName": "白铁大剑"
+  },
+  {
+    "Keys": [
+      "白缨枪",
+      "whitetassel"
+    ],
+    "Image": "White_Tassel.png",
+    "Rarity": 3,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "White Tassel",
+    "DisplayName": "白缨枪"
+  },
+  {
+    "Keys": [
+      "白影剑"
+    ],
+    "Image": "Whiteblind.png",
+    "Rarity": 4,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Whiteblind",
+    "DisplayName": "白影剑"
+  },
+  {
+    "Keys": [
+      "风花之颂",
+      "windblumeode"
+    ],
+    "Image": "Windblume_Ode.png",
+    "Rarity": 4,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Windblume Ode",
+    "DisplayName": "风花之颂"
+  },
+  {
+    "Keys": [
+      "暗巷的酒与诗",
+      "wineandsong"
+    ],
+    "Image": "Wine_and_Song.png",
+    "Rarity": 4,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Wine and Song",
+    "DisplayName": "暗巷的酒与诗"
+  },
+  {
+    "Keys": [
+      "狼的末路",
+      "wolfsgravestone"
+    ],
+    "Image": "Wolf's_Gravestone.png",
+    "Rarity": 5,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Wolf's Gravestone",
+    "DisplayName": "狼的末路"
+  },
+  {
+    "Keys": [
+      "狼牙",
+      "wolffang"
+    ],
+    "Image": "Wolf-Fang.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Wolf-Fang",
+    "DisplayName": "狼牙"
+  },
+  {
+    "Keys": [
+      "西福斯的月光",
+      "xiphosmoonlight"
+    ],
+    "Image": "Xiphos'_Moonlight.png",
+    "Rarity": 4,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Xiphos' Moonlight",
+    "DisplayName": "西福斯的月光"
+  },
+  {
+    "Keys": [
+      "裁断"
+    ],
+    "Image": "Verdict.webp",
+    "Rarity": 5,
+    "Type": "Claymore",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Verdict",
+    "DisplayName": "裁断"
+  },
+  {
+    "Keys": [
+      "赤月之形",
+      "crimsonmoonssemblance"
+    ],
+    "Image": "CrimsonMoon.webp",
+    "Rarity": 5,
+    "Type": "Polearm",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Crimson Moon's Semblance",
+    "DisplayName": "赤月之形"
+  },
+  {
+    "Keys": [
+      "赦罪"
+    ],
+    "Image": "Absolution.webp",
+    "Rarity": 5,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Absolution",
+    "DisplayName": "赦罪"
+  },
+  {
+    "Keys": [
+      "白雨心弦",
+      "silvershowerheartstrings"
+    ],
+    "Image": "Silvershower_Heartstrings.webp",
+    "Rarity": 5,
+    "Type": "Bow",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Silvershower Heartstrings",
+    "DisplayName": "白雨心弦"
+  },
+  {
+    "Keys": [
+      "有乐御簾切",
+      "urakumisugiri"
+    ],
+    "Image": "Uraku_Misugiri.webp",
+    "Rarity": 5,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Uraku Misugiri",
+    "DisplayName": "有乐御簾切"
+  },
+  {
+    "Keys": [
+      "鹤鸣余音",
+      "cranesechoingcall"
+    ],
+    "Image": "Cranes_Echoing_Call.webp",
+    "Rarity": 5,
+    "Type": "Catalyst",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "Crane's Echoing Call",
+    "DisplayName": "鹤鸣余音"
+  },
+  {
+    "Keys": [
+      "苍耀"
+    ],
+    "Image": "AzureLight.png",
+    "Rarity": 5,
+    "Type": "Sword",
+    "ModFilesName": "",
+    "IsMultiMod": false,
+    "InternalName": "AzureLight",
+    "DisplayName": "苍耀"
+  }
+]

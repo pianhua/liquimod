@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { CategoryDto, CharacterSummary, ModIndexDto } from "./api";
+import type { CategoryDto, CharacterSummary, ModIndexDto, WeaponSummary } from "./api";
 import { buildSearchResults, searchHeading, type SearchAction } from "./search";
 
 const characters: CharacterSummary[] = [
@@ -9,7 +9,12 @@ const characters: CharacterSummary[] = [
 
 const categories: CategoryDto[] = [
   { id: 1, name: "光锥", ord: 1, kind: "lightcone", mod_count: 2 },
-  { id: 9, name: "武器", ord: 2, kind: null, mod_count: 1 },
+  { id: 9, name: "武器", ord: 2, kind: "weapon", mod_count: 1 },
+];
+
+const weapons: WeaponSummary[] = [
+  { internal_name: "Staff of Homa", display_name: "护摩之杖", image: "Staff_of_Homa.png", total: 0, enabled: 0, weapon_type: "Polearm", rarity: 5 },
+  { internal_name: "Verdict", display_name: "裁断", image: "Verdict.webp", total: 1, enabled: 1, weapon_type: "Claymore", rarity: 5 },
 ];
 
 const mods: ModIndexDto[] = [
@@ -89,6 +94,28 @@ describe("buildSearchResults", () => {
       view: { kind: "type", id: 9, name: "武器" },
       filter: "场景天幕",
     });
+  });
+
+  it("武器结果按范围列出并跳转到武器详情", () => {
+    const results = build({ query: "护摩", scope: "weapon", weapons });
+    expect(results).toHaveLength(1);
+    expect(results[0].title).toBe("护摩之杖");
+    expect(results[0].subtitle).toContain("武器");
+    expect(results[0].subtitle).toContain("长柄武器");
+    expect(results[0].activation).toEqual({
+      kind: "navigate",
+      view: {
+        kind: "weapon",
+        name: "Staff of Homa",
+        display: "护摩之杖",
+        categoryId: 9,
+        categoryName: "武器",
+      },
+    });
+    expect(searchHeading("weapon", "")).toBe("全部武器");
+    const all = build({ scope: "all", query: "裁断", weapons });
+    expect(all[0].title).toBe("裁断");
+    expect(all[0].meta).toBe("1/1 已启用");
   });
 
   it("角色精确匹配排在只匹配角色的 Mod 之前", () => {

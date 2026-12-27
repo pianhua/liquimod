@@ -4,7 +4,8 @@ export type View =
   | { kind: "home" } // 角色网格（虚拟「角色」大类）
   | { kind: "favorites" } // 我的收藏（会话内派生，不落库）
   | { kind: "type"; id: number; name: string } // 实体分类
-  | { kind: "character"; name: string; display: string; categoryId?: number | null; categoryName?: string }; // 某角色详情
+  | { kind: "character"; name: string; display: string; categoryId?: number | null; categoryName?: string } // 某角色详情
+  | { kind: "weapon"; name: string; display: string; categoryId?: number | null; categoryName?: string }; // 某武器详情（原神武器图鉴）
 
 export type ModSort = "custom" | "recent" | "name" | "enabled" | "size";
 export type EnabledFilter = "all" | "on" | "off";
@@ -19,6 +20,8 @@ export function viewKey(v: View): string {
       return `type:${v.id}`;
     case "character":
       return `char:${v.name}:${v.categoryId ?? "root"}`;
+    case "weapon":
+      return `weapon:${v.name}:${v.categoryId ?? "root"}`;
   }
 }
 
