@@ -39,7 +39,9 @@
       "nsis": {
         "installMode": "currentUser",
         "displayLanguageSelector": true,
-        "startMenuFolder": "LiquiMod"
+        "startMenuFolder": "LiquiMod",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico"
       }
     },
     "icon": [
