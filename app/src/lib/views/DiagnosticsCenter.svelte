@@ -28,12 +28,14 @@
     onback,
     onchanged,
     onconfigure,
+    initialSection,
     gameName = "",
     gameRunning = false,
   }: {
     onback: () => void;
     onchanged: () => void;
-    onconfigure?: (target: "game" | "storage") => void;
+    onconfigure?: (target: "game" | "storage" | "runtime" | "components") => void;
+    initialSection?: Section;
     gameName?: string;
     gameRunning?: boolean;
   } = $props();
@@ -143,7 +145,7 @@
   const deploymentCount = $derived(attentionModCount + pendingOperationCount);
   const issueCount = $derived(environmentCount + deploymentCount);
   const sectionCounts = $derived({ environment: environmentCount, deployment: deploymentCount, conflicts: conflictCount });
-  const section = $derived(selectedSection ?? (
+  const section = $derived(selectedSection ?? initialSection ?? (
     gamePathMissing || environmentIssues.some((check) => check.state === "fail") ? "environment"
       : hasRepairWork ? "deployment"
       : environmentCount > 0 || conflictCount === 0 ? "environment" : "conflicts"
@@ -225,9 +227,10 @@
     return pendingOperationLabels[operation] ?? operation;
   }
 
-  function configurationTarget(id: string): "game" | "storage" | null {
-    if (["library", "mods_dir"].includes(id)) return "storage";
-    if (["gimi_core", "srmi_core"].includes(id)) return "game";
+  function configurationTarget(id: string): "storage" | "runtime" | "components" | null {
+    if (id === "library") return "storage";
+    if (id === "mods_dir") return "runtime";
+    if (["gimi_core", "srmi_core"].includes(id)) return "components";
     return null;
   }
 
@@ -260,7 +263,7 @@
       <small class={checkTone(check.state)}>{checkLabel(check.state)}</small>
       {#if target && onconfigure && (check.state === "warn" || check.state === "fail")}
         <button type="button" class="lm-plain" onclick={() => onconfigure?.(target)}>
-          {target === "storage" ? "打开存储设置" : "打开核心设置"}
+          {target === "storage" ? "打开存储设置" : target === "runtime" ? "查看运行入口" : "打开运行组件"}
         </button>
       {/if}
     </div>
@@ -423,7 +426,7 @@
               <p class="diag-note" id="diagnostics-repair-block">{repairBlock}</p>
             {/if}
             {#if !report.deployment.configured && onconfigure}
-              <button type="button" class="lm-outline" onclick={() => onconfigure?.("storage")}>打开存储设置</button>
+              <button type="button" class="lm-outline" onclick={() => onconfigure?.("runtime")}>查看运行入口</button>
             {/if}
             {#if repairError}
               <div class="diag-notice diag-notice-warn" role="alert">

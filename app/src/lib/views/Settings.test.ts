@@ -1,7 +1,7 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/svelte";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import Settings from "./Settings.svelte";
-import { api } from "$lib/api";
+import { api, type SettingsStatusDto } from "$lib/api";
 
 vi.mock("$lib/api", async (importOriginal) => {
   const orig = await importOriginal<typeof import("$lib/api")>();
@@ -19,14 +19,17 @@ vi.mock("$lib/api", async (importOriginal) => {
       checkGameAssetsUpdate: vi.fn(),
       syncGameAssets: vi.fn(),
       checkMigotoUpdate: vi.fn(),
-      installMigotoUpdate: vi.fn(),
+      checkXxmiUpdate: vi.fn(),
+      getCorePackageStatus: vi.fn(),
+      getSettingsStatus: vi.fn(),
+      installCorePackage: vi.fn(),
+      switchToManagedMigoto: vi.fn(),
       migrateModsFromOldMigoto: vi.fn(),
       getStorageInfo: vi.fn(),
       migrateStorage: vi.fn(),
       cleanupPreviousLibrary: vi.fn(),
       listGames: vi.fn(),
       switchGame: vi.fn(),
-      installGimiUpdate: vi.fn(),
       listAllMods: vi.fn(),
       removeModSource: vi.fn(),
       repairDeployment: vi.fn(),
@@ -73,6 +76,24 @@ const testConfig: import("$lib/api").ConfigDto = {
   github_mirror: "",
   migoto_version: "v2.4.2",
 };
+
+const localPackages = [
+  { package: "SRMI", installed_version: "2.4.2", ready: true, missing_files: [], package_dir: "C:/mock/Packages/SRMI" },
+  { package: "XXMI", installed_version: "1.4.6", ready: true, missing_files: [], package_dir: "C:/mock/Packages/XXMI" },
+] satisfies Awaited<ReturnType<typeof api.getCorePackageStatus>>;
+
+function makeStatus(cfg: typeof config): SettingsStatusDto {
+  return {
+    game_id: cfg.active_game, library_root: cfg.library_root, game_path_available: Boolean(cfg.game_exe), junction_supported: true,
+    environment: { helper_ready: true, game_configured: Boolean(cfg.game_exe), loader_configured: false, mods_dir_configured: Boolean(cfg.mods_dir), checks: [], filesystem: "NTFS", deploy_strategy: null, defender_command: null },
+    deployment: { configured: Boolean(cfg.mods_dir), strategy: null, filesystem: "NTFS", deployment_root: cfg.mods_dir, total_mods: 0, enabled_mods: 0, healthy_mods: 0, attention_mods: 0, pending_operations: 0 },
+    unavailable_sources: [],
+  };
+}
+
+function release(packageName: string, tag: string) {
+  return { tag_name: tag, name: tag, body: "", package: packageName, published_at: null, download_url: null, asset_name: null, size_bytes: null };
+}
 
 async function openTab(name: string) {
   await fireEvent.click(screen.getByRole("tab", { name }));
@@ -124,49 +145,52 @@ describe("Settings", () => {
     vi.mocked(api.setWarnMultipleMods).mockClear();
     vi.mocked(api.listAllMods).mockReset().mockResolvedValue([]);
     vi.mocked(api.removeModSource).mockReset().mockResolvedValue(testConfig);
-    vi.mocked(api.repairDeployment).mockReset().mockResolvedValue({
-      attempted_mods: 0,
-      repaired_mods: 0,
-      remaining_attention: 0,
-      pending_operations: 0,
+    vi.mocked(api.repairDeployment).mockReset();
+    vi.mocked(api.getSettingsStatus).mockReset().mockResolvedValue(makeStatus(config));
+    vi.mocked(api.getCorePackageStatus).mockReset().mockResolvedValue(localPackages);
+    vi.mocked(api.checkMigotoUpdate).mockReset().mockResolvedValue(release("SRMI", "v2.4.3"));
+    vi.mocked(api.checkXxmiUpdate).mockReset().mockResolvedValue(release("XXMI", "v1.4.6"));
+    vi.mocked(api.installCorePackage).mockReset().mockResolvedValue(config);
+    vi.mocked(api.switchToManagedMigoto).mockReset().mockResolvedValue(config);
+    vi.mocked(api.getLocalAssetVersion).mockReset().mockResolvedValue("v2026.08.18");
+    vi.mocked(api.checkGameAssetsUpdate).mockReset().mockResolvedValue({
+      has_update: true, local_version: "v2026.08.18", remote_version: "v2026.08.19",
     });
   });
 
   it("包含设计中的真实标签页且不含预览选项", () => {
     render(Settings, { props: { config, onback: () => {}, onchanged: () => {} } });
     const names = screen.getAllByRole("tab").map((el) => el.textContent?.trim());
-    expect(names).toEqual(["通用", "游戏与核心", "存储与外部源", "更新与网络", "解压密码", "关于"]);
+    expect(names).toEqual(["游戏配置", "运行组件", "诊断与维护", "Mod 与存储", "通用偏好", "连接与数据", "关于"]);
     expect(screen.queryByRole("tab", { name: "预览选项" })).toBeNull();
     expect(screen.queryByText("v0.1.0-beta.4")).toBeNull();
   });
 
-  it("文案与部署实现一致且不重复本地运行时入口", async () => {
+  it("游戏准备情况突出下一步，运行入口在诊断与维护中", async () => {
     render(Settings, { props: { config, onback: vi.fn(), onchanged: vi.fn() } });
-    expect(screen.getByText(/立即创建 Junction 部署到游戏/)).toBeTruthy();
-    await openTab("游戏与核心");
-    expect(screen.getByText(/默认 0 ms/)).toBeTruthy();
-    await openTab("存储与外部源");
-    expect(screen.queryByText("本地运行时")).toBeNull();
-    expect(screen.queryByRole("button", { name: "初始化本地运行时" })).toBeNull();
-    expect(screen.getAllByRole("button", { name: "修复入口" })).toHaveLength(1);
-  });
-
-  it("显示目录配置", async () => {
-    render(Settings, { props: { config, onback: () => {}, onchanged: () => {} } });
-    await openTab("存储与外部源");
+    expect(screen.getByRole("heading", { name: "配置游戏路径" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "自动查找游戏" })).toBeTruthy();
+    await openTab("Mod 与存储");
     expect(screen.getByText("LiquiMod/Library")).toBeTruthy();
+    expect(screen.getByText(/立即创建 Junction 部署到游戏/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "重新关联入口" })).toBeNull();
+    await openTab("诊断与维护");
     expect(screen.getByText("D:/game/Mods")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "重新关联入口" })).toBeTruthy();
   });
 
   it("加载并展示密码本", async () => {
     render(Settings, { props: { config, onback: () => {}, onchanged: () => {} } });
-    await openTab("解压密码");
-    await waitFor(() => expect(screen.getByText("1234")).toBeTruthy());
+    await openTab("通用偏好");
+    await screen.findByText("密码 1");
+    expect(screen.queryByText("1234")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "显示已保存密码" }));
+    expect(screen.getByText("1234")).toBeTruthy();
   });
 
   it("添加密码", async () => {
     render(Settings, { props: { config, onback: () => {}, onchanged: () => {} } });
-    await openTab("解压密码");
+    await openTab("通用偏好");
     await fireEvent.input(screen.getByPlaceholderText("添加解压密码…"), {
       target: { value: "abc" },
     });
@@ -176,9 +200,8 @@ describe("Settings", () => {
 
   it("移除密码", async () => {
     render(Settings, { props: { config, onback: () => {}, onchanged: () => {} } });
-    await openTab("解压密码");
-    await waitFor(() => screen.getByText("1234"));
-    await fireEvent.click(screen.getByLabelText("移除密码 1234"));
+    await openTab("通用偏好");
+    await fireEvent.click(await screen.findByRole("button", { name: "移除第 1 条密码" }));
     expect(api.removePassword).toHaveBeenCalledWith("1234");
   });
 
@@ -191,19 +214,21 @@ describe("Settings", () => {
 
   it("自动启用开关调用 setAutoEnable", async () => {
     render(Settings, { props: { config: testConfig, onback: vi.fn(), onchanged: vi.fn() } });
+    await openTab("Mod 与存储");
     await fireEvent.click(screen.getByRole("switch", { name: "自动启用" }));
     expect(api.setAutoEnable).toHaveBeenCalledWith(true);
   });
 
   it("多 Mod 风险提示开关调用 setWarnMultipleMods", async () => {
     render(Settings, { props: { config: testConfig, onback: vi.fn(), onchanged: vi.fn() } });
+    await openTab("通用偏好");
     await fireEvent.click(screen.getByRole("switch", { name: "多 Mod 风险提示" }));
     expect(api.setWarnMultipleMods).toHaveBeenCalledWith(false);
   });
 
   it("日志区加载并刷新", async () => {
     render(Settings, { props: { config: testConfig, onback: vi.fn(), onchanged: vi.fn() } });
-    await openTab("游戏与核心");
+    await openTab("诊断与维护");
     await waitFor(() => screen.getByText(/hello log/));
     await fireEvent.click(screen.getByText("刷新"));
     expect(api.readLog).toHaveBeenCalledTimes(2);
@@ -216,8 +241,8 @@ describe("Settings", () => {
       local_version: "v2026.08.19",
     });
     render(Settings, { props: { config: testConfig, onback: vi.fn(), onchanged: vi.fn() } });
-    await openTab("更新与网络");
-    await fireEvent.click(screen.getByText("检查更新"));
+    await openTab("连接与数据");
+    await fireEvent.click(screen.getByText("检查数据更新"));
     expect(api.checkGameAssetsUpdate).toHaveBeenCalled();
   });
 
@@ -230,8 +255,10 @@ describe("Settings", () => {
       deleted_count: 0,
     });
     render(Settings, { props: { config: testConfig, onback: vi.fn(), onchanged: vi.fn() } });
-    await openTab("更新与网络");
-    await fireEvent.click(screen.getByText("同步星铁数据"));
+    await openTab("连接与数据");
+    expect(screen.queryByRole("button", { name: "同步星铁数据" })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "检查数据更新" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "同步星铁数据" }));
     expect(api.syncGameAssets).toHaveBeenCalled();
   });
 
@@ -241,10 +268,10 @@ describe("Settings", () => {
         config,
         onback: vi.fn(),
         onchanged: vi.fn(),
-        openTab: { id: "解压密码", seq: 1 },
+        openTab: { id: "通用偏好", seq: 1 },
       },
     });
-    await waitFor(() => expect(screen.getByText("1234")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("密码 1")).toBeTruthy());
 
     await rerender({
       config,
@@ -259,6 +286,7 @@ describe("Settings", () => {
   it("传入 ondiagnose 时显示诊断中心快捷行", async () => {
     const ondiagnose = vi.fn();
     render(Settings, { props: { config, onback: vi.fn(), onchanged: vi.fn(), ondiagnose } });
+    await openTab("诊断与维护");
     await fireEvent.click(screen.getByRole("button", { name: /前往诊断/ }));
     expect(ondiagnose).toHaveBeenCalledTimes(1);
   });
@@ -266,7 +294,7 @@ describe("Settings", () => {
   it("未传入回调时不显示诊断中心与工作模式行", async () => {
     render(Settings, { props: { config, onback: vi.fn(), onchanged: vi.fn() } });
     expect(screen.queryByRole("button", { name: /前往诊断/ })).toBeNull();
-    await openTab("游戏与核心");
+    await openTab("游戏配置");
     expect(screen.queryByText("工作模式")).toBeNull();
   });
 
@@ -275,7 +303,7 @@ describe("Settings", () => {
     const { rerender } = render(Settings, {
       props: { config, onback: vi.fn(), onchanged: vi.fn(), onworkmode },
     });
-    await openTab("游戏与核心");
+    await openTab("游戏配置");
     await fireEvent.click(screen.getByRole("button", { name: /游玩模式/ }));
     await fireEvent.click(screen.getByRole("menuitemradio", { name: "抓取模式" }));
     expect(onworkmode).toHaveBeenCalledWith("dev");
@@ -294,7 +322,7 @@ describe("Settings", () => {
 
   it("清理旧仓库前显示应用内确认并保留路径说明", async () => {
     render(Settings, { props: { config, onback: vi.fn(), onchanged: vi.fn() } });
-    await openTab("存储与外部源");
+    await openTab("Mod 与存储");
     const trigger = await screen.findByRole("button", { name: "清理旧仓库" });
     await fireEvent.click(trigger);
     expect(screen.getAllByText("D:/old/Library").length).toBeGreaterThanOrEqual(2);
@@ -304,17 +332,50 @@ describe("Settings", () => {
     await waitFor(() => expect(api.cleanupPreviousLibrary).toHaveBeenCalledTimes(1));
   });
 
-  it("每个设置标签页至多保留一个主按钮", async () => {
-    const { container } = render(Settings, {
-      props: { config, onback: vi.fn(), onchanged: vi.fn() },
-    });
-    for (const name of ["通用", "游戏与核心", "存储与外部源", "更新与网络", "解压密码"]) {
-      await openTab(name);
-      expect(container.querySelectorAll(".lm-sheet .lm-primary").length).toBeLessThanOrEqual(1);
-    }
-    await openTab("更新与网络");
-    expect(screen.getByRole("button", { name: "同步星铁数据" }).className).toContain("lm-primary");
-    expect(screen.getByRole("button", { name: "保存加速配置" }).className).toContain("lm-outline");
+  it("只在对应组件显示可用更新，确认版本后才执行安装", async () => {
+    render(Settings, { props: { config, onback: vi.fn(), onchanged: vi.fn() } });
+    await openTab("运行组件");
+    await fireEvent.click(screen.getByRole("button", { name: "检查组件更新" }));
+    const srmi = within(screen.getByRole("article", { name: "SRMI 组件" }));
+    const xxmi = within(screen.getByRole("article", { name: "XXMI 组件" }));
+    expect(await xxmi.findByText("已是最新版本")).toBeTruthy();
+    expect(xxmi.queryByRole("button", { name: /更新到/ })).toBeNull();
+    await fireEvent.click(await srmi.findByRole("button", { name: "更新到 v2.4.3" }));
+    expect(screen.getByRole("dialog", { name: "更新 SRMI v2.4.3" })).toBeTruthy();
+    expect(api.installCorePackage).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "确认下载安装" }));
+    expect(api.installCorePackage).toHaveBeenCalledWith(expect.objectContaining({ game: "hsr", package: "SRMI", tag: "v2.4.3" }));
+    expect(await srmi.findByText("已安装 v2.4.3，签名校验通过。")).toBeTruthy();
+  });
+
+  it("组件文件缺失时提供重装，另一组件检查失败不隐藏本地状态", async () => {
+    vi.mocked(api.getCorePackageStatus).mockResolvedValue([
+      { ...localPackages[0], ready: false, missing_files: ["Core/SRMI/main.ini"] },
+      localPackages[1],
+    ]);
+    vi.mocked(api.checkXxmiUpdate).mockRejectedValue(new Error("网络不可用"));
+    render(Settings, { props: { config, onback: vi.fn(), onchanged: vi.fn() } });
+    await openTab("运行组件");
+    await fireEvent.click(screen.getByRole("button", { name: "检查组件更新" }));
+    const xxmi = within(screen.getByRole("article", { name: "XXMI 组件" }));
+    expect(await xxmi.findByText(/网络不可用/)).toBeTruthy();
+    expect(xxmi.getByText("文件齐全")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "重新安装 SRMI" }));
+    expect(screen.getByRole("dialog", { name: "重新安装 SRMI v2.4.3" })).toBeTruthy();
+    expect(api.installCorePackage).not.toHaveBeenCalled();
+  });
+
+  it("游戏启动后关闭组件确认，仍允许查询远端版本", async () => {
+    const props = { config, onback: vi.fn(), onchanged: vi.fn() };
+    const { rerender } = render(Settings, { props });
+    await openTab("运行组件");
+    await fireEvent.click(screen.getByRole("button", { name: "检查组件更新" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "更新到 v2.4.3" }));
+    await rerender({ ...props, gameRunning: true });
+    expect(screen.queryByRole("dialog", { name: "更新 SRMI v2.4.3" })).toBeNull();
+    expect(screen.getByRole("button", { name: "更新到 v2.4.3" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "检查组件更新" })).toBeEnabled();
+    expect(api.installCorePackage).not.toHaveBeenCalled();
   });
 
   it("切换游戏前弹窗确认，成功后调用 switchGame 并通知父级", async () => {
@@ -323,7 +384,7 @@ describe("Settings", () => {
     render(Settings, {
       props: { config, onback: vi.fn(), onchanged, ongamechanged },
     });
-    await openTab("游戏与核心");
+    await openTab("游戏配置");
     const trigger = screen.getByRole("button", { name: "切换游戏，当前为崩坏：星穹铁道" });
     trigger.focus();
     await fireEvent.keyDown(trigger, { key: "ArrowDown" });
@@ -346,7 +407,7 @@ describe("Settings", () => {
     render(Settings, {
       props: { config, onback: vi.fn(), onchanged: vi.fn(), gameRunning: true },
     });
-    await openTab("游戏与核心");
+    await openTab("游戏配置");
     const btn = screen.getByRole("button", { name: "切换游戏，当前为崩坏：星穹铁道" }) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
     expect(btn).toHaveAccessibleDescription("游戏运行中，退出后可切换游戏。");
@@ -418,7 +479,7 @@ describe("Settings", () => {
         onchanged: vi.fn(),
       },
     });
-    await openTab("存储与外部源");
+    await openTab("Mod 与存储");
     await fireEvent.click(await screen.findByRole("button", { name: "解除外部 Mod 源 D:/External" }));
     expect(api.removeModSource).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByText(/该源下有 2 个外部 Mod 将受影响/)).toBeTruthy());
@@ -431,10 +492,12 @@ describe("Settings", () => {
     render(Settings, {
       props: { config, onback: vi.fn(), onchanged: vi.fn(), gameRunning: true },
     });
-    await openTab("存储与外部源");
-    const entry = screen.getByRole("button", { name: "修复入口" }) as HTMLButtonElement;
+    await openTab("Mod 与存储");
+    await openTab("诊断与维护");
+    const entry = screen.getByRole("button", { name: "重新关联入口" }) as HTMLButtonElement;
     expect(entry.disabled).toBe(true);
     expect(entry.getAttribute("title")).toContain("游戏运行中");
+    await openTab("Mod 与存储");
     const migrate = screen.getByRole("button", { name: "迁移旧版 Mod" }) as HTMLButtonElement;
     expect(migrate.disabled).toBe(true);
     expect(migrate.getAttribute("title")).toContain("游戏运行中");
@@ -443,27 +506,16 @@ describe("Settings", () => {
     expect(api.migrateModsFromOldMigoto).not.toHaveBeenCalled();
   });
 
-  it("修复 Mod 部署前确认并按结果分级展示", async () => {
-    vi.mocked(api.repairDeployment).mockResolvedValue({
-      attempted_mods: 3,
-      repaired_mods: 1,
-      remaining_attention: 2,
-      pending_operations: 1,
-    });
-    const onchanged = vi.fn();
-    render(Settings, { props: { config, onback: vi.fn(), onchanged } });
-    await openTab("游戏与核心");
-    const repairBtn = screen.getByRole("button", { name: "修复 Mod 部署" }) as HTMLButtonElement;
-    await waitFor(() => expect(repairBtn.disabled).toBe(false));
-    await fireEvent.click(repairBtn);
+  it("从准备状态进入诊断部署，设置不直接对账", async () => {
+    const configured = { ...config, game_exe: "D:/Game/StarRail.exe" };
+    const snapshot = makeStatus(configured);
+    snapshot.deployment.attention_mods = 2;
+    vi.mocked(api.getSettingsStatus).mockResolvedValue(snapshot);
+    const ondiagnose = vi.fn();
+    render(Settings, { props: { config: configured, onback: vi.fn(), onchanged: vi.fn(), ondiagnose } });
+    await fireEvent.click(await screen.findByRole("button", { name: "查看部署问题" }));
+    expect(ondiagnose).toHaveBeenCalledWith("deployment");
     expect(api.repairDeployment).not.toHaveBeenCalled();
-    expect(screen.getByText(/将按数据库中的启用状态重新对账/)).toBeTruthy();
-    await fireEvent.click(screen.getByRole("button", { name: "确认修复" }));
-    await waitFor(() => expect(api.repairDeployment).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText("部署仍有待处理项")).toBeTruthy();
-    expect(screen.getByText(/仍需关注 2 个/)).toBeTruthy();
-    expect(screen.getByText(/待处理操作 1 个/)).toBeTruthy();
-    expect(onchanged).toHaveBeenCalled();
   });
 
   it("原神配置展示 GIMI 与同步原神数据入口", async () => {
@@ -474,10 +526,11 @@ describe("Settings", () => {
         onchanged: vi.fn(),
       },
     });
-    await openTab("游戏与核心");
-    expect(screen.getByRole("button", { name: "检查 GIMI 更新" })).toBeTruthy();
-    await openTab("更新与网络");
+    await openTab("运行组件");
+    expect(screen.getByRole("article", { name: "GIMI 组件" })).toBeTruthy();
+    await openTab("连接与数据");
     expect(screen.getByText("原神 角色与武器数据")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "同步原神数据" })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "检查数据更新" }));
+    expect(await screen.findByRole("button", { name: "同步原神数据" })).toBeTruthy();
   });
 });

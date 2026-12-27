@@ -122,6 +122,17 @@ pub struct DiagnosticsCenterDto {
     pub variable_conflicts: Vec<VariableConflictDto>,
 }
 
+#[derive(serde::Serialize)]
+pub struct SettingsStatusDto {
+    pub game_id: String,
+    pub library_root: String,
+    pub game_path_available: bool,
+    pub junction_supported: bool,
+    pub environment: DiagnosticStatusDto,
+    pub deployment: DeploymentOverviewDto,
+    pub unavailable_sources: Vec<String>,
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct RepairDeploymentResultDto {
     pub attempted_mods: usize,
@@ -435,6 +446,44 @@ pub async fn get_diagnostic_status(
     })
     .await
     .map_err(|error| format!("诊断任务失败：{error}"))?
+}
+
+/// Settings only needs local readiness and deployment counts, without scanning INI conflicts.
+#[tauri::command]
+pub async fn get_settings_status(
+    state: tauri::State<'_, AppState>,
+) -> Result<SettingsStatusDto, String> {
+    let config = lock_mutex(&state.config, "config")?.clone();
+    let library = std::sync::Arc::clone(&state.library);
+    tauri::async_runtime::spawn_blocking(move || {
+        let lib = lock_mutex(&library, "library")?;
+        if config.library_root != lib.layout.root {
+            return Err("当前 Mod 仓库正在切换，请重试。".to_owned());
+        }
+        let environment = collect_diagnostic_status(&config, &lib);
+        let pending = lib.db.pending_ops().map_err(|error| error.to_string())?;
+        let (deployment, _) = collect_mod_diagnostics(&config, &lib, &environment, pending.len())?;
+        let junction_supported = config.mods_dir.as_ref().is_some_and(|path| {
+            Deployer::new(&lib, path).strategy()
+                == liquimod_core::filesystem::DeployStrategy::Junction
+        });
+        Ok(SettingsStatusDto {
+            game_id: config.active_game.clone(),
+            library_root: config.library_root.display().to_string(),
+            game_path_available: config.game_exe.as_ref().is_some_and(|path| path.is_file()),
+            junction_supported,
+            environment,
+            deployment,
+            unavailable_sources: config
+                .mod_sources
+                .iter()
+                .filter(|source| !source.is_dir())
+                .map(|source| source.display().to_string())
+                .collect(),
+        })
+    })
+    .await
+    .map_err(|error| format!("读取游戏准备情况失败：{error}"))?
 }
 
 /// Read one coherent snapshot for the diagnostics workbench. All filesystem and INI inspection

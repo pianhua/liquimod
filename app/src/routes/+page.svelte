@@ -74,6 +74,7 @@
   let sidebarCollapsed = $state(false);
   let resolvedTheme = $state<"light" | "dark">("dark");
   let settingsTabRequest = $state<{ id: string; seq: number } | undefined>(undefined);
+  let diagnosticsInitialSection = $state<"environment" | "deployment" | undefined>();
   let tabSeq = 0;
 
   let charCatName = $derived(config?.character_category_name ?? "角色");
@@ -182,7 +183,7 @@
       {
         id: "settings",
         label: "打开设置",
-        detail: "外观、游戏与核心、存储与外部源…",
+        detail: "游戏配置、运行组件、Mod 与存储…",
         meta: "页面",
         icon: "settings",
         keywords: "设置 偏好 外观 主题 配置 游戏 核心 存储 外部源 更新 网络 解压 密码 关于 settings",
@@ -473,7 +474,7 @@
     saveScroll();
     showDiagnostics = false;
     showSettings = true;
-    if (tab) settingsTabRequest = { id: tab, seq: ++tabSeq };
+    settingsTabRequest = { id: tab ?? "游戏配置", seq: ++tabSeq };
   }
 
   async function closeSettings() {
@@ -486,11 +487,12 @@
     await restoreScroll();
   }
 
-  function openDiagnostics() {
+  function openDiagnostics(section?: "environment" | "deployment") {
     if (!showDiagnostics) pushSnapshot();
     saveScroll();
     showSettings = false;
     showDiagnostics = true;
+    diagnosticsInitialSection = section;
   }
 
   async function closeDiagnostics() {
@@ -659,7 +661,7 @@
       toast(`${res.message} (${modeLabel})`);
     } catch (e) {
       toastError(String(e));
-      if (String(e).includes("未配置")) openSettings("游戏与核心");
+      if (String(e).includes("未配置")) openSettings("游戏配置");
     } finally {
       launchBusy = false;
       launchStage = "";
@@ -672,7 +674,7 @@
       toast(res.message);
     } catch (e) {
       toastError(String(e));
-      if (String(e).includes("未配置")) openSettings("游戏与核心");
+      if (String(e).includes("未配置")) openSettings("游戏配置");
     }
   }
 
@@ -1373,7 +1375,7 @@
               detail="Mod 启停与部署暂不可用，请配置与数据仓库同卷的 NTFS/ReFS 目录。"
             >
               {#snippet actions()}
-                <button type="button" class="lm-outline" onclick={() => openSettings("游戏与核心")}>前往配置</button>
+                <button type="button" class="lm-outline" onclick={() => openSettings("游戏配置")}>前往配置</button>
               {/snippet}
             </InlineNotice>
           {/if}
@@ -1507,9 +1509,10 @@
       <DiagnosticsCenter
         {gameName}
         {gameRunning}
+        initialSection={diagnosticsInitialSection}
         onback={() => void closeDiagnostics()}
         onchanged={refreshLibrary}
-        onconfigure={(target) => openSettings(target === "storage" ? "存储与外部源" : "游戏与核心")}
+        onconfigure={(target) => openSettings(target === "storage" ? "Mod 与存储" : target === "runtime" ? "诊断与维护" : target === "components" ? "运行组件" : "游戏配置")}
       />
     {/if}
   </main>
