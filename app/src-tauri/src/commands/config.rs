@@ -428,13 +428,14 @@ async fn migrate_storage_inner(
             .mods_dir
             .as_deref()
             .and_then(Path::parent)
-            .is_some_and(|parent| parent == old_managed_migoto);
+            .is_some_and(|parent| {
+                normalized_for_compare(parent) == normalized_for_compare(&old_managed_migoto)
+            });
 
-        let new_managed_migoto = target_root.join("3DMigoto");
         if managed_migoto {
             liquimod_core::storage::validate_managed_copy_target(
                 &old_managed_migoto,
-                &new_managed_migoto,
+                &target_root.join("3DMigoto"),
             )
             .map_err(|e| format!("3DMigoto 迁移失败：{e}"))?;
         }
@@ -449,6 +450,14 @@ async fn migrate_storage_inner(
             (report, source_changes)
         };
         let created_library_root = report.library_root.clone();
+        // Use the same canonical data root for the library and the runtime. Windows
+        // may spell the same chosen path as C:\... and \\?\C:\... respectively.
+        let target_root = report
+            .library_root
+            .parent()
+            .ok_or_else(|| "目标仓库缺少数据根目录".to_string())?
+            .to_path_buf();
+        let new_managed_migoto = target_root.join("3DMigoto");
         let mut new_migoto_owned = false;
         let cleanup_created = |new_migoto_owned| {
             let _ = std::fs::remove_dir_all(&created_library_root);
