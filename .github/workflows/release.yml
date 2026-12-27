@@ -82,6 +82,18 @@ jobs:
               throw "Installer SHA256 mismatch: $installer"
             }
           }
+          # Tauri stamps the installed binary with its bundle type. Compare against
+          # the executable in the installer so the portable bundle stays independent.
+          $payload = Join-Path $env:RUNNER_TEMP "liquimod-installer-payload"
+          $sevenZip = Join-Path $env:ProgramFiles "7-Zip/7z.exe"
+          if (-not (Test-Path -LiteralPath $sevenZip -PathType Leaf)) {
+            $sevenZip = (Get-Command 7z -CommandType Application).Source
+          }
+          & $sevenZip x -y $new.Path "-o$payload" "XXMI Launcher.exe"
+          $expectedApp = Join-Path $payload "XXMI Launcher.exe"
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $expectedApp -PathType Leaf)) {
+            throw "Unable to read the candidate executable from the installer."
+          }
           $installed = Join-Path $env:RUNNER_TEMP "liquimod-upgrade-test"
           # NSIS requires the unquoted /D argument at the end of the command line.
           $first = Start-Process -FilePath $old -ArgumentList "/S /D=$installed" -Wait -PassThru
@@ -103,8 +115,8 @@ jobs:
           if ($upgrade.ExitCode -ne 0 -or (Get-FileHash -LiteralPath $app).Hash -eq $oldAppHash) {
             throw "Candidate installer failed to replace the application: $($upgrade.ExitCode)"
           }
-          if ((Get-FileHash -LiteralPath $app).Hash -ne (Get-FileHash -LiteralPath "dist-staging/release/LiquiMod-Windows-x64/XXMI Launcher.exe").Hash) {
-            throw "Installed application differs from the candidate package."
+          if ((Get-FileHash -LiteralPath $app).Hash -ne (Get-FileHash -LiteralPath $expectedApp).Hash) {
+            throw "Installed application differs from the executable in the candidate installer."
           }
           if ((Get-FileHash -LiteralPath $configFile).Hash -ne $configHash -or
               (Get-FileHash -LiteralPath $markerFile).Hash -ne $markerHash) {
