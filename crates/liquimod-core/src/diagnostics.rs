@@ -2,6 +2,8 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::migoto_sync::{package_status, runtime_paths, PackageKind};
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum CheckState {
@@ -48,15 +50,68 @@ pub fn collect_checks_for(
     helper_ready: bool,
     game: &dyn crate::games::Game,
 ) -> Vec<DiagnosticCheck> {
+    let (core, injector) = match (library_root.parent(), mods_dir) {
+        (Some(data_root), Some(mods)) if is_managed_mods_dir(data_root, mods) => {
+            let (core, id, label) = if game.core_package_name() == "GIMI" {
+                (PackageKind::Gimi, "gimi_core", "GIMI 原神核心套件")
+            } else {
+                (PackageKind::Srmi, "srmi_core", "SRMI 骨骼蒙皮套件")
+            };
+            (
+                check_managed_package(data_root, core, id, label),
+                check_managed_package(data_root, PackageKind::Xxmi, "xxmi_core", "XXMI 注入器"),
+            )
+        }
+        _ => (
+            check_core_package(mods_dir, game.core_package_name()),
+            check_d3d11(mods_dir, game_exe, loader_exe),
+        ),
+    };
     vec![
         check_path("library", "LiquiMod 仓库", library_root, true),
         check_mods_dir(mods_dir),
-        check_core_package(mods_dir, game.core_package_name()),
+        core,
         check_webview2(),
         check_vc_runtime(),
-        check_d3d11(mods_dir, game_exe, loader_exe),
+        injector,
         check_helper(helper_ready),
     ]
+}
+
+fn is_managed_mods_dir(data_root: &Path, mods: &Path) -> bool {
+    let managed = runtime_paths(data_root).mods_dir;
+    mods == managed
+        || mods
+            .canonicalize()
+            .ok()
+            .zip(managed.canonicalize().ok())
+            .is_some_and(|(selected, expected)| selected == expected)
+}
+
+fn check_managed_package(
+    data_root: &Path,
+    package: PackageKind,
+    id: &str,
+    label: &str,
+) -> DiagnosticCheck {
+    let status = package_status(data_root, package);
+    if status.ready {
+        return pass(
+            id,
+            label,
+            "组件文件齐全。LiquiMod 会在模组启动时准备工作区。",
+        );
+    }
+    DiagnosticCheck {
+        id: id.to_owned(),
+        label: label.to_owned(),
+        state: CheckState::Warn,
+        detail: format!("缺少组件文件：{}", status.missing_files.join("、")),
+        remediation: Some(format!(
+            "请在「运行组件」安装或重新安装 {}。",
+            package.name()
+        )),
+    }
 }
 
 pub fn defender_exclusion_command(paths: &[&Path]) -> Option<String> {
@@ -428,6 +483,36 @@ fn unknown(id: &str, label: &str, detail: &str) -> DiagnosticCheck {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn managed_components_check_source_packages_before_first_launch() {
+        let temp = tempfile::tempdir().unwrap();
+        let library = temp.path().join("Library");
+        let mods = runtime_paths(temp.path()).mods_dir;
+        std::fs::create_dir_all(&library).unwrap();
+        std::fs::create_dir_all(&mods).unwrap();
+        let game = crate::games::adapter("genshin");
+        for (package, id) in [
+            (PackageKind::Gimi, "gimi_core"),
+            (PackageKind::Xxmi, "xxmi_core"),
+        ] {
+            let state = || {
+                collect_checks_for(&library, Some(&mods), None, None, true, game)
+                    .into_iter()
+                    .find(|check| check.id == id)
+                    .unwrap()
+                    .state
+            };
+            assert_eq!(state(), CheckState::Warn);
+            let status = package_status(temp.path(), package);
+            for missing in status.missing_files {
+                let path = Path::new(&status.package_dir).join(missing);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, "{}").unwrap();
+            }
+            assert_eq!(state(), CheckState::Pass);
+        }
+    }
 
     #[test]
     fn writable_directory_check_does_not_leave_probe_file() {
