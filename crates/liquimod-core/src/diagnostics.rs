@@ -92,7 +92,10 @@ fn check_mods_dir(mods_dir: Option<&Path>) -> DiagnosticCheck {
             label: "3Dmigoto Mods 目录".to_owned(),
             state: CheckState::Fail,
             detail: "尚未配置 Mods 部署目录".to_owned(),
-            remediation: Some("请在设置中选择 3Dmigoto 的 Mods 目录。".to_owned()),
+            remediation: Some(
+                "请在设置 →「存储与外部源」点击「3Dmigoto Mods 目录」旁的「初始化」以创建托管入口。"
+                    .to_owned(),
+            ),
         },
     }
 }
@@ -124,7 +127,10 @@ fn check_srmi_core(mods_dir: Option<&Path>) -> DiagnosticCheck {
                 label: "SRMI 骨骼蒙皮套件".to_owned(),
                 state: CheckState::Warn,
                 detail: "d3dx.ini 缺少 SRMI 必需的 [Include] 递归加载或 costume_mods 开关，高精模型可能隐形".to_owned(),
-                remediation: Some("请在设置中点击「下载/更新 3DMigoto」以覆写修复标准模板。".to_owned()),
+                remediation: Some(
+                    "请在设置 →「游戏与核心」点击核心套件的「安装 / 修复」以覆写修复标准模板。"
+                        .to_owned(),
+                ),
             }
         }
     } else {
@@ -135,7 +141,8 @@ fn check_srmi_core(mods_dir: Option<&Path>) -> DiagnosticCheck {
             detail: "未检测到完整的 Core/SRMI 蒙皮套件（飞霄等高精 Mod 可能仅显示悬空头颅）"
                 .to_owned(),
             remediation: Some(
-                "请在设置中点击「下载/更新 3DMigoto」以一键补齐 SRMI 核心着色器套件。".to_owned(),
+                "请在设置 →「游戏与核心」点击核心套件的「安装 / 修复」以一键补齐 SRMI 核心着色器套件。"
+                    .to_owned(),
             ),
         }
     }
@@ -355,6 +362,18 @@ mod tests {
         let check = check_path("library", "库", dir.path(), true);
         assert_eq!(check.state, CheckState::Pass);
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn remediation_points_to_actual_settings_entries() {
+        let none = check_mods_dir(None);
+        assert!(none.remediation.unwrap().contains("存储与外部源"));
+
+        let temp = tempfile::tempdir().unwrap();
+        let mods_dir = temp.path().join("Mods");
+        let check = check_srmi_core(Some(&mods_dir));
+        assert_eq!(check.state, CheckState::Warn);
+        assert!(check.remediation.unwrap().contains("游戏与核心"));
     }
 
     #[test]

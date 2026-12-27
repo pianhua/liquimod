@@ -113,57 +113,44 @@
       window.removeEventListener("click", onDocClick);
     };
   });
-
-  const sizeClasses = {
-    xs: "h-6.5 text-[11px] px-2.5 gap-1.5",
-    sm: "h-7.5 text-xs px-3 gap-2",
-    md: "h-8.5 text-sm px-3.5 gap-2.5",
-  };
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   bind:this={rootEl}
-  class="relative inline-flex items-center select-none {className}"
+  class="lm-select {className}"
   onkeydown={handleKeydown}
   tabindex="-1"
   role="group"
 >
-  <!-- 主触发按钮胶囊 -->
   <button
     type="button"
     role="combobox"
     aria-expanded={open}
     aria-haspopup="listbox"
     aria-controls="custom-select-listbox"
-    class="flex items-center justify-between radius-pill glass-liquid-btn border border-[var(--glass-stroke)] text-[var(--text)] transition-all cursor-pointer shadow-xs focus:outline-none focus:ring-1 focus:ring-[var(--accent)]/50 {sizeClasses[size]}"
+    class="lm-plain lm-select-trigger lm-select-{size}"
+    class:lm-select-open={open}
     onclick={toggleOpen}
-    style={open ? "border-color: var(--accent);" : ""}
   >
-    <div class="flex items-center gap-1.5 truncate z-10">
+    <span class="lm-select-value">
       {#if currentOption?.icon}
         {#if typeof currentOption.icon === "string"}
-          <span class="text-xs shrink-0">{currentOption.icon}</span>
+          <span class="lm-select-glyph">{currentOption.icon}</span>
         {:else}
           {@const IconComp = currentOption.icon}
-          <span class="shrink-0 text-[var(--accent)] flex items-center"><IconComp size={13} /></span>
+          <span class="lm-select-glyph"><IconComp size={14} /></span>
         {/if}
       {/if}
-      <span class="truncate font-medium">{currentOption?.label ?? placeholder}</span>
-    </div>
-
-    <!-- 下拉指示箭头 -->
-    <IconChevronDown
-      size={12}
-      class="shrink-0 transition-transform duration-200 ml-1.5 text-secondary z-10 {open ? 'rotate-180 text-[var(--accent)]' : ''}"
-    />
+      <span class="lm-select-label">{currentOption?.label ?? placeholder}</span>
+    </span>
+    <IconChevronDown size={13} class="lm-select-caret {open ? 'lm-select-caret-open' : ''}" />
   </button>
 
-  <!-- 下拉悬浮菜单面板 (高保真黑曜玻璃卡片，绝对杜绝背景透字) -->
   {#if open}
     <div
       id="custom-select-listbox"
-      class="absolute top-full left-0 mt-2 min-w-[150px] max-h-64 overflow-y-auto glass-popover p-1.5 z-50 flex flex-col gap-0.5 animate-slide-up"
+      class="lm-popover lm-select-menu"
       role="listbox"
       tabindex="-1"
       onmouseleave={() => {
@@ -179,11 +166,9 @@
           type="button"
           role="option"
           aria-selected={isSelected}
-          class="flex items-center justify-between w-full px-3 py-2 rounded-xl text-xs text-left cursor-pointer transition-all {isSelected
-            ? 'bg-[var(--accent-fill)] text-[var(--accent)] font-semibold'
-            : isFocused || isHovered
-            ? 'bg-[var(--item-hover)] text-[var(--text)] font-medium'
-            : 'text-secondary hover:text-[var(--text)] hover:bg-[var(--item-hover)]'}"
+          class="lm-option lm-select-option"
+          class:lm-chosen={isSelected}
+          class:lm-focus={isFocused || isHovered}
           onclick={(e) => selectOption(opt, e)}
           onmouseenter={() => {
             hoveredIndex = idx;
@@ -191,23 +176,103 @@
             focusSource = "pointer";
           }}
         >
-          <div class="flex items-center gap-2 truncate">
-            {#if opt.icon}
-              {#if typeof opt.icon === "string"}
-                <span class="text-xs shrink-0">{opt.icon}</span>
-              {:else}
-                {@const IconComp = opt.icon}
-                <span class="shrink-0 flex items-center {isSelected ? 'text-[var(--accent)]' : 'text-secondary'}"><IconComp size={13} /></span>
-              {/if}
+          {#if opt.icon}
+            {#if typeof opt.icon === "string"}
+              <span class="lm-select-glyph">{opt.icon}</span>
+            {:else}
+              {@const IconComp = opt.icon}
+              <span class="lm-select-glyph"><IconComp size={14} /></span>
             {/if}
-            <span class="truncate">{opt.label}</span>
-          </div>
-
+          {/if}
+          <span class="lm-select-option-label">{opt.label}</span>
           {#if isSelected}
-            <IconCheckCircle size={13} class="shrink-0 text-[var(--accent)]" />
+            <IconCheckCircle size={14} />
           {/if}
         </button>
       {/each}
     </div>
   {/if}
 </div>
+
+<style>
+  .lm-select {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    user-select: none;
+  }
+  .lm-select-trigger {
+    gap: 6px;
+    color: var(--lm-text);
+  }
+  .lm-select-xs {
+    height: 26px;
+    font-size: 11px;
+    padding: 0 9px;
+  }
+  .lm-select-sm {
+    height: 30px;
+    font-size: 12px;
+    padding: 0 10px;
+  }
+  .lm-select-md {
+    height: 34px;
+    font-size: 13px;
+    padding: 0 12px;
+  }
+  .lm-select-open {
+    box-shadow: inset 0 0 0 1px var(--lm-accent);
+    color: var(--lm-ink);
+  }
+  .lm-select-value {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .lm-select-glyph {
+    display: inline-flex;
+    align-items: center;
+    color: var(--lm-accent);
+    flex: none;
+  }
+  .lm-select-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lm-select-caret {
+    color: var(--lm-sub);
+    transition: transform 0.16s;
+    flex: none;
+  }
+  .lm-select-caret-open {
+    transform: rotate(180deg);
+    color: var(--lm-accent);
+  }
+  .lm-select-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    margin-top: 0;
+    min-width: 150px;
+    max-height: 260px;
+    overflow-y: auto;
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .lm-select-option {
+    width: 100%;
+  }
+  .lm-select-option.lm-focus {
+    background: var(--lm-hover);
+    color: var(--lm-ink);
+  }
+  .lm-select-option-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+</style>

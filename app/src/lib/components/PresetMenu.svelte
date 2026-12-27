@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, type PresetDto } from "$lib/api";
-  import { toast } from "$lib/toast.svelte";
+  import { toast, toastError } from "$lib/toast.svelte";
   import { pushEscHandler, registerPopover, notifyPopoverOpened } from "$lib/esc";
   import { IconBookmark, IconClose } from "$lib/components/icons";
 
@@ -41,7 +41,7 @@
     try {
       presets = await api.listPresets();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -60,7 +60,7 @@
       await load();
       toast(`已保存预设「${name}」`);
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
     }
@@ -72,9 +72,10 @@
     try {
       await api.applyPreset(p.id, p.name);
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
+      open = false;
       onapplied(); // 成功与部分失败都刷新（后端可能已部分应用）
     }
   }
@@ -86,7 +87,7 @@
       await api.deletePreset(p.id);
       await load();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
     }
@@ -102,65 +103,48 @@
   }}
 />
 
-<div class="relative">
+<div class="lm-preset">
   <button
-    class="glass-liquid-btn h-8 px-3 text-xs flex items-center gap-1.5 cursor-pointer transition-transform hover:scale-[1.02] text-[var(--text)]"
-    class:w-full={block}
-    class:justify-center={block}
+    type="button"
+    class="lm-plain lm-preset-trigger"
+    class:lm-preset-block={block}
     aria-label="预设"
     aria-expanded={open}
     onclick={toggleOpen}
   >
-    <span class="z-10 flex items-center gap-1.5">
-      <IconBookmark size={13} class="text-[var(--accent)]" />
-      <span>预设</span>
-    </span>
+    <IconBookmark size={15} />
+    <span>预设</span>
   </button>
   {#if open}
     <button
-      class="fixed inset-0 z-40 cursor-default bg-transparent"
+      type="button"
+      class="lm-preset-backdrop"
       aria-label="关闭预设菜单"
       tabindex="-1"
       onclick={() => (open = false)}
     ></button>
-    <div
-      class="glass-popover absolute z-50 p-3 flex flex-col gap-1.5 shadow-2xl animate-slide-up"
-      class:left-0={block}
-      class:right-0={!block}
-      class:w-72={!block}
-      class:bottom-full={block}
-      class:mb-2={block}
-      class:top-11={!block}
-      style={block ? "left: 0; right: 0" : ""}
-    >
-      <!-- 头部：标题与计数 -->
-      <div class="flex items-center justify-between pb-1.5 border-b border-[var(--glass-stroke)] px-1">
-        <span class="flex items-center gap-1.5 text-xs font-bold text-[var(--text)]">
-          <IconBookmark size={13} class="text-[var(--accent)]" />
-          <span>Mod 预设方案</span>
-        </span>
-        <span class="text-[10px] font-mono text-secondary px-1.5 py-0.5 rounded-full bg-white/5 border border-white/5">
-          {presets.length} 个
-        </span>
+    <div class="lm-popover lm-preset-pop" class:lm-preset-pop-block={block}>
+      <div class="lm-preset-head">
+        <span>Mod 预设方案</span>
+        <small>{presets.length} 个</small>
       </div>
 
-      <!-- 预设列表 -->
-      <div class="flex flex-col gap-0.5 max-h-52 overflow-y-auto pr-0.5">
+      <div class="lm-preset-list">
         {#each presets as p (p.id)}
-          <div class="group/item flex items-center justify-between px-2.5 py-1.5 rounded-xl transition-all hover:bg-[var(--item-hover)]">
+          <div class="lm-preset-row">
             <button
-              class="flex items-center gap-2 flex-1 min-w-0 text-left cursor-pointer"
+              type="button"
+              class="lm-option lm-preset-apply"
               disabled={busy || applyDisabled}
               title={applyDisabled ? "游戏运行期间暂不支持应用预设" : `应用预设 ${p.name}`}
               onclick={() => apply(p)}
             >
-              <span class="w-1.5 h-1.5 rounded-full bg-[var(--accent)] shrink-0 opacity-70 group-hover/item:opacity-100 group-hover/item:scale-125 transition-all"></span>
-              <span class="text-xs font-medium text-[var(--text)] truncate">
-                {p.name}
-              </span>
+              <IconBookmark size={15} />
+              <span class="lm-preset-name">{p.name}</span>
             </button>
             <button
-              class="w-5 h-5 rounded-full grid place-items-center text-secondary/60 opacity-0 group-hover/item:opacity-100 hover:text-[var(--danger)] hover:bg-[var(--danger)]/15 transition-all cursor-pointer shrink-0 ml-1"
+              type="button"
+              class="lm-icon lm-preset-del"
               title="删除预设「{p.name}」"
               aria-label="删除预设 {p.name}"
               disabled={busy}
@@ -169,34 +153,141 @@
                 remove(p);
               }}
             >
-              <IconClose size={11} />
+              <IconClose size={13} />
             </button>
           </div>
         {:else}
-          <div class="py-4 text-center text-xs text-secondary/70">
-            暂无预设，保存当前启用的 Mod 组合
-          </div>
+          <div class="lm-preset-empty">暂无预设，保存当前启用为预设</div>
         {/each}
       </div>
 
-      <!-- 底部：一体化保存输入胶囊 -->
-      <div class="mt-1 pt-2 border-t border-[var(--glass-stroke)]">
-        <div class="glass-search-capsule flex items-center h-8 pl-3 pr-1 gap-1">
-          <input
-            bind:value={newName}
-            placeholder="保存当前启用为预设…"
-            class="flex-1 min-w-0 bg-transparent text-xs text-[var(--text)] placeholder:text-secondary/60 outline-none border-none"
-            onkeydown={(e) => e.key === "Enter" && save()}
-          />
-          <button
-            class="glass-liquid-btn-accent px-3 h-6 text-[11px] font-semibold rounded-full shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-default"
-            disabled={!newName.trim() || busy}
-            onclick={save}
-          >
-            保存
-          </button>
-        </div>
+      <hr />
+
+      <div class="lm-preset-save">
+        <input
+          bind:value={newName}
+          placeholder="保存当前启用为预设…"
+          aria-label="预设名称"
+          class="lm-field lm-preset-input"
+          onkeydown={(e) => e.key === "Enter" && save()}
+        />
+        <button
+          type="button"
+          class="lm-primary lm-preset-save-btn"
+          disabled={!newName.trim() || busy}
+          onclick={save}
+        >
+          保存
+        </button>
       </div>
     </div>
   {/if}
 </div>
+
+<style>
+  .lm-preset {
+    position: relative;
+    display: inline-flex;
+  }
+  .lm-preset-trigger {
+    gap: 7px;
+  }
+  .lm-preset-trigger > :global(svg) {
+    color: var(--lm-accent);
+  }
+  .lm-preset-block {
+    width: 100%;
+    justify-content: center;
+  }
+  .lm-preset-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: transparent;
+    cursor: default;
+  }
+  .lm-preset-pop {
+    position: absolute;
+    z-index: 50;
+    top: calc(100% + 6px);
+    right: 0;
+    width: 280px;
+    padding: 5px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .lm-preset-pop-block {
+    top: auto;
+    bottom: calc(100% + 6px);
+    left: 0;
+    right: 0;
+    width: auto;
+  }
+  .lm-preset-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 3px 8px 5px;
+    font-size: 12px;
+    color: var(--lm-sub);
+  }
+  .lm-preset-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    max-height: 208px;
+    overflow-y: auto;
+  }
+  .lm-preset-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .lm-preset-apply {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .lm-preset-apply > :global(svg) {
+    color: var(--lm-sub);
+  }
+  .lm-preset-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .lm-preset-del {
+    width: 28px;
+    height: 28px;
+    color: var(--lm-sub);
+    flex: none;
+  }
+  .lm-preset-del:not(:disabled):hover {
+    color: var(--lm-bad);
+    background: var(--lm-hover);
+  }
+  .lm-preset-empty {
+    padding: 14px 8px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--lm-sub);
+  }
+  .lm-preset-save {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 0 0;
+  }
+  .lm-preset-input {
+    height: 32px;
+    min-width: 0;
+    flex: 1;
+    padding: 0 10px;
+    background: var(--lm-canvas);
+    font-size: 12px;
+  }
+  .lm-preset-save-btn {
+    height: 32px;
+    padding: 0 12px;
+    flex: none;
+  }
+</style>

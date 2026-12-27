@@ -2,7 +2,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import CharacterDetail from "./CharacterDetail.svelte";
 import { invoke } from "@tauri-apps/api/core";
-import type { CharacterSummary } from "$lib/api";
+import type { CharacterSummary, ModDto } from "$lib/api";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
@@ -17,168 +17,535 @@ const character: CharacterSummary = {
 
 const mockedInvoke = vi.mocked(invoke);
 
+function setViewport(width: number) {
+  Object.defineProperty(window, "innerWidth", {
+    configurable: true,
+    writable: true,
+    value: width,
+  });
+  window.dispatchEvent(new Event("resize"));
+}
+
+function makeMod(over: Partial<ModDto> & { id: number; name: string }): ModDto {
+  return {
+    enabled: false,
+    installed_at: 1700000000,
+    thumb: null,
+    size_bytes: 1024 * 1024,
+    file_count: 3,
+    path: `C:/mods/${over.id}`,
+    category_id: null,
+    note: null,
+    cover_image: null,
+    ...over,
+  };
+}
+
+function baseProps(over: Record<string, unknown> = {}) {
+  return {
+    character,
+    categories: [],
+    modsDirConfigured: true,
+    onback: vi.fn(),
+    onconfigured: vi.fn(),
+    ...over,
+  };
+}
+
+function listCount(): number {
+  return mockedInvoke.mock.calls.filter((c) => c[0] === "list_mods").length;
+}
+
+// jsdom 的 <dialog> 未实现 showModal/close，测试里补一个最小实现
 beforeEach(() => {
+  if (!HTMLDialogElement.prototype.showModal) {
+    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+    };
+    HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+      this.removeAttribute("open");
+      this.dispatchEvent(new Event("close"));
+    };
+  }
   mockedInvoke.mockReset();
   (window as any).__TAURI_INTERNALS__ = {};
+  localStorage.clear();
+  Object.defineProperty(window, "innerWidth", {
+    configurable: true,
+    writable: true,
+    value: 1024,
+  });
+  document.body.innerHTML = "";
 });
 
 describe("CharacterDetail", () => {
   it("加载并渲染 Mod 列表", async () => {
-    mockedInvoke.mockResolvedValue([
-      { id: 7, name: "Summer Skin", enabled: false, installed_at: 1 },
-    ]);
-    render(CharacterDetail, {
-      character,
-      categories: [],
-      modsDirConfigured: true,
-      onback: () => {},
-      onconfigured: () => {},
+    mockedInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_mods") return [makeMod({ id: 7, name: "Summer Skin" })];
+      if (cmd === "get_characters") return [];
+      return null;
     });
+    render(CharacterDetail, { props: baseProps() });
     await waitFor(() => expect(screen.getAllByText("Summer Skin").length).toBeGreaterThan(0));
     expect(mockedInvoke).toHaveBeenCalledWith("list_mods", { character: "Acheron", categoryId: null });
   });
 
   it("点击开关调用 set_mod_enabled 并更新状态", async () => {
-    mockedInvoke.mockResolvedValue([
-      { id: 7, name: "Summer Skin", enabled: false, installed_at: 1 },
-    ]);
-    render(CharacterDetail, {
-      character,
-      categories: [],
-      modsDirConfigured: true,
-      onback: () => {},
-      onconfigured: () => {},
+    const list = [makeMod({ id: 7, name: "Summer Skin", enabled: false })];
+    mockedInvoke.mockImplementation(async (cmd: string, args?: any) => {
+      if (cmd === "list_mods") return list.map((m) => ({ ...m }));
+      if (cmd === "set_mod_enabled") {
+        const target = list.find((m) => m.id === args.id);
+        if (target) target.enabled = args.enabled;
+        return undefined;
+      }
+      if (cmd === "get_characters") return [];
+      return null;
     });
+    render(CharacterDetail, { props: baseProps() });
     await waitFor(() => expect(screen.getAllByRole("switch").length).toBeGreaterThan(0));
-    mockedInvoke.mockResolvedValue(undefined);
-    const switches = screen.getAllByRole("switch");
-    await fireEvent.click(switches[0]);
+    await fireEvent.click(screen.getAllByRole("switch")[0]);
     expect(mockedInvoke).toHaveBeenCalledWith("set_mod_enabled", { id: 7, enabled: true });
     await waitFor(() =>
       expect(screen.getAllByRole("switch")[0].getAttribute("aria-checked")).toBe("true"),
     );
   });
 
-  it("默认自动选中第一个 Mod 并展示右侧大图与元数据", async () => {
-    mockedInvoke.mockResolvedValue([
-      { id: 11, name: "First Mod", enabled: true, installed_at: 1700000000, size_bytes: 1048576, file_count: 5, path: "C:/mods/1" },
-      { id: 12, name: "Second Mod", enabled: false, installed_at: 1700000000, size_bytes: 2048576, file_count: 8, path: "C:/mods/2" },
-    ]);
-    render(CharacterDetail, {
-      character,
-      categories: [],
-      modsDirConfigured: true,
-      onback: () => {},
-      onconfigured: () => {},
+  it("宽窗列表模式默认选中首个启用项并停靠展示详情与元数据", async () => {
+    localStorage.setItem("liquimod_character_detail_view_mode", "list");
+    setViewport(1280);
+    mockedInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_mods") {
+        return [
+          makeMod({ id: 11, name: "First Mod", enabled: true, size_bytes: 1048576, file_count: 5 }),
+          makeMod({ id: 12, name: "Second Mod", enabled: false, size_bytes: 2048576, file_count: 8 }),
+        ];
+      }
+      if (cmd === "get_characters") return [];
+      return null;
     });
+    const { container } = render(CharacterDetail, { props: baseProps() });
     await waitFor(() => expect(screen.getAllByText("First Mod").length).toBeGreaterThanOrEqual(1));
-    expect(screen.getByText("占用体积")).toBeTruthy();
-    expect(screen.getByText("文件数量")).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("占用体积")).toBeTruthy());
     expect(screen.getByText("5 个文件")).toBeTruthy();
+    expect(screen.getByText("1.0 MB")).toBeTruthy();
+    // 停靠模式：无遮罩、无覆盖抽屉，有可调宽分隔条
+    expect(container.querySelector(".lm-overlay")).toBeNull();
+    expect(container.querySelector(".lm-shade")).toBeNull();
+    expect(screen.getByRole("separator", { name: "拖拽调节详情面板宽度" })).toBeTruthy();
   });
 
-  it("未配置 mods_dir 时显示配置提示", async () => {
-    mockedInvoke.mockResolvedValue([]);
-    render(CharacterDetail, {
-      character,
-      categories: [],
-      modsDirConfigured: false,
-      onback: () => {},
-      onconfigured: () => {},
+  it("未配置 mods_dir 时显示配置目录警告并禁用开关", async () => {
+    mockedInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_mods") return [makeMod({ id: 5, name: "Need Dir" })];
+      if (cmd === "get_characters") return [];
+      return null;
     });
-    expect(screen.getByText("选择目录")).toBeTruthy();
+    render(CharacterDetail, { props: baseProps({ modsDirConfigured: false }) });
+    expect(await screen.findByText("尚未配置 3Dmigoto Mods 目录")).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole("button", { name: "配置目录" })).toBeTruthy());
+    expect(screen.queryByText("选择目录")).toBeNull();
+    const sw = (await screen.findAllByRole("switch"))[0];
+    expect(sw.hasAttribute("disabled")).toBe(true);
+    expect(sw.getAttribute("title")).toBe("请先配置 Mods 目录");
   });
 
   it("支持 query 属性过滤 Mod 列表", async () => {
-    mockedInvoke.mockResolvedValue([
-      { id: 11, name: "Summer Bikini", enabled: true, installed_at: 1700000000 },
-      { id: 12, name: "Winter Coat", enabled: false, installed_at: 1700000000 },
-    ]);
-    render(CharacterDetail, {
-      character,
-      categories: [],
-      modsDirConfigured: true,
-      query: "Winter",
-      onback: () => {},
-      onconfigured: () => {},
+    mockedInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_mods") {
+        return [
+          makeMod({ id: 11, name: "Summer Bikini", enabled: true }),
+          makeMod({ id: 12, name: "Winter Coat", enabled: false }),
+        ];
+      }
+      if (cmd === "get_characters") return [];
+      return null;
     });
+    render(CharacterDetail, { props: baseProps({ query: "Winter" }) });
     await waitFor(() => expect(screen.getAllByText("Winter Coat").length).toBeGreaterThanOrEqual(1));
     expect(screen.queryByText("Summer Bikini")).toBeNull();
   });
 
-  it("多个 Mod 启用时显示风险提示且不再提供互斥模式", async () => {
-    mockedInvoke.mockResolvedValue([
-      { id: 21, name: "Mod A", enabled: true, installed_at: 1 },
-      { id: 22, name: "Mod B", enabled: true, installed_at: 2 },
-    ]);
-    render(CharacterDetail, {
-      character,
-      categories: [],
-      modsDirConfigured: true,
-      warnMultipleEnabled: true,
-      onback: () => {},
-      onconfigured: () => {},
+  it("多个 Mod 启用时显示内联信息条，点击了解风险打开说明且不再提供互斥模式", async () => {
+    mockedInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_mods") {
+        return [
+          makeMod({ id: 21, name: "Mod A", enabled: true, installed_at: 1 }),
+          makeMod({ id: 22, name: "Mod B", enabled: true, installed_at: 2 }),
+        ];
+      }
+      if (cmd === "get_characters") return [];
+      return null;
     });
-    await waitFor(() => expect(screen.getByText(/2 个 Mod 同时启用/)).toBeTruthy());
+    render(CharacterDetail, { props: baseProps({ warnMultipleEnabled: true }) });
+    expect(await screen.findByText("已同时启用 2 个 Mod")).toBeTruthy();
+    expect(screen.queryByText("多 Mod")).toBeNull();
     expect(screen.queryByText("单选互斥换装")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "了解风险" }));
+    await waitFor(() => expect(screen.getByText(/2 个 Mod 同时启用，可能修改相同的外观或材质/)).toBeTruthy());
   });
 
-  it("游戏运行期间保留启停但禁用文件变更操作", async () => {
-    mockedInvoke.mockResolvedValue([
-      { id: 31, name: "Runtime Mod", enabled: false, installed_at: 1 },
-    ]);
-    render(CharacterDetail, {
-      character,
-      categories: [],
-      modsDirConfigured: true,
-      gameRunning: true,
-      onback: () => {},
-      onconfigured: () => {},
+  it("外部源离线时显示汇总信息条并禁用对应开关", async () => {
+    mockedInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_mods") {
+        return [
+          makeMod({ id: 41, name: "外部外观", storage_kind: "external", source_available: false }),
+          makeMod({ id: 42, name: "离线外观", storage_kind: "external", source_available: false }),
+        ];
+      }
+      if (cmd === "get_characters") return [];
+      return null;
     });
+    render(CharacterDetail, { props: baseProps() });
+    expect(await screen.findByText("2 个外部 Mod 的源目录不可用")).toBeTruthy();
+    const sw = (await screen.findAllByRole("switch"))[0];
+    expect(sw.hasAttribute("disabled")).toBe(true);
+    expect(sw.getAttribute("title")).toBe("外部源离线");
+  });
+
+  it("游戏运行期间保留启停但禁用导入与文件变更操作", async () => {
+    localStorage.setItem("liquimod_character_detail_view_mode", "list");
+    setViewport(1280);
+    mockedInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_mods") return [makeMod({ id: 31, name: "Runtime Mod", enabled: false })];
+      if (cmd === "get_characters") return [];
+      return null;
+    });
+    render(CharacterDetail, { props: baseProps({ gameRunning: true }) });
     await waitFor(() => expect(screen.getAllByRole("switch").length).toBeGreaterThan(0));
-    expect(screen.getByRole("button", { name: "导入压缩包" }).hasAttribute("disabled")).toBe(true);
+    const importBtn = screen.getByRole("button", { name: /导入 Mod/ });
+    expect(importBtn.hasAttribute("disabled")).toBe(true);
+    // 更多菜单中的导入项也禁用
+    await fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+    expect(screen.getByRole("menuitem", { name: "导入压缩包" }).hasAttribute("disabled")).toBe(true);
+    // 开关仍可操作
     expect(screen.getAllByRole("switch")[0].hasAttribute("disabled")).toBe(false);
-    expect(screen.getByRole("button", { name: "重命名 Runtime Mod" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("button", { name: "卸载 Runtime Mod" }).hasAttribute("disabled")).toBe(true);
+    // 重命名/卸载被禁用
+    const renameBtns = screen.getAllByRole("button", { name: "重命名 Runtime Mod" });
+    expect(renameBtns.length).toBeGreaterThan(0);
+    expect(renameBtns.every((b) => b.hasAttribute("disabled"))).toBe(true);
+    const removeBtns = screen.getAllByRole("button", { name: "卸载 Runtime Mod" });
+    expect(removeBtns.length).toBeGreaterThan(0);
+    expect(removeBtns.every((b) => b.hasAttribute("disabled"))).toBe(true);
   });
 
   it("支持在卡片网格与列表视图之间切换", async () => {
-    mockedInvoke.mockResolvedValue([
-      { id: 101, name: "Gallery Mod", enabled: true, installed_at: 1 },
-    ]);
-    render(CharacterDetail, {
-      character,
-      categories: [],
-      modsDirConfigured: true,
-      onback: () => {},
-      onconfigured: () => {},
+    mockedInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_mods") return [makeMod({ id: 101, name: "Gallery Mod", enabled: true })];
+      if (cmd === "get_characters") return [];
+      return null;
     });
-    await waitFor(() => expect(screen.getByRole("region", { name: "Mod 卡片网格" })).toBeDefined());
+    render(CharacterDetail, { props: baseProps() });
+    await waitFor(() => expect(screen.getByRole("region", { name: "Mod 列表" })).toBeDefined());
     const listBtn = screen.getByRole("button", { name: "列表视图" });
-    await fireEvent.click(listBtn);
-    expect(screen.getByRole("region", { name: "Mod 列表" })).toBeDefined();
+    expect(listBtn.getAttribute("aria-pressed")).toBe("true");
     const gridBtn = screen.getByRole("button", { name: "卡片网格视图" });
     await fireEvent.click(gridBtn);
     expect(screen.getByRole("region", { name: "Mod 卡片网格" })).toBeDefined();
+    expect(localStorage.getItem("liquimod_character_detail_view_mode")).toBe("gallery");
+    await fireEvent.click(listBtn);
+    expect(screen.getByRole("region", { name: "Mod 列表" })).toBeDefined();
   });
 
-  it("支持折叠和展开右侧详情栏", async () => {
-    mockedInvoke.mockResolvedValue([
-      { id: 102, name: "Collapsible Mod", enabled: true, installed_at: 1 },
-    ]);
-    render(CharacterDetail, {
-      character,
-      categories: [],
-      modsDirConfigured: true,
-      onback: () => {},
-      onconfigured: () => {},
+  it("停靠模式可收起详情并在重新选择后展开，关闭后恢复行焦点", async () => {
+    localStorage.setItem("liquimod_character_detail_view_mode", "list");
+    setViewport(1280);
+    mockedInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_mods") return [makeMod({ id: 102, name: "Collapsible Mod", enabled: true })];
+      if (cmd === "get_characters") return [];
+      return null;
     });
-    await waitFor(() => expect(screen.getByRole("button", { name: "收起详情" })).toBeDefined());
-    expect(screen.getByRole("separator", { name: "拖拽调节详情面板宽度" })).toBeDefined();
-    await fireEvent.click(screen.getByRole("button", { name: "收起详情" }));
+    const { container } = render(CharacterDetail, { props: baseProps() });
+    await waitFor(() => expect(screen.getByRole("separator", { name: "拖拽调节详情面板宽度" })).toBeTruthy());
+    expect(container.querySelector(".lm-inspector")).not.toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "关闭详情" }));
+    await waitFor(() => expect(screen.queryByRole("separator", { name: "拖拽调节详情面板宽度" })).toBeNull());
+    expect(container.querySelector(".lm-inspector")).toBeNull();
+    expect(document.activeElement?.getAttribute("data-mod-id")).toBe("102");
+    await fireEvent.click(screen.getByRole("listitem"));
+    expect(screen.getByRole("separator", { name: "拖拽调节详情面板宽度" })).toBeTruthy();
+  });
+
+  it("窄窗列表模式初次进入不自动覆盖列表，选中后弹出抽屉，关闭后恢复行焦点", async () => {
+    localStorage.setItem("liquimod_character_detail_view_mode", "list");
+    setViewport(800);
+    mockedInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_mods") return [makeMod({ id: 201, name: "Narrow Mod", enabled: true })];
+      if (cmd === "get_characters") return [];
+      return null;
+    });
+    const { container } = render(CharacterDetail, { props: baseProps() });
+    await waitFor(() => expect(screen.getAllByText("Narrow Mod").length).toBeGreaterThan(0));
+    expect(container.querySelector(".lm-inspector")).toBeNull();
+    expect(container.querySelector(".lm-shade")).toBeNull();
+    await fireEvent.click(screen.getByRole("listitem"));
+    await waitFor(() => expect(container.querySelector(".lm-inspector.lm-overlay")).not.toBeNull());
+    expect(container.querySelector(".lm-shade")).not.toBeNull();
     expect(screen.queryByRole("separator", { name: "拖拽调节详情面板宽度" })).toBeNull();
-    expect(screen.getByRole("button", { name: "展开详情" })).toBeDefined();
-    await fireEvent.click(screen.getByRole("button", { name: "展开详情" }));
-    expect(screen.getByRole("separator", { name: "拖拽调节详情面板宽度" })).toBeDefined();
+    await fireEvent.click(screen.getByRole("button", { name: "关闭详情浮层" }));
+    await waitFor(() => expect(container.querySelector(".lm-overlay")).toBeNull());
+    expect(document.activeElement?.getAttribute("data-mod-id")).toBe("201");
+  });
+
+  it("1049/1050 断点只切换停靠与覆盖摆放，不改变抽屉开合状态", async () => {
+    localStorage.setItem("liquimod_character_detail_view_mode", "list");
+    setViewport(1280);
+    mockedInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_mods") return [makeMod({ id: 301, name: "Breakpoint Mod", enabled: true })];
+      if (cmd === "get_characters") return [];
+      return null;
+    });
+    const { container } = render(CharacterDetail, { props: baseProps() });
+    await waitFor(() => expect(container.querySelector(".lm-inspector")).not.toBeNull());
+    expect(container.querySelector(".lm-overlay")).toBeNull();
+    setViewport(1049);
+    await waitFor(() => expect(container.querySelector(".lm-inspector.lm-overlay")).not.toBeNull());
+    expect(container.querySelector(".lm-shade")).not.toBeNull();
+    setViewport(1050);
+    await waitFor(() => expect(container.querySelector(".lm-overlay")).toBeNull());
+    expect(screen.getByRole("separator", { name: "拖拽调节详情面板宽度" })).toBeTruthy();
+    // 关闭后改变宽度不重新打开
+    await fireEvent.click(screen.getByRole("button", { name: "关闭详情" }));
+    await waitFor(() => expect(container.querySelector(".lm-inspector")).toBeNull());
+    setViewport(900);
+    await waitFor(() => expect(container.querySelector(".lm-shade")).toBeNull());
+    setViewport(1280);
+    expect(container.querySelector(".lm-inspector")).toBeNull();
+  });
+
+  it("连续点击同一开关只提交一次", async () => {
+    localStorage.setItem("liquimod_character_detail_view_mode", "list");
+    setViewport(1280);
+    const list = [makeMod({ id: 7, name: "Race Mod", enabled: false })];
+    let enableCalls = 0;
+    const enableDeferred: Array<() => void> = [];
+    mockedInvoke.mockImplementation((cmd: string, args?: any) => {
+      if (cmd === "list_mods") return Promise.resolve(list.map((m) => ({ ...m })));
+      if (cmd === "set_mod_enabled") {
+        enableCalls++;
+        return new Promise<void>((resolve) => {
+          enableDeferred.push(() => {
+            const target = list.find((m) => m.id === args.id);
+            if (target) target.enabled = args.enabled;
+            resolve();
+          });
+        });
+      }
+      if (cmd === "get_characters") return Promise.resolve([]);
+      return Promise.resolve(null);
+    });
+    render(CharacterDetail, { props: baseProps() });
+    await waitFor(() => expect(screen.getAllByRole("switch").length).toBeGreaterThan(0));
+    const sw = screen.getAllByRole("switch")[0];
+    await fireEvent.click(sw);
+    await fireEvent.click(sw);
+    expect(enableCalls).toBe(1);
+    enableDeferred[0]?.();
+    await waitFor(() => expect(screen.getAllByRole("switch")[0].getAttribute("aria-checked")).toBe("true"));
+  });
+
+  it("开关提交失败时保留错误并重取真值", async () => {
+    mockedInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "list_mods") return Promise.resolve([makeMod({ id: 8, name: "Failing Mod", enabled: false })]);
+      if (cmd === "set_mod_enabled") return Promise.reject(new Error("磁盘只读"));
+      if (cmd === "get_characters") return Promise.resolve([]);
+      return Promise.resolve(null);
+    });
+    render(CharacterDetail, { props: baseProps() });
+    await waitFor(() => expect(screen.getAllByRole("switch").length).toBeGreaterThan(0));
+    await fireEvent.click(screen.getAllByRole("switch")[0]);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("磁盘只读"));
+    expect(screen.getAllByRole("switch")[0].getAttribute("aria-checked")).toBe("false");
+    expect(listCount()).toBeGreaterThanOrEqual(2);
+  });
+
+  it("清空列表时清空详情，选中项消失时回退到可见项", async () => {
+    localStorage.setItem("liquimod_character_detail_view_mode", "list");
+    setViewport(1280);
+    let listCalls = 0;
+    mockedInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_mods") {
+        listCalls++;
+        if (listCalls === 1) {
+          return [
+            makeMod({ id: 41, name: "Mod Alpha", enabled: true }),
+            makeMod({ id: 42, name: "Mod Beta", enabled: false }),
+          ];
+        }
+        if (listCalls === 2) return [makeMod({ id: 42, name: "Mod Beta", enabled: false })];
+        return [];
+      }
+      if (cmd === "set_mod_enabled") return undefined;
+      if (cmd === "get_characters") return [];
+      return null;
+    });
+    const { container } = render(CharacterDetail, { props: baseProps() });
+    await waitFor(() => expect(container.querySelector(".lm-modname b")?.textContent).toBe("Mod Alpha"));
+    await fireEvent.click(screen.getAllByRole("switch", { name: "启用 Mod Alpha" })[0]);
+    await waitFor(() => expect(container.querySelector(".lm-modname b")?.textContent).toBe("Mod Beta"));
+    await fireEvent.click(screen.getAllByRole("switch", { name: "启用 Mod Beta" })[0]);
+    await waitFor(() => expect(container.querySelector(".lm-inspector")).toBeNull());
+    expect(container.querySelector(".lm-shade")).toBeNull();
+  });
+
+  it("切换角色后忽略旧角色的晚到响应", async () => {
+    const acheronDeferred: Array<(v: ModDto[]) => void> = [];
+    mockedInvoke.mockImplementation((cmd: string, args?: any) => {
+      if (cmd === "list_mods") {
+        if (args?.character === "Acheron") {
+          return new Promise<ModDto[]>((resolve) => acheronDeferred.push(resolve));
+        }
+        return Promise.resolve([makeMod({ id: 51, name: "Bronya Mod", enabled: true })]);
+      }
+      if (cmd === "get_characters") return Promise.resolve([]);
+      return Promise.resolve(null);
+    });
+    const props = baseProps();
+    const view = render(CharacterDetail, { props });
+    const bronya: CharacterSummary = {
+      internal_name: "Bronya",
+      display_name: "Bronya",
+      image: "bronya.png",
+      total: 1,
+      enabled: 1,
+    };
+    await view.rerender({ ...props, character: bronya });
+    await waitFor(() => expect(screen.getAllByText("Bronya Mod").length).toBeGreaterThan(0));
+    acheronDeferred[0]?.([makeMod({ id: 50, name: "Old Acheron Mod", enabled: true })]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByText("Old Acheron Mod")).toBeNull();
+    expect(screen.getAllByText("Bronya Mod").length).toBeGreaterThan(0);
+  });
+
+  it("导入主按钮优先调用 onimport，未提供时打开导入菜单", async () => {
+    mockedInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_mods") return [makeMod({ id: 61, name: "Import Mod", enabled: true })];
+      if (cmd === "get_characters") return [];
+      return null;
+    });
+    const onimport = vi.fn();
+    const first = render(CharacterDetail, { props: baseProps({ onimport }) });
+    await waitFor(() => expect(screen.getAllByText("Import Mod").length).toBeGreaterThan(0));
+    await fireEvent.click(screen.getByRole("button", { name: /导入 Mod/ }));
+    expect(onimport).toHaveBeenCalledTimes(1);
+    expect(onimport.mock.calls[0][0]?.type).toBe("click");
+    first.unmount();
+
+    render(CharacterDetail, { props: baseProps() });
+    await waitFor(() => expect(screen.getAllByText("Import Mod").length).toBeGreaterThan(0));
+    await fireEvent.click(screen.getByRole("button", { name: /导入 Mod/ }));
+    expect(screen.getByRole("menuitem", { name: "导入压缩包" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "导入文件夹" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "连接外部目录" })).toBeTruthy();
+  });
+
+  it("零 Mod 时空态导入按钮把点击事件交给 onimport", async () => {
+    mockedInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_mods") return [];
+      if (cmd === "get_characters") return [];
+      return null;
+    });
+    const onimport = vi.fn();
+    render(CharacterDetail, { props: baseProps({ onimport }) });
+    await waitFor(() => expect(screen.getByText("还没有 Mod")).toBeTruthy());
+    const buttons = screen.getAllByRole("button", { name: /导入 Mod/ });
+    const emptyButton = buttons.find((b) => b.className.includes("lm-outline"));
+    expect(emptyButton).toBeTruthy();
+    await fireEvent.click(emptyButton!);
+    expect(onimport).toHaveBeenCalledTimes(1);
+    expect(onimport.mock.calls[0][0]?.type).toBe("click");
+  });
+
+  it("应用预设后刷新详情并回调 onapplied", async () => {
+    mockedInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_mods") return [makeMod({ id: 71, name: "Preset Mod", enabled: true })];
+      if (cmd === "list_presets") return [{ id: 1, name: "日常", created_at: 0 }];
+      if (cmd === "apply_preset") return { applied: 1, failed: 0, errors: [] };
+      if (cmd === "get_characters") return [];
+      return null;
+    });
+    const onapplied = vi.fn();
+    render(CharacterDetail, { props: baseProps({ onapplied }) });
+    await waitFor(() => expect(screen.getAllByText("Preset Mod").length).toBeGreaterThan(0));
+    const before = listCount();
+    await fireEvent.click(screen.getByRole("button", { name: "预设" }));
+    const applyBtn = await screen.findByText("日常");
+    await fireEvent.click(applyBtn);
+    await waitFor(() => expect(onapplied).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(listCount()).toBeGreaterThan(before));
+  });
+
+  it("按 Delete 卸载单个 Mod 前显示应用内确认", async () => {
+    localStorage.setItem("liquimod_character_detail_view_mode", "list");
+    setViewport(1280);
+    let removed = false;
+    mockedInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_mods") return removed ? [] : [makeMod({ id: 81, name: "Delete Me", enabled: false })];
+      if (cmd === "uninstall_mod") {
+        removed = true;
+        return undefined;
+      }
+      if (cmd === "get_characters") return [];
+      return null;
+    });
+    render(CharacterDetail, { props: baseProps() });
+    await waitFor(() => expect(screen.getAllByText("Delete Me").length).toBeGreaterThan(0));
+    await fireEvent.keyDown(window, { key: "Delete" });
+    expect(screen.getByText(/确定要卸载「Delete Me」/)).toBeTruthy();
+    expect(mockedInvoke.mock.calls.filter((c) => c[0] === "uninstall_mod")).toHaveLength(0);
+    await fireEvent.click(screen.getByRole("button", { name: "确认卸载" }));
+    await waitFor(() => expect(mockedInvoke).toHaveBeenCalledWith("uninstall_mod", { id: 81 }));
+  });
+
+  it("批量 Delete 卸载前显示应用内确认", async () => {
+    localStorage.setItem("liquimod_character_detail_view_mode", "list");
+    setViewport(1280);
+    const list = [makeMod({ id: 82, name: "Batch A" }), makeMod({ id: 83, name: "Batch B" })];
+    const deleted: number[] = [];
+    mockedInvoke.mockImplementation(async (cmd: string, args?: any) => {
+      if (cmd === "list_mods") return list.filter((m) => !deleted.includes(m.id));
+      if (cmd === "uninstall_mod") {
+        deleted.push(args.id);
+        return undefined;
+      }
+      if (cmd === "get_characters") return [];
+      return null;
+    });
+    render(CharacterDetail, { props: baseProps() });
+    await waitFor(() => expect(screen.getAllByText("Batch A").length).toBeGreaterThan(0));
+    await fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+    await fireEvent.keyDown(window, { key: "Delete" });
+    expect(screen.getByText(/确定要批量卸载选中的 2 个 Mod/)).toBeTruthy();
+    expect(deleted).toHaveLength(0);
+    await fireEvent.click(screen.getByRole("button", { name: "全部卸载" }));
+    await waitFor(() => expect(deleted.sort()).toEqual([82, 83]));
+  });
+
+  it("焦点在开关或按钮上按 Space 不切换选中行，列表行上仍可切换", async () => {
+    localStorage.setItem("liquimod_character_detail_view_mode", "list");
+    setViewport(1280);
+    mockedInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_mods") {
+        return [
+          makeMod({ id: 91, name: "Selected Mod", enabled: false }),
+          makeMod({ id: 92, name: "Focused Mod", enabled: false }),
+        ];
+      }
+      if (cmd === "set_mod_enabled") return undefined;
+      if (cmd === "get_characters") return [];
+      return null;
+    });
+    render(CharacterDetail, { props: baseProps() });
+    await waitFor(() => expect(screen.getAllByRole("switch").length).toBeGreaterThan(1));
+    const focusedSwitch = screen.getByRole("switch", { name: "启用 Focused Mod" });
+    focusedSwitch.focus();
+    await fireEvent.keyDown(focusedSwitch, { key: " " });
+    expect(mockedInvoke.mock.calls.filter((c) => c[0] === "set_mod_enabled")).toHaveLength(0);
+
+    await fireEvent.click(screen.getByRole("listitem", { name: "Selected Mod" }));
+    const row = screen.getByRole("listitem", { name: "Selected Mod" });
+    row.focus();
+    await fireEvent.keyDown(row, { key: " " });
+    expect(mockedInvoke).toHaveBeenCalledWith("set_mod_enabled", { id: 91, enabled: true });
   });
 });

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import {
     api,
     type CategoryDto,
@@ -7,7 +8,10 @@
     type ModKeyBindingDto,
     type ModImageDto,
   } from "$lib/api";
-  import { toast } from "$lib/toast.svelte";
+  import { toast, toastError } from "$lib/toast.svelte";
+  import { portraitVars } from "$lib/portraits";
+  import OrbitArt from "./OrbitArt.svelte";
+  import InlineNotice from "./InlineNotice.svelte";
   import Toggle from "./Toggle.svelte";
   import CategoryMenu from "./CategoryMenu.svelte";
   import { open } from "@tauri-apps/plugin-dialog";
@@ -19,12 +23,7 @@
     IconPencil,
     IconPackage,
     IconClose,
-    IconCheckCircle,
-    IconAlertTriangle,
-    IconInfo,
     IconKeyboard,
-    IconSparkles,
-    IconSidebar,
     IconLink,
     IconChevronRight,
     IconUpload,
@@ -37,6 +36,10 @@
     character,
     variantLocked = false,
     mutationLocked = false,
+    pending = false,
+    disabledReason = "",
+    overlay = false,
+    width = undefined,
     ontoggle,
     onrename,
     onuninstall,
@@ -51,6 +54,14 @@
     character?: CharacterSummary;
     variantLocked?: boolean;
     mutationLocked?: boolean;
+    /** 开关提交中：禁止重复提交 */
+    pending?: boolean;
+    /** 开关禁用原因（与后端一致），作为 title 提示 */
+    disabledReason?: string;
+    /** 窄窗或网格模式：以覆盖抽屉呈现 */
+    overlay?: boolean;
+    /** 详情面板宽度（像素）；省略时使用设计默认 clamp */
+    width?: number;
     ontoggle: (next: boolean) => void;
     onrename: (name: string) => Promise<boolean>;
     onuninstall: () => Promise<void>;
@@ -68,6 +79,10 @@
   let cancelled = $state(false);
   let isExternal = $derived(mod?.storage_kind === "external");
   let sourceOffline = $derived(isExternal && mod?.source_available === false);
+  let switchDisabled = $derived(sourceOffline || disabledReason !== "");
+  let switchTitle = $derived(sourceOffline ? "外部源离线" : disabledReason);
+  let failedThumb = $state<string | null>(null);
+  let hasThumb = $derived(Boolean(mod?.thumb) && failedThumb !== mod?.thumb);
 
   // 🖼️ 现代化大图画廊与 Lightbox 状态
   let lightboxOpen = $state(false);
@@ -89,7 +104,7 @@
   async function selectVariant(value: string | null) {
     if (!mod || busy || variantLocked || value === (mod.active_variant ?? null)) return;
     if (isExternal) {
-      toast("外部 Mod 为只读来源，不能在库内改写文件变体");
+      toastError("外部 Mod 为只读来源，不能在库内改写文件变体");
       return;
     }
     busy = true;
@@ -98,47 +113,63 @@
       onmodchange?.({ active_variant: value });
       toast(`已切换变体：${value || "默认资源"}`);
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
     }
   }
 
   // 当 mod 切换时自动重置面板内部状态并拉取热键绑定与内置图集
+  // 只以 modId 作为依赖：后台刷新产生同 id 的新对象时不重置正在进行的重命名/确认
+  // 回填数据前核对选中 ID，避免晚到的图片/按键响应串到别的 Mod
+  let modId = $derived(mod?.id ?? null);
   $effect(() => {
+    const id = modId;
+    let active = true;
     confirming = false;
     renaming = false;
     lightboxOpen = false;
     activeFallbackImage = null;
-    noteDraft = mod?.note || "";
-    if (mod) {
-      loadingKeys = true;
-      api.getModKeys(mod.id)
-        .then((res) => {
-          keys = res;
-        })
-        .catch(() => {
-          keys = [];
-        })
-        .finally(() => {
-          loadingKeys = false;
-        });
+    failedThumb = null;
+    keys = [];
+    images = [];
+    untrack(() => {
+      noteDraft = mod?.note || "";
+    });
 
-      loadingImages = true;
-      api.getModImages(mod.id)
-        .then((res) => {
-          images = res;
-        })
-        .catch(() => {
-          images = [];
-        })
-        .finally(() => {
-          loadingImages = false;
-        });
-    } else {
-      keys = [];
-      images = [];
+    if (id == null) {
+      loadingKeys = false;
+      loadingImages = false;
+      return;
     }
+
+    loadingKeys = true;
+    api.getModKeys(id)
+      .then((res) => {
+        if (active) keys = Array.isArray(res) ? res : [];
+      })
+      .catch(() => {
+        if (active) keys = [];
+      })
+      .finally(() => {
+        if (active) loadingKeys = false;
+      });
+
+    loadingImages = true;
+    api.getModImages(id)
+      .then((res) => {
+        if (active) images = Array.isArray(res) ? res : [];
+      })
+      .catch(() => {
+        if (active) images = [];
+      })
+      .finally(() => {
+        if (active) loadingImages = false;
+      });
+
+    return () => {
+      active = false;
+    };
   });
 
   $effect(() => {
@@ -213,8 +244,12 @@
 
   function onInputKeydown(e: KeyboardEvent) {
     if (e.key === "Enter") {
-      commitRename();
+      e.preventDefault();
+      e.stopPropagation();
+      void commitRename();
     } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
       cancelRename();
     }
   }
@@ -233,7 +268,7 @@
   async function openModFolder() {
     if (!mod) return;
     if (sourceOffline) {
-      toast("外部 Mod 源目录当前不可访问");
+      toastError("外部 Mod 源目录当前不可访问");
       return;
     }
     try {
@@ -246,7 +281,7 @@
   async function pickCustomCover() {
     if (!mod || busy) return;
     if (isExternal) {
-      toast("外部 Mod 为只读来源，不能写入自定义封面");
+      toastError("外部 Mod 为只读来源，不能写入自定义封面");
       return;
     }
     try {
@@ -264,7 +299,7 @@
         toast("已更换 Mod 封面");
       }
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
     }
@@ -273,7 +308,7 @@
   async function setCoverFromGallery(img: ModImageDto) {
     if (!mod || busy) return;
     if (isExternal) {
-      toast("外部 Mod 为只读来源，不能写入封面");
+      toastError("外部 Mod 为只读来源，不能写入封面");
       return;
     }
     busy = true;
@@ -284,7 +319,7 @@
       images = updatedImgs;
       toast(`已将「${img.filename}」设为 Mod 封面`);
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
     }
@@ -293,7 +328,7 @@
   async function resetCover() {
     if (!mod || busy) return;
     if (isExternal) {
-      toast("外部 Mod 为只读来源，不能修改封面");
+      toastError("外部 Mod 为只读来源，不能修改封面");
       return;
     }
     busy = true;
@@ -304,7 +339,7 @@
       images = updatedImgs;
       toast("已恢复 Mod 默认封面");
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
     }
@@ -489,315 +524,238 @@
 
 <svelte:window onkeydown={handleLightboxKeydown} />
 
-<div class="liquid-glass radius-panel p-7 flex flex-col gap-5 h-full min-h-0 overflow-y-auto">
+<div
+  class="lm-inspector"
+  class:lm-overlay={overlay}
+  style={width ? `width: ${width}px` : undefined}
+>
   {#if mod}
     {#if onclose}
-      <div class="flex items-center justify-between shrink-0 -mt-1 -mb-1">
-        <span class="text-xs font-semibold text-secondary tracking-wider">MOD 详情</span>
-        <button
-          type="button"
-          class="w-6 h-6 rounded-full flex items-center justify-center text-secondary hover:text-[var(--text)] hover:bg-[var(--item-hover)] cursor-pointer transition-all active:scale-95"
-          title="收起详情面板"
-          aria-label="收起详情面板"
-          onclick={onclose}
-        >
-          <IconClose size={13} />
+      <div class="lm-caption">
+        <h2>Mod 详情</h2>
+        <button type="button" class="lm-icon" title="关闭详情" aria-label="关闭详情" onclick={onclose}>
+          <IconClose size={15} />
         </button>
       </div>
     {/if}
-    <!-- 1. 大预览图展示区（带双层极光环境光与立体悬浮海报设计） -->
-    <div
-      class="group spotlight relative w-full h-[260px] min-h-[200px] max-h-[340px] radius-card overflow-hidden flex items-center justify-center p-3 shrink-0 cursor-pointer select-none"
-      style="box-shadow: inset 0 0 0 0.5px var(--glass-stroke), var(--glass-rim); background: var(--glass-tint)"
-      role="button"
-      tabindex="0"
-      aria-label="查看高清全屏大图"
-      onclick={openCoverLightbox}
-      onmousemove={handleSpotlightMove}
-      onkeydown={(e) => (e.key === "Enter" || e.key === " ") && openCoverLightbox()}
-    >
-      {#if mod.thumb}
-        <!-- 双层极光流体环境光背景（彻底消除死板灰色留白） -->
-        <img
-          src={mod.thumb}
-          alt=""
-          class="absolute inset-0 w-full h-full object-cover blur-3xl scale-150 opacity-65 saturate-150 brightness-90 pointer-events-none"
-          draggable="false"
-        />
-        <div class="absolute inset-0 bg-black/20 pointer-events-none"></div>
 
-        <!-- 主图主体（自适应居中悬浮立体卡片） -->
-        <img
-          src={mod.thumb}
-          alt={mod.name}
-          class="relative max-h-full max-w-full object-contain rounded-xl shadow-[0_12px_32px_rgba(0,0,0,0.45)] ring-1 ring-white/25 z-10 transition-all duration-300 group-hover:scale-[1.03] group-hover:shadow-[0_16px_40px_rgba(0,0,0,0.6)]"
-          draggable="false"
-        />
-        <!-- 状态角标 -->
-        <div class="absolute top-2.5 right-2.5 z-20">
-          <span
-            class="px-2.5 py-1 radius-pill text-xs font-semibold backdrop-blur-md shadow-sm transition-all"
-            style={mod.enabled
-              ? "background: rgba(34, 197, 94, 0.2); color: #22c55e; box-shadow: inset 0 0 0 0.5px rgba(34, 197, 94, 0.5)"
-              : "background: rgba(0, 0, 0, 0.4); color: rgba(255, 255, 255, 0.8)"}
-          >
-            {mod.enabled ? "已启用" : "未启用"}
-          </span>
-        </div>
+    <div class="lm-info">
+      {#if hasThumb}
+        <button type="button" class="lm-zoom" aria-label="放大预览" title="放大预览" onclick={openCoverLightbox}>
+          <div class="lm-art" style={portraitVars(character?.image)}>
+            <OrbitArt id={`lm-info-sky-${mod.id}`} />
+            <span class="lm-cameo">
+              <img
+                src={mod.thumb}
+                alt={mod.name}
+                draggable="false"
+                onerror={() => (failedThumb = mod.thumb)}
+              />
+            </span>
+          </div>
+        </button>
       {:else}
-        <div class="flex flex-col items-center gap-2 text-secondary opacity-60 z-10">
-          <IconFolder size={40} />
-          <span class="text-xs">暂无预览图</span>
+        <div class="lm-art lm-noart lm-info-noart" style={portraitVars(character?.image)}>
+          {#if isExternal}
+            <IconLink size={22} />
+          {:else}
+            <IconFolder size={22} />
+          {/if}
+          <span>暂无预览图</span>
         </div>
       {/if}
 
-      <!-- 悬浮操作栏（换封面 / 放大提示） -->
-      <div
-        class="absolute bottom-2.5 right-2.5 z-20 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity"
-        onclick={(e) => e.stopPropagation()}
-        onkeydown={(e) => e.stopPropagation()}
-        role="toolbar"
-        tabindex="-1"
-      >
-        <button
-          class="h-7 px-2.5 radius-pill text-xs font-medium backdrop-blur-md cursor-pointer flex items-center gap-1 shadow-sm transition-all hover:scale-105"
-          style="background: rgba(0,0,0,0.75); color: #fff"
-          title="从本地选择图片更换封面"
-          disabled={isExternal}
-          onclick={pickCustomCover}
-        >
-          <IconUpload size={12} />
-          本地封面
-        </button>
-        {#if mod.cover_image}
-          <button
-            class="h-7 px-2.5 radius-pill text-xs font-medium backdrop-blur-md cursor-pointer flex items-center gap-1 shadow-sm transition-all hover:scale-105"
-            style="background: rgba(0,0,0,0.75); color: #fff"
-            title="恢复默认封面探测"
-            disabled={isExternal}
-            onclick={resetCover}
-          >
-            <IconRefresh size={12} />
-            恢复默认
-          </button>
-        {/if}
-      </div>
-    </div>
-
-    <!-- 2. 标题、路径与启用开关 -->
-    <div class="flex items-start justify-between gap-3 shrink-0">
-      <div class="flex-1 min-w-0">
+      <div class="lm-modname">
         {#if renaming}
-          <div class="flex items-center gap-1.5">
+          <div class="flex items-center gap-1.5 flex-1 min-w-0">
             <input
               use:focusOn
               bind:value={draft}
               type="text"
-              class="glass radius-pill px-3 h-8 text-base font-bold flex-1 min-w-0 outline-none"
-              style="box-shadow: inset 0 0 0 1.5px var(--accent)"
+              aria-label={`新名字 ${mod.name}`}
+              class="lm-field"
               onkeydown={onInputKeydown}
               onblur={commitRename}
             />
             <button
-              class="glass radius-pill w-8 h-8 grid place-items-center text-xs cursor-pointer text-secondary shrink-0"
+              type="button"
+              class="lm-icon lm-outline"
               title="取消 (Esc)"
+              aria-label="取消重命名"
               onmousedown={(e) => e.preventDefault()}
               onclick={cancelRename}
             >
-              ✕
+              <IconClose size={14} />
             </button>
           </div>
         {:else}
-          <div class="flex items-center gap-2 group/title min-w-0">
-            <h2 class="text-[22px] leading-7 font-bold tracking-tight truncate select-text" title={mod.name}>
-              {mod.name}
-            </h2>
+          <div class="flex items-center gap-1.5 min-w-0">
+            <b title={mod.name}>{mod.name}</b>
             {#if isExternal}
-              <span
-                class="h-5 px-1.5 radius-pill inline-flex items-center shrink-0 text-[10px] font-semibold"
-                class:text-amber-500={sourceOffline}
-                class:text-[var(--accent)]={!sourceOffline}
-                style="background: var(--input-bg); box-shadow: inset 0 0 0 0.5px var(--glass-stroke)"
+              <small
+                class="lm-badge"
+                class:lm-warning={sourceOffline}
                 title={sourceOffline ? "外部源目录当前不可访问" : "直接连接外部文件夹，LiquiMod 不会复制或删除源文件"}
               >
-                {sourceOffline ? "源离线" : "外部"}
-              </span>
+                {sourceOffline ? "离线" : "外部"}
+              </small>
             {/if}
             <button
-              class="glass radius-pill w-8 h-8 grid place-items-center opacity-0 group-hover/title:opacity-100 transition-opacity text-secondary hover:text-[var(--text)] cursor-pointer shrink-0"
+              type="button"
+              class="lm-icon lm-titleedit"
               title={mutationLocked ? "游戏运行期间暂不支持重命名" : "重命名"}
               aria-label={`重命名 ${mod.name}`}
               disabled={mutationLocked}
               onclick={startRename}
             >
-              <IconPencil size={13} />
+              <IconPencil size={14} />
             </button>
           </div>
-          <div class="flex items-center gap-1.5 mt-1 min-w-0">
-            <p class="text-xs text-secondary truncate flex-1 min-w-0" title={mod.path}>
-              {mod.path}
-            </p>
+        {/if}
+        <div class="flex items-center gap-2 shrink-0">
+          <small class:lm-enabled={mod.enabled}>{mod.enabled ? "已启用" : "未启用"}</small>
+          <Toggle
+            checked={mod.enabled}
+            disabled={switchDisabled}
+            pending={pending}
+            title={switchTitle}
+            ariaLabel={`启用 ${mod.name}`}
+            onchange={(next) => ontoggle(next)}
+          />
+        </div>
+      </div>
+
+      {#if sourceOffline}
+        <div class="lm-info-notice">
+          <InlineNotice
+            tone="warn"
+            title="外部源目录暂时不可访问"
+            detail="恢复该目录或盘符后，Mod 才能再次启用。"
+          />
+        </div>
+      {/if}
+
+      {#if mod.variants && mod.variants.length > 0}
+        <section>
+          <h3>
+            <span>外观变体</span>
+            <small>{variantLocked ? "游戏运行期间不可切换" : isExternal ? "外部只读" : mod.enabled ? "禁用后可切换" : `${mod.variants.length} 个选项`}</small>
+          </h3>
+          <div class="lm-choices flex-wrap" role="group" aria-label="选择 Mod 变体">
+            {#each mod.variants as variant}
+              {@const active = (mod.active_variant ?? mod.variants[0]?.name) === variant.name}
+              <button
+                type="button"
+                class="lm-outline"
+                aria-pressed={active}
+                disabled={busy || pending || mod.enabled || variantLocked || isExternal}
+                title={variantLocked
+                  ? "游戏运行期间暂不支持切换 LiquiMod 文件变体"
+                  : isExternal
+                    ? "外部 Mod 为只读来源，不能在库内改写文件变体"
+                    : mod.enabled
+                      ? "请先禁用 Mod 后切换变体"
+                      : `切换到 ${variant.name}`}
+                onclick={() => selectVariant(variant.name)}
+              >
+                {variant.name}
+              </button>
+            {/each}
           </div>
-        {/if}
-      </div>
+          {#if variantLocked}
+            <p class="lm-hint">游戏运行期间暂不可切换文件变体；Mod 内部按键与 ModUI 不受影响。</p>
+          {:else if isExternal}
+            <p class="lm-hint">外部 Mod 为只读来源；变体请在源目录或游戏内 ModUI 中处理。</p>
+          {:else if mod.enabled}
+            <p class="lm-hint">已启用时暂不可切换，请先禁用后修改。</p>
+          {/if}
+        </section>
+      {/if}
 
-      <div class="shrink-0 flex items-center self-center">
-        <Toggle
-          checked={mod.enabled}
-          disabled={sourceOffline}
-          ariaLabel={`启用 ${mod.name}`}
-          onchange={(next) => ontoggle(next)}
-        />
-      </div>
-    </div>
+      <section>
+        <h3><span>信息</span></h3>
+        <div class="lm-kv"><span>来源</span><span>{isExternal ? (sourceOffline ? "外部源离线" : "外部目录 · 只读") : "LiquiMod 托管"}</span></div>
+        <div class="lm-kv"><span>文件</span><span>{mod.file_count < 0 ? "—" : `${mod.file_count} 个文件`}</span></div>
+        <div class="lm-kv"><span>占用体积</span><span>{fmtSize(mod.size_bytes)}</span></div>
+        <div class="lm-kv"><span>安装日期</span><span>{fmtDate(mod.installed_at)}</span></div>
+        <div class="lm-kv"><span>{mod.category_id == null ? "归属角色" : "所属分类"}</span><span title={currentCategoryName}>{currentCategoryName}</span></div>
+        <div class="lm-kv lm-kv-path"><span>路径</span><span title={mod.path}>{mod.path}</span></div>
+      </section>
 
-    {#if sourceOffline}
-      <div class="flex items-start gap-2 p-3 radius-card text-xs text-amber-600 dark:text-amber-300" style="background: color-mix(in srgb, var(--warning) 12%, transparent); box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--warning) 40%, transparent)">
-        <span class="text-sm leading-none">⚠</span>
-        <div class="min-w-0">
-          <p class="font-semibold">外部源目录暂时不可访问</p>
-          <p class="mt-0.5 opacity-85 break-all">恢复该目录或盘符后，Mod 才能再次启用。</p>
-        </div>
-      </div>
-    {/if}
-
-    {#if mod.variants && mod.variants.length > 0}
-      <div class="flex flex-col gap-2 p-3 radius-card shrink-0" style="box-shadow: inset 0 0 0 0.5px var(--glass-stroke); background: var(--glass-tint)">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-secondary">外观部件与变体</span>
-          <span class="text-[10px] text-secondary">{mod.variants.length} 个选项</span>
-        </div>
-        <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-label="选择 Mod 变体">
-          {#each mod.variants as variant}
-            <button
-              type="button"
-              role="radio"
-              aria-checked={(mod.active_variant ?? mod.variants[0]?.name) === variant.name}
-              disabled={busy || mod.enabled || variantLocked || isExternal}
-              class="radius-pill px-3 py-1.5 text-xs font-medium cursor-pointer transition-all disabled:cursor-not-allowed disabled:opacity-60"
-              style={(mod.active_variant ?? mod.variants[0]?.name) === variant.name
-                ? "background: var(--accent-fill); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent)"
-                : "background: var(--glass-tint); color: var(--text-secondary); box-shadow: inset 0 0 0 0.5px var(--glass-stroke)"}
-              title={variantLocked
-                ? "游戏运行期间暂不支持切换 LiquiMod 文件变体"
-                : isExternal
-                  ? "外部 Mod 为只读来源，不能在库内改写文件变体"
-                : mod.enabled
-                  ? "请先禁用 Mod 后切换变体"
-                  : `切换到 ${variant.name}`}
-              onclick={() => selectVariant(variant.name)}
-            >{variant.name}</button>
-          {/each}
-        </div>
-        {#if variantLocked}
-          <span class="text-[10px] text-secondary">游戏运行期间暂不可切换文件变体；Mod 内部按键与 ModUI 不受影响。</span>
-        {:else if isExternal}
-          <span class="text-[10px] text-secondary">外部 Mod 为只读来源；变体请在源目录或游戏内 ModUI 中处理。</span>
-        {:else if mod.enabled}
-          <span class="text-[10px] text-secondary">已启用时暂不可切换，请先禁用后修改。</span>
-        {/if}
-      </div>
-    {/if}
-    <!-- 3. 元数据信息网格（2x2 统计卡片） -->
-    <div class="grid grid-cols-2 gap-2.5 shrink-0">
-      <div class="p-3 radius-card flex flex-col gap-0.5" style="box-shadow: inset 0 0 0 0.5px var(--glass-stroke); background: var(--glass-tint)">
-        <span class="text-[11px] text-secondary font-medium">占用体积</span>
-        <span class="text-sm font-semibold">{fmtSize(mod.size_bytes)}</span>
-      </div>
-      <div class="p-3 radius-card flex flex-col gap-0.5" style="box-shadow: inset 0 0 0 0.5px var(--glass-stroke); background: var(--glass-tint)">
-        <span class="text-[11px] text-secondary font-medium">文件数量</span>
-        <span class="text-sm font-semibold">{mod.file_count < 0 ? "—" : `${mod.file_count} 个文件`}</span>
-      </div>
-      <div class="p-3 radius-card flex flex-col gap-0.5" style="box-shadow: inset 0 0 0 0.5px var(--glass-stroke); background: var(--glass-tint)">
-        <span class="text-[11px] text-secondary font-medium">安装日期</span>
-        <span class="text-sm font-semibold">{fmtDate(mod.installed_at)}</span>
-      </div>
-      <div class="p-3 radius-card flex flex-col gap-0.5" style="box-shadow: inset 0 0 0 0.5px var(--glass-stroke); background: var(--glass-tint)">
-        <span class="text-[11px] text-secondary font-medium">
-          {mod.category_id == null ? "归属角色" : "所属分类"}
-        </span>
-        <span class="text-sm font-semibold truncate" title={currentCategoryName}>
-          {currentCategoryName}
-        </span>
-      </div>
-    </div>
-
-    <!-- 4. 📝 Mod 备忘与备注 -->
-    <div class="flex flex-col gap-2 p-3.5 radius-card shrink-0" style="box-shadow: inset 0 0 0 0.5px var(--glass-stroke); background: var(--glass-tint)">
-      <div class="flex items-center justify-between">
-        <span class="text-xs font-semibold text-secondary flex items-center gap-1.5">
-          <IconPencil size={13} />
-          Mod 备忘 / 备注
-        </span>
-        {#if savingNote}
-          <span class="text-[10px] text-[var(--accent)] font-medium">已保存</span>
-        {:else}
-          <span class="text-[10px] text-secondary">失焦或回车自动保存</span>
-        {/if}
-      </div>
-      <textarea
-        bind:value={noteDraft}
-        placeholder="添加自定义备忘（如作者来源、特殊按键说明、注意事项等）..."
-        rows="2"
-        class="w-full bg-[var(--input-bg)] radius-card p-2.5 text-xs text-[var(--text)] placeholder:text-secondary/60 outline-none resize-none focus:ring-1 focus:ring-[var(--accent)] transition-all"
-        onblur={saveNote}
-        onkeydown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey) {
-            e.preventDefault();
-            saveNote();
-            (e.target as HTMLElement).blur();
-          }
-        }}
-      ></textarea>
-    </div>
-
-    <!-- 5. 🖼️ Mod 内置图集画廊（全量子目录自动递归检索） -->
-    <div class="flex flex-col gap-2 p-3.5 radius-card shrink-0" style="box-shadow: inset 0 0 0 0.5px var(--glass-stroke); background: var(--glass-tint)">
-      <div class="flex items-center justify-between">
-        <span class="text-xs font-semibold text-secondary flex items-center gap-1.5">
-          <IconFolder size={13} />
-          内置图集画廊 {loadingImages ? "（扫描中…）" : `(${images.length})`}
-        </span>
-        {#if images.length > 0}
-          <span class="text-[10px] text-secondary">点击查看高清大图 / 滚轮缩放</span>
-        {/if}
-      </div>
-
-      {#if images.length > 0}
-        <div class="grid grid-cols-4 gap-2 mt-1">
-          {#each images as img, i (img.relative_path || `${img.filename}_${i}`)}
-            <div
-              class="group/img relative aspect-square radius-card overflow-hidden cursor-pointer select-none"
-              style="box-shadow: inset 0 0 0 0.5px var(--glass-stroke); background: rgba(0,0,0,0.03)"
-              role="button"
-              tabindex="0"
-              title={`${img.filename}${img.width && img.height ? ` (${img.width}×${img.height})` : ""} - 点击放大查看`}
-              onclick={() => openLightboxByIndex(i)}
-              onkeydown={(e) => (e.key === "Enter" || e.key === " ") && openLightboxByIndex(i)}
-            >
-              <img src={img.data_url} alt={img.filename} class="w-full h-full object-cover transition-transform group-hover/img:scale-105" />
-
-              <!-- 当前封面角标 -->
-              {#if img.is_cover}
-                <div class="absolute top-1 left-1 z-10">
-                  <span class="text-[9px] px-1.5 py-0.5 radius-pill font-bold bg-amber-500 text-black shadow-md flex items-center gap-0.5">
-                    ★ 封面
-                  </span>
-                </div>
-              {/if}
-
-              <!-- 悬停信息浮层 -->
-              <div class="absolute inset-0 bg-black/60 opacity-0 group-hover/img:opacity-100 transition-opacity flex flex-col justify-between p-1.5 z-20">
-                <span class="text-[9px] text-white font-mono truncate">{img.filename}</span>
-                <div class="flex items-center justify-between gap-1">
-                  {#if img.width && img.height}
-                    <span class="text-[8px] text-white/70 font-mono">{img.width}×{img.height}</span>
+      <section>
+        <h3>
+          <span>切换按键</span>
+          <small>{loadingKeys ? "扫描中…" : keys.length > 0 ? `${keys.length} 组按键` : ""}</small>
+        </h3>
+        {#if keys.length > 0}
+          <div class="flex flex-col gap-1.5">
+            {#each keys as k, i (`${k.section}_${k.key}_${i}`)}
+              <div class="lm-kv lm-keyrow">
+                <span class="lm-keyinfo">
+                  {#if k.variable}
+                    <b title={`控制变量：${k.variable}`}>{k.variable}</b>
+                    {#if k.comment && k.comment !== k.variable}<small>{k.comment}</small>{/if}
+                  {:else if k.comment}
+                    <b>{k.comment}</b><small>({k.section})</small>
                   {:else}
-                    <span></span>
+                    <b>{k.section}</b>
                   {/if}
+                  {#if k.steps}<small>{k.steps} 档</small>{/if}
+                </span>
+                <span class="lm-keycaps">
+                  <kbd>{k.formatted_key}</kbd>
+                  {#if k.formatted_back}<span>/</span><kbd>{k.formatted_back}</kbd>{/if}
+                </span>
+              </div>
+            {/each}
+          </div>
+        {:else if !loadingKeys}
+          <p class="lm-hint">此 Mod 为静态外观，未配置 INI 动态切换热键。</p>
+        {/if}
+      </section>
+
+      <section>
+        <h3><span>备注</span><small>{savingNote ? "保存中…" : "失焦或回车自动保存"}</small></h3>
+        <textarea
+          bind:value={noteDraft}
+          aria-label="备注"
+          rows="3"
+          placeholder="添加作者、来源或使用说明…"
+          onblur={saveNote}
+          onkeydown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              saveNote();
+              (e.target as HTMLElement).blur();
+            }
+          }}
+        ></textarea>
+      </section>
+
+      <section>
+        <h3>
+          <span>内置图集</span>
+          <small>{loadingImages ? "扫描中…" : `${images.length} 张`}</small>
+        </h3>
+        {#if images.length > 0}
+          <div class="lm-gallerygrid">
+            {#each images as img, i (img.relative_path || `${img.filename}_${i}`)}
+              <div
+                class="lm-thumb group/img"
+                role="button"
+                tabindex="0"
+                title={`${img.filename}${img.width && img.height ? ` (${img.width}×${img.height})` : ""} - 点击放大查看`}
+                onclick={() => openLightboxByIndex(i)}
+                onkeydown={(e) => (e.key === "Enter" || e.key === " ") && openLightboxByIndex(i)}
+              >
+                <img src={img.data_url} alt={img.filename} draggable="false" />
+                {#if img.is_cover}<span class="lm-thumbcover">★ 封面</span>{/if}
+                <div class="lm-thumbhover">
+                  <span class="lm-thumbname">{img.filename}</span>
                   {#if !img.is_cover && !isExternal}
                     <button
-                      class="radius-pill text-[9px] py-0.5 px-1.5 bg-white text-black font-semibold shadow hover:scale-105 transition-transform"
+                      type="button"
+                      class="lm-thumbset"
                       onclick={(e) => {
                         e.stopPropagation();
                         setCoverFromGallery(img);
@@ -808,140 +766,65 @@
                   {/if}
                 </div>
               </div>
-            </div>
-          {/each}
-        </div>
-      {:else if !loadingImages}
-        <div class="flex flex-col items-center justify-center py-4 text-secondary/60 gap-1 select-none">
-          <p class="text-xs">该 Mod 目录内暂无其他图片</p>
-          <button
-            class="text-[11px] text-[var(--accent)] hover:underline cursor-pointer"
-            disabled={isExternal}
-            onclick={pickCustomCover}
-          >
-            从本地选择一张封面
-          </button>
-        </div>
-      {/if}
-    </div>
-
-    <!-- 6. 🎮 动态切换热键模块 -->
-    <div class="flex flex-col gap-2 p-3.5 radius-card shrink-0" style="box-shadow: inset 0 0 0 0.5px var(--glass-stroke); background: var(--glass-tint)">
-      <div class="flex items-center justify-between">
-        <span class="text-xs font-semibold text-secondary flex items-center gap-1.5">
-          <IconKeyboard size={13} />
-          动态切换热键
-        </span>
-        {#if loadingKeys}
-          <span class="text-[11px] text-secondary">扫描中…</span>
-        {:else if keys.length > 0}
-          <span class="text-[11px] text-secondary font-medium">{keys.length} 组按键</span>
+            {/each}
+          </div>
+        {:else if !loadingImages}
+          <p class="lm-hint">该 Mod 目录内暂无其他图片</p>
         {/if}
-      </div>
-
-      {#if keys.length > 0}
-        <div class="flex flex-col gap-1.5 mt-1">
-          {#each keys as k, i (`${k.section}_${k.key}_${i}`)}
-            <div class="flex items-center justify-between gap-2 text-xs py-1.5 px-2.5 rounded-lg transition-colors hover:bg-[var(--item-hover)]" style="background: var(--input-bg)">
-              <div class="flex items-center gap-1.5 min-w-0 flex-1">
-                {#if k.variable}
-                  <span class="font-mono font-bold text-[var(--accent)] text-[12px] truncate" title={`控制变量：${k.variable}`}>
-                    {k.variable}
-                  </span>
-                  {#if k.comment && k.comment !== k.variable}
-                    <span class="text-secondary text-[11px] truncate opacity-90">
-                      {k.comment}
-                    </span>
-                  {/if}
-                {:else if k.comment}
-                  <span class="font-semibold text-[var(--text)] truncate">{k.comment}</span>
-                  <span class="text-secondary text-[10px] font-mono opacity-60 truncate">({k.section})</span>
-                {:else}
-                  <span class="font-mono font-semibold text-[var(--text)] truncate">{k.section}</span>
-                {/if}
-                {#if k.steps}
-                  <span class="text-[10px] text-secondary px-1.5 py-0.2 rounded-full shrink-0 font-medium" style="box-shadow: inset 0 0 0 0.5px var(--glass-stroke)">
-                    {k.steps} 档
-                  </span>
-                {/if}
-              </div>
-              <div class="flex items-center gap-1 shrink-0 font-mono font-semibold">
-                <span class="px-2 py-0.5 radius-pill text-[11px] accent-fill accent-text shadow-sm tracking-tight">
-                  {k.formatted_key}
-                </span>
-                {#if k.formatted_back}
-                  <span class="text-secondary text-[10px]">/</span>
-                  <span class="px-2 py-0.5 radius-pill text-[11px] accent-fill accent-text shadow-sm tracking-tight">
-                    {k.formatted_back}
-                  </span>
-                {/if}
-              </div>
-            </div>
-          {/each}
+        <div class="flex flex-wrap items-center gap-2 mt-2.5">
+          <button type="button" class="lm-outline" title="从本地选择图片更换封面" disabled={isExternal || busy} onclick={pickCustomCover}>
+            <IconUpload size={13} />
+            <span>本地封面</span>
+          </button>
+          {#if mod.cover_image}
+            <button type="button" class="lm-outline" title="恢复默认封面探测" disabled={isExternal || busy} onclick={resetCover}>
+              <IconRefresh size={13} />
+              <span>恢复默认</span>
+            </button>
+          {/if}
         </div>
-      {:else}
-        <p class="text-xs text-secondary py-1">此 Mod 为静态外观，未配置 INI 动态切换热键。</p>
-      {/if}
+      </section>
     </div>
 
-    <!-- 7. 快捷操作工具栏 -->
-    <div class="flex flex-col gap-2 mt-auto pt-4 border-t border-[var(--glass-stroke)] shrink-0">
-      {#if confirming}
-        <div class="p-3 rounded-xl flex flex-col gap-2" style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3)">
-          <p class="text-xs text-red-500 font-medium">{isExternal ? "确定要断开此外部 Mod 吗？源文件不会被删除。" : "确定要彻底卸载此 Mod 吗？所有相关文件将被物理删除。"}</p>
-          <div class="flex items-center gap-2 justify-end">
-            <button
-              class="radius-pill h-8 px-3.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-50 transition-all active:scale-95 shadow-sm"
-              style="background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%); box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.4), 0 4px 12px rgba(239, 68, 68, 0.35);"
-              disabled={busy}
-              onclick={confirmUninstall}
-            >
-              {isExternal ? "确认断开" : "确定删除"}
-            </button>
-            <button
-              class="glass-liquid-btn h-8 px-3.5 text-xs font-medium cursor-pointer transition-all active:scale-95"
-              onclick={() => (confirming = false)}
-            >
-              取消
-            </button>
-          </div>
-        </div>
-      {:else}
-        <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <CategoryMenu {categories} current={mod.category_id} label="移到分类" onpick={(catId: number | null) => onmove(catId)} />
-            <button
-              class="glass-liquid-btn h-8 px-3 text-xs text-secondary hover:text-[var(--text)] cursor-pointer flex items-center gap-1.5 transition-all active:scale-95"
-              title="在文件资源管理器中打开"
-              disabled={sourceOffline}
-              onclick={openModFolder}
-            >
-              <IconFolderOpen size={13} />
-              <span>打开目录</span>
-            </button>
-          </div>
-          <button
-            class="glass-liquid-btn-danger h-8 px-3 text-xs font-semibold cursor-pointer transition-all active:scale-95 flex items-center gap-1.5 z-10"
-            title={mutationLocked ? `游戏运行期间暂不支持${isExternal ? "断开连接" : "卸载"}` : (isExternal ? "断开外部连接（不删除源文件）" : "彻底删除此 Mod")}
-            aria-label={`卸载 ${mod.name}`}
-            disabled={mutationLocked}
-            onclick={() => (confirming = true)}
-          >
-            <IconTrash size={13} />
-            <span>{isExternal ? "断开连接" : "卸载"}</span>
+    {#if confirming}
+      <footer class="lm-confirm">
+        <p>{isExternal ? "确定要断开此外部 Mod 吗？源文件不会被删除。" : "确定要彻底卸载此 Mod 吗？所有相关文件将被物理删除。"}</p>
+        <div class="flex items-center gap-2 justify-end">
+          <button type="button" class="lm-outline" onclick={() => (confirming = false)}>取消</button>
+          <button type="button" class="lm-solid" disabled={busy} onclick={confirmUninstall}>
+            {isExternal ? "确认断开" : "确定删除"}
           </button>
         </div>
-      {/if}
-    </div>
+      </footer>
+    {:else}
+      <footer>
+        <div class="flex items-center gap-1.5">
+          <CategoryMenu {categories} current={mod.category_id} label={`移到分类 ${mod.name}`} showLabel onpick={(catId: number | null) => onmove(catId)} />
+          <button type="button" class="lm-outline" title="在文件资源管理器中打开" disabled={sourceOffline} onclick={openModFolder}>
+            <IconFolderOpen size={14} />
+            <span>打开目录</span>
+          </button>
+        </div>
+        <button
+          type="button"
+          class="lm-plain lm-danger"
+          title={mutationLocked ? `游戏运行期间暂不支持${isExternal ? "断开连接" : "卸载"}` : (isExternal ? "断开外部连接（不删除源文件）" : "彻底删除此 Mod")}
+          aria-label={`卸载 ${mod.name}`}
+          disabled={mutationLocked || pending}
+          onclick={() => (confirming = true)}
+        >
+          <IconTrash size={14} />
+          <span>{isExternal ? "断开连接" : "卸载"}</span>
+        </button>
+      </footer>
+    {/if}
   {:else}
-    <!-- 空状态提示 -->
-    <div class="flex flex-col items-center justify-center flex-1 text-secondary gap-3 py-16 select-none opacity-60">
-      <IconPackage size={44} />
-      <p class="text-sm font-medium">未选中 Mod</p>
+    <div class="lm-empty lm-inspector-empty">
+      <IconPackage size={40} />
+      <h2>未选中 Mod</h2>
     </div>
   {/if}
 </div>
-
 <!-- 🌟 现代专业级画廊 Lightbox 查看器（纯暗房影院模式，亮/暗主题完全一致） -->
 {#if lightboxOpen}
   {@const currentImg = currentActiveImage}
@@ -1134,3 +1017,160 @@
     </div>
   {/if}
 {/if}
+
+<style>
+  .lm-inspector.lm-overlay {
+    max-width: 100%;
+  }
+  .lm-inspector:not(.lm-overlay) {
+    max-width: calc(100% - 280px);
+  }
+  .lm-info-noart {
+    margin-bottom: 14px;
+    padding: 26px 0;
+  }
+  .lm-info-notice {
+    margin-top: 12px;
+  }
+  .lm-titleedit {
+    width: 26px;
+    height: 26px;
+    opacity: 0;
+    color: var(--lm-sub);
+    flex: none;
+  }
+  .lm-modname:hover .lm-titleedit,
+  .lm-modname:focus-within .lm-titleedit {
+    opacity: 1;
+  }
+  .lm-hint {
+    margin-top: 8px;
+    font-size: 12px;
+    color: var(--lm-sub);
+    line-height: 1.5;
+  }
+  .lm-kv-path span:last-child {
+    max-width: 62%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lm-keyrow {
+    align-items: center;
+    margin-bottom: 0;
+    padding: 6px 8px;
+    border-radius: 7px;
+    background: var(--lm-hover);
+  }
+  .lm-keyinfo {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1;
+    color: var(--lm-ink);
+  }
+  .lm-keyinfo b {
+    font-size: 12px;
+    font-family: ui-monospace, "Cascadia Mono", monospace;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lm-keyinfo small {
+    font-size: 11px;
+    color: var(--lm-sub);
+    white-space: nowrap;
+  }
+  .lm-keycaps {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+  }
+  .lm-gallerygrid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .lm-thumb {
+    position: relative;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: 8px;
+    cursor: pointer;
+    background: var(--lm-hover);
+    box-shadow: inset 0 0 0 1px var(--lm-line);
+  }
+  .lm-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .lm-thumbcover {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    font-size: 9px;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 99px;
+    background: var(--lm-warn);
+    color: var(--lm-canvas);
+  }
+  .lm-thumbhover {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 4px;
+    background: #000a;
+    opacity: 0;
+    transition: opacity 0.14s;
+  }
+  .lm-thumb:hover .lm-thumbhover,
+  .lm-thumb:focus-within .lm-thumbhover {
+    opacity: 1;
+  }
+  .lm-thumbname {
+    font-size: 9px;
+    color: white;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lm-thumbset {
+    align-self: flex-end;
+    font-size: 9px;
+    padding: 2px 6px;
+    border-radius: 99px;
+    background: white;
+    color: #111;
+    font-weight: 600;
+  }
+  .lm-confirm {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .lm-confirm p {
+    font-size: 12px;
+    color: var(--lm-bad);
+    line-height: 1.5;
+  }
+  .lm-inspector-empty {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 24px;
+    color: var(--lm-sub);
+  }
+  .lm-inspector-empty h2 {
+    color: var(--lm-sub);
+  }
+</style>

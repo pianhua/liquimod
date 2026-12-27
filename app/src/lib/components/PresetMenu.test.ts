@@ -56,6 +56,7 @@ describe("PresetMenu", () => {
     await fireEvent.click(screen.getByText("日常出战"));
     expect(api.applyPreset).toHaveBeenCalledWith(1, "日常出战");
     await waitFor(() => expect(onapplied).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByText("日常出战")).toBeNull());
   });
 
   it("游戏运行期间禁用应用但仍可查看预设", async () => {

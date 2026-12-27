@@ -6,11 +6,14 @@
     categories,
     current,
     label,
+    showLabel = false,
     onpick,
   }: {
     categories: CategoryDto[];
     current: number | null;
     label: string;
+    /** 在按钮上显示可见文字标签（用于详情面板等非紧凑操作区）。 */
+    showLabel?: boolean;
     onpick: (id: number | null) => void;
   } = $props();
 
@@ -31,43 +34,89 @@
   }}
 />
 
-<div class="relative">
+<div class="relative lm-catmenu">
   <button
-    class="glass radius-pill w-8 h-8 grid place-items-center cursor-pointer"
+    type="button"
+    class="lm-outline"
+    class:lm-icon={!showLabel}
     aria-label={label}
     title="移到分类"
     aria-expanded={open}
+    aria-haspopup="menu"
     onclick={() => (open = !open)}
   >
-    <IconFolderPlus size={13} />
+    <IconFolderPlus size={14} />
+    {#if showLabel}<span>分类</span>{/if}
   </button>
   {#if open}
     <button
-      class="fixed inset-0 z-40 cursor-default bg-transparent"
+      type="button"
+      class="lm-catbackdrop"
       aria-label="关闭分类菜单"
       tabindex="-1"
       onclick={() => (open = false)}
     ></button>
-    <div class="glass-floating radius-panel absolute right-0 top-9 z-50 w-44 p-1.5 flex flex-col gap-0.5">
+    <div class="lm-popover lm-catpop" role="menu" aria-label="移到分类">
       <button
-        class="text-left text-sm px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors hover:bg-[var(--glass-stroke)] flex items-center justify-between"
+        type="button"
+        role="menuitemradio"
+        aria-checked={current === null}
+        class="lm-option"
+        class:lm-chosen={current === null}
         onclick={() => pick(null)}
       >
         <span>角色（默认）</span>
-        {#if current === null}<IconCheckCircle size={13} class="text-[var(--accent)]" />{/if}
+        {#if current === null}
+          <IconCheckCircle size={15} />
+        {/if}
       </button>
       {#each categories as c (c.id)}
         <button
-          class="text-left text-sm px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors hover:bg-[var(--glass-stroke)] flex items-center justify-between"
+          type="button"
+          role="menuitemradio"
+          aria-checked={current === c.id}
+          class="lm-option"
+          class:lm-chosen={current === c.id}
           onclick={() => pick(c.id)}
         >
           <span class="truncate">{c.name}</span>
-          {#if current === c.id}<IconCheckCircle size={13} class="text-[var(--accent)]" />{/if}
+          {#if current === c.id}
+            <IconCheckCircle size={15} />
+          {/if}
         </button>
       {/each}
       {#if categories.length === 0}
-        <p class="text-xs text-secondary px-2.5 py-1.5">还没有自定义分类，在左侧边栏底部新建</p>
+        <p class="text-xs text-secondary px-2.5 py-2" style="color: var(--lm-sub)">还没有自定义分类，在左侧边栏底部新建</p>
       {/if}
     </div>
   {/if}
 </div>
+
+<style>
+  .lm-catmenu {
+    display: inline-flex;
+  }
+  .lm-catbackdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: transparent;
+    cursor: default;
+  }
+  .lm-catpop {
+    position: absolute;
+    right: 0;
+    top: 38px;
+    z-index: 50;
+    min-width: 168px;
+  }
+  .lm-catpop .lm-option {
+    justify-content: flex-start;
+  }
+  .lm-catpop .lm-option.lm-chosen :global(svg) {
+    margin-left: auto;
+    color: var(--lm-accent);
+    width: 15px;
+    height: 15px;
+  }
+</style>

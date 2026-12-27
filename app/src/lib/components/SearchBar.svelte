@@ -1,15 +1,52 @@
 <script lang="ts">
-  import { IconSearch } from "$lib/components/icons";
+  import { IconSearch, IconClose } from "$lib/components/icons";
 
-  let { value = $bindable("") }: { value: string } = $props();
+  let {
+    value = $bindable(""),
+    placeholder = "搜索",
+    label,
+  }: {
+    value?: string;
+    placeholder?: string;
+    label?: string;
+  } = $props();
+
+  let inputEl = $state<HTMLInputElement | null>(null);
 </script>
 
-<div class="glass radius-pill flex items-center gap-2 pl-3.5 pr-4 h-9 w-full">
-  <IconSearch size={13} class="shrink-0 text-secondary" />
+<label class="lm-search" data-tauri-drag-region="false">
+  <IconSearch />
   <input
+    bind:this={inputEl}
     bind:value
     type="search"
-    placeholder="搜索…"
-    class="flex-1 min-w-0 bg-transparent outline-none text-sm placeholder:text-[var(--text-secondary)]"
+    autocomplete="off"
+    {placeholder}
+    aria-label={label ?? placeholder}
+    onkeydown={(e) => {
+      if (e.key !== "Escape") return;
+      if (value) {
+        value = "";
+        e.stopPropagation();
+      } else {
+        inputEl?.blur();
+      }
+    }}
   />
-</div>
+  {#if value}
+    <button
+      type="button"
+      class="lm-icon"
+      aria-label="清空搜索"
+      title="清空搜索"
+      onclick={() => {
+        value = "";
+        inputEl?.focus();
+      }}
+    >
+      <IconClose />
+    </button>
+  {:else}
+    <kbd>Ctrl F</kbd>
+  {/if}
+</label>

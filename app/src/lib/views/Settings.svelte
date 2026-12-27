@@ -10,42 +10,100 @@
     type CorePackageStatusDto,
   } from "$lib/api";
   import { applyTheme } from "$lib/theme";
-  import { toast } from "$lib/toast.svelte";
+  import { toast, toastError } from "$lib/toast.svelte";
   import { open } from "@tauri-apps/plugin-dialog";
-  import Toggle from "$lib/components/Toggle.svelte";
+  import PageHeading from "$lib/components/PageHeading.svelte";
+  import Dialog from "$lib/components/Dialog.svelte";
+  import AboutPanel from "$lib/components/AboutPanel.svelte";
+  import MenuPopover, { type MenuOption } from "$lib/components/MenuPopover.svelte";
   import {
-    IconArrowLeft,
-    IconSun,
-    IconMoon,
-    IconMonitor,
+    IconSliders,
+    IconGamepad,
     IconFolder,
     IconFolderOpen,
-    IconShieldCheck,
-    IconArrowRightLeft,
-    IconBroom,
-    IconLock,
+    IconRefresh,
     IconKey,
+    IconSparkles,
+    IconSearch,
     IconClose,
     IconCheckCircle,
     IconAlertTriangle,
     IconInfo,
-    IconRefresh,
-    IconKeyboard,
-    IconPackage,
-    IconLink,
-    IconSearch,
-    IconSparkles,
+    IconChevronDown,
+    IconChevronRight,
   } from "$lib/components/icons";
+
+  type TabId = "通用" | "游戏与核心" | "存储与外部源" | "更新与网络" | "解压密码" | "关于";
+
+  const tabs: { id: TabId; icon: typeof IconSliders }[] = [
+    { id: "通用", icon: IconSliders },
+    { id: "游戏与核心", icon: IconGamepad },
+    { id: "存储与外部源", icon: IconFolder },
+    { id: "更新与网络", icon: IconRefresh },
+    { id: "解压密码", icon: IconKey },
+    { id: "关于", icon: IconSparkles },
+  ];
 
   let {
     config,
     onback,
     onchanged,
+    openTab,
+    ondiagnose,
+    onworkmode,
+    gameRunning = false,
   }: {
     config: ConfigDto | null;
     onback: () => void;
     onchanged: () => void;
+    /** 可选：外部请求切换到指定标签页（id 为中文标签名，seq 变化时生效）。 */
+    openTab?: { id: string; seq: number };
+    /** 可选：前往诊断中心；未提供时不显示该行。 */
+    ondiagnose?: () => void;
+    /** 可选：切换工作模式；未提供时不显示该行。 */
+    onworkmode?: (mode: "play" | "dev") => void;
+    /** 游戏运行中：工作模式行禁用。 */
+    gameRunning?: boolean;
   } = $props();
+
+  let activeTab = $state<TabId>("通用");
+  let appVersion = $state("");
+
+  let modeAnchor = $state<HTMLElement | null>(null);
+  let modeMenuOpen = $state(false);
+
+  const modeOptions = $derived.by((): MenuOption[] => [
+    {
+      id: "play",
+      label: "游玩模式",
+      chosen: (config?.work_mode ?? "play") === "play",
+      action: () => onworkmode?.("play"),
+    },
+    {
+      id: "dev",
+      label: "抓取模式",
+      chosen: config?.work_mode === "dev",
+      action: () => onworkmode?.("dev"),
+    },
+  ]);
+
+  function openModeMenu(el: HTMLElement) {
+    if (modeMenuOpen && modeAnchor === el) {
+      modeMenuOpen = false;
+      return;
+    }
+    modeAnchor = el;
+    modeMenuOpen = true;
+  }
+
+  $effect(() => {
+    const req = openTab;
+    if (!req) return;
+    void req.seq;
+    if (tabs.some((t) => t.id === req.id)) {
+      activeTab = req.id as TabId;
+    }
+  });
 
   let passwords = $state<string[]>([]);
   let newPassword = $state("");
@@ -61,6 +119,9 @@
   let storageBusy = $state(false);
   let coreStatuses = $state<CorePackageStatusDto[]>([]);
   let sourceBusy = $state(false);
+  let migrateTarget = $state<string | null>(null);
+  let migrateConfirmOpen = $state(false);
+  let cleanupConfirmOpen = $state(false);
 
   onMount(() => {
     let unlistenProgress: (() => void) | undefined;
@@ -69,7 +130,7 @@
       try {
         passwords = await api.listPasswords();
       } catch (e) {
-        toast(String(e));
+        toastError(String(e));
       }
       try {
         logText = await api.readLog();
@@ -110,6 +171,18 @@
     };
   });
 
+  onMount(() => {
+    if (!isTauri()) return;
+    (async () => {
+      try {
+        const { getVersion } = await import("@tauri-apps/api/app");
+        appVersion = await getVersion();
+      } catch {
+        appVersion = "";
+      }
+    })();
+  });
+
   let catNameDraft = $state("");
 
   $effect(() => {
@@ -122,7 +195,7 @@
       applyTheme(c.theme);
       onchanged();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -134,7 +207,7 @@
       toast("已更新分类名称");
       onchanged();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -143,7 +216,7 @@
       await api.setAutoEnable(next);
       onchanged();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -152,7 +225,7 @@
       await api.setWarnMultipleMods(next);
       onchanged();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -160,7 +233,7 @@
     try {
       logText = await api.readLog();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -179,14 +252,14 @@
       await navigator.clipboard.writeText(formatLog(logText));
       toast("日志已复制");
     } catch {
-      toast("复制失败");
+      toastError("复制失败");
     }
   }
 
   async function addModSource() {
     if (sourceBusy) return;
     if (!isTauri()) {
-      toast("浏览器预览不支持原生目录选择，请在桌面版操作");
+      toastError("浏览器预览不支持原生目录选择，请在桌面版操作");
       return;
     }
     try {
@@ -197,7 +270,7 @@
       toast("外部 Mod 源已连接；源文件不会被复制或删除");
       onchanged();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       sourceBusy = false;
     }
@@ -211,7 +284,7 @@
       toast("已解除外部 Mod 源连接，源文件未删除");
       onchanged();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       sourceBusy = false;
     }
@@ -241,41 +314,50 @@
     try {
       storageInfo = await api.getStorageInfo();
     } catch (e) {
-      toast(`读取存储信息失败：${e}`);
+      toastError(`读取存储信息失败：${e}`);
     }
   }
 
   async function pickStorageRoot() {
     if (storageBusy) return;
     if (!isTauri()) {
-      toast("浏览器预览不支持原生目录选择，请在桌面版操作");
+      toastError("浏览器预览不支持原生目录选择，请在桌面版操作");
       return;
     }
     try {
       const path = await open({ directory: true, title: "选择 LiquiMod 数据存储盘符或文件夹" });
       if (typeof path !== "string" || !path.trim()) return;
-      const confirmed = window.confirm(
-        `将把 LiquiMod 核心仓库复制到：\n${path}\n\n旧仓库会暂时保留，确认迁移完成后可在此页面手动清理。继续吗？`,
-      );
-      if (!confirmed) return;
-      storageBusy = true;
+      migrateTarget = path;
+      migrateConfirmOpen = true;
+    } catch (e) {
+      toastError(`存储迁移失败：${e}`);
+    }
+  }
+
+  async function confirmMigrateStorage() {
+    const path = migrateTarget;
+    migrateTarget = null;
+    if (!path || storageBusy) return;
+    storageBusy = true;
+    try {
       const result = await api.migrateStorage(path);
       toast(`存储迁移完成：已复制 ${result.copied_files} 个文件（${formatBytes(result.copied_bytes)}）`);
       await loadStorageInfo();
       onchanged();
     } catch (e) {
-      toast(`存储迁移失败：${e}`);
+      toastError(`存储迁移失败：${e}`);
     } finally {
       storageBusy = false;
     }
   }
 
-  async function cleanupPreviousStorage() {
+  function requestCleanupPreviousStorage() {
     if (storageBusy || !storageInfo?.previous_library_root) return;
-    const confirmed = window.confirm(
-      `确定删除旧仓库吗？\n${storageInfo.previous_library_root}\n\n此操作只会清理已经完成迁移的旧 LiquiMod 仓库，不会影响当前仓库。`,
-    );
-    if (!confirmed) return;
+    cleanupConfirmOpen = true;
+  }
+
+  async function confirmCleanupPreviousStorage() {
+    if (storageBusy) return;
     storageBusy = true;
     try {
       const bytes = await api.cleanupPreviousLibrary();
@@ -287,7 +369,7 @@
       await loadStorageInfo();
       onchanged();
     } catch (e) {
-      toast(`清理旧仓库失败：${e}`);
+      toastError(`清理旧仓库失败：${e}`);
     } finally {
       storageBusy = false;
     }
@@ -295,7 +377,7 @@
 
   async function pickExe(which: "game") {
     if (!isTauri()) {
-      toast("浏览器预览不支持原生文件选择，请在桌面版操作");
+      toastError("浏览器预览不支持原生文件选择，请在桌面版操作");
       return;
     }
     try {
@@ -311,7 +393,7 @@
         onchanged();
       }
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -323,7 +405,7 @@
       toast(`全库扫描完成：新增 ${res.added} 个，移除 ${res.removed} 个`);
       onchanged();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
     }
@@ -336,7 +418,7 @@
       const count = await api.cleanCache();
       toast(`已清理 ${count} 个无用封面缓存`);
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
     }
@@ -351,7 +433,7 @@
       toast("Mod 部署已重新对账");
       onchanged();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
     }
@@ -361,7 +443,7 @@
     try {
       await api.openWebView2Download();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -371,22 +453,8 @@
       await navigator.clipboard.writeText(diagStatus.defender_command);
       toast("Defender 排除命令已复制");
     } catch {
-      toast("复制失败，请手动选择命令");
+      toastError("复制失败，请手动选择命令");
     }
-  }
-
-  function checkTone(state: string): string {
-    if (state === "pass") return "text-emerald-500";
-    if (state === "fail") return "text-red-500";
-    if (state === "warn") return "text-amber-500";
-    return "text-secondary";
-  }
-
-  function checkDot(state: string): string {
-    if (state === "pass") return "bg-emerald-500";
-    if (state === "fail") return "bg-red-500";
-    if (state === "warn") return "bg-amber-500";
-    return "bg-zinc-400";
   }
 
   function checkLabel(state: string): string {
@@ -394,6 +462,18 @@
     if (state === "fail") return "需要处理";
     if (state === "warn") return "注意";
     return "未确认";
+  }
+
+  function diagCheckIcon(state: string) {
+    if (state === "pass") return IconCheckCircle;
+    if (state === "warn" || state === "fail") return IconAlertTriangle;
+    return IconInfo;
+  }
+
+  function diagCheckClass(state: string): string {
+    if (state === "pass") return "lm-enabled";
+    if (state === "fail" || state === "warn") return "lm-warning";
+    return "";
   }
 
   async function handleCheckAssetUpdate() {
@@ -407,7 +487,7 @@
         toast(`当前星铁数据已是最新版本 (${res.local_version || "内嵌"})`);
       }
     } catch (e) {
-      toast(`检查更新失败：${e}`);
+      toastError(`检查更新失败：${e}`);
     } finally {
       checkingUpdate = false;
     }
@@ -430,7 +510,7 @@
       toast(`星铁角色数据同步完成！版本: ${res.version}`);
       onchanged();
     } catch (e) {
-      toast(`数据同步失败：${e}`);
+      toastError(`数据同步失败：${e}`);
     } finally {
       syncing = false;
       setTimeout(() => {
@@ -467,10 +547,10 @@
         diagStatus = await api.getDiagnosticStatus().catch(() => null);
         onchanged();
       } else {
-        toast("未能在常见目录或运行日志中找到 StarRail.exe，请手动选择");
+        toastError("未能在常见目录或运行日志中找到 StarRail.exe，请手动选择");
       }
     } catch (e) {
-      toast(`探测失败：${e}`);
+      toastError(`探测失败：${e}`);
     } finally {
       detectingGame = false;
     }
@@ -483,7 +563,7 @@
       diagStatus = await api.getDiagnosticStatus().catch(() => null);
       onchanged();
     } catch (e) {
-      toast(`切换失败：${e}`);
+      toastError(`切换失败：${e}`);
     }
   }
 
@@ -499,7 +579,7 @@
         toast(`✨ 查找到 SRMI 最新 Release：${rel.tag_name || rel.name}`);
       }
     } catch (e) {
-      toast(`检查 SRMI 更新失败：${e}`);
+      toastError(`检查 SRMI 更新失败：${e}`);
     } finally {
       checkingSrmi = false;
     }
@@ -516,7 +596,7 @@
       xxmiRelease = await api.checkXxmiUpdate();
       toast(`XXMI 官方套件：${xxmiRelease.tag_name || xxmiRelease.name}`);
     } catch (e) {
-      toast(`检查 XXMI 更新失败：${e}`);
+      toastError(`检查 XXMI 更新失败：${e}`);
     } finally {
       checkingXxmi = false;
     }
@@ -532,7 +612,7 @@
       toast(`${packageName} 官方核心已安装并完成签名校验`);
       onchanged();
     } catch (e) {
-      toast(`${packageName} 核心安装失败：${e}`);
+      toastError(`${packageName} 核心安装失败：${e}`);
     } finally {
       installingCore = null;
     }
@@ -540,7 +620,7 @@
 
   async function handleMigrateOldMigoto() {
     if (!isTauri()) {
-      toast("浏览器预览不支持原生目录选择，请在桌面版操作");
+      toastError("浏览器预览不支持原生目录选择，请在桌面版操作");
       return;
     }
     try {
@@ -554,7 +634,7 @@
         onchanged();
       }
     } catch (e) {
-      toast(`迁移失败：${e}`);
+      toastError(`迁移失败：${e}`);
     }
   }
 
@@ -564,7 +644,7 @@
       toast("已保存注入延迟设置");
       onchanged();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -575,7 +655,7 @@
       toast("已保存云端与镜像加速设置");
       onchanged();
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     }
   }
 
@@ -589,7 +669,7 @@
       passwords = await api.listPasswords();
       toast("已添加解压密码");
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
     }
@@ -603,653 +683,823 @@
       passwords = await api.listPasswords();
       toast("已移除解压密码");
     } catch (e) {
-      toast(String(e));
+      toastError(String(e));
     } finally {
       busy = false;
     }
   }
 </script>
 
-<div class="flex flex-col h-full min-h-0">
-  <div class="flex items-center gap-3 px-8 pt-3 pb-4 shrink-0 max-w-3xl w-full mx-auto">
-    <button
-      class="glass-liquid-btn radius-pill pl-2.5 pr-3.5 h-8 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-transform hover:-translate-x-0.5 text-secondary hover:text-[var(--text)]"
-      onclick={onback}
-    >
-      <span class="z-10 flex items-center gap-1.5">
-        <IconArrowLeft size={13} />
-        <span>返回</span>
-      </span>
-    </button>
-    <h2 class="text-[28px] leading-8 font-bold tracking-tight">偏好设置</h2>
+<PageHeading title="设置" back={onback} />
+
+<div class="lm-settings">
+  <div class="lm-subnav" role="tablist" aria-label="设置分类">
+    {#each tabs as tab (tab.id)}
+      {@const TabIcon = tab.icon}
+      <button
+        type="button"
+        role="tab"
+        aria-selected={activeTab === tab.id}
+        aria-current={activeTab === tab.id ? "page" : undefined}
+        class="lm-navitem"
+        class:lm-active={activeTab === tab.id}
+        onclick={() => (activeTab = tab.id)}
+      >
+        <TabIcon size={17} duotone={false} />
+        <span>{tab.id}</span>
+      </button>
+    {/each}
   </div>
 
-  <div class="flex flex-col gap-4 px-8 pb-10 overflow-y-auto flex-1 min-h-0 max-w-3xl w-full mx-auto">
-    <!-- 分组 1：外观与偏好 -->
-    <section class="liquid-glass radius-panel p-7 flex flex-col gap-5">
-      <h3 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-secondary">外观与偏好</h3>
+  <div class="lm-scroll">
+    <div class="lm-sheet">
+      {#if activeTab === "关于"}
+        <AboutPanel />
+      {:else}
+        <h2>{activeTab}</h2>
 
-      <div class="flex items-center justify-between gap-3">
-        <div>
-          <p class="text-sm font-medium">界面主题</p>
-          <p class="text-xs text-secondary mt-0.5">选择高对比度亮色、纯净深色或跟随系统</p>
-        </div>
-        <div class="flex gap-1 p-0.5 glass-liquid-capsule shrink-0">
-          {#each [["auto", "跟随系统"], ["light", "亮色"], ["dark", "暗色"]] as [value, label] (value)}
-            <button
-              class="radius-pill h-7 px-3 text-xs cursor-pointer transition-colors z-10 flex items-center gap-1.5"
-              class:accent-fill={config?.theme === value}
-              class:accent-text={config?.theme === value}
-              onclick={() => pickTheme(value)}
-            >
-              {#if value === "auto"}
-                <IconMonitor size={12} />
-              {:else if value === "light"}
-                <IconSun size={12} />
-              {:else}
-                <IconMoon size={12} />
-              {/if}
-              <span>{label}</span>
-            </button>
-          {/each}
-        </div>
-      </div>
-
-      <div class="border-t border-[var(--glass-stroke)] pt-3.5 flex items-center justify-between gap-3">
-        <div>
-          <p class="text-sm font-medium">安装后自动启用</p>
-          <p class="text-xs text-secondary mt-0.5">解压并导入 Mod 成功后，立即创建软链接部署到游戏</p>
-        </div>
-        <Toggle checked={config?.auto_enable ?? false} ariaLabel="自动启用" onchange={toggleAutoEnable} />
-      </div>
-
-      <div class="border-t border-[var(--glass-stroke)] pt-3.5 flex items-center justify-between gap-3">
-        <div>
-          <p class="text-sm font-medium">多 Mod 风险提示</p>
-          <p class="text-xs text-secondary mt-0.5">同一角色启用两个及以上 Mod 时显示黄灯与详情提示</p>
-        </div>
-        <Toggle
-          checked={config?.warn_multiple_mods ?? true}
-          ariaLabel="多 Mod 风险提示"
-          onchange={toggleMultipleModWarning}
-        />
-      </div>
-
-      <div class="border-t border-[var(--glass-stroke)] pt-3.5 flex items-center justify-between gap-3">
-        <div class="min-w-0">
-          <p class="text-sm font-medium">角色分类别名</p>
-          <p class="text-xs text-secondary mt-0.5">侧边栏与面包屑的默认角色大类显示名</p>
-        </div>
-        <div class="flex gap-1.5 shrink-0">
-          <input
-            bind:value={catNameDraft}
-            aria-label="角色分类名称"
-            class="h-8 w-28 px-3 text-xs bg-transparent outline-none rounded-full"
-            style="box-shadow: inset 0 0 0 0.5px var(--glass-stroke)"
-            onkeydown={(e) => e.key === "Enter" && saveCatName()}
-          />
-          <button
-            class="glass-liquid-btn-accent radius-pill h-8 px-4 text-xs font-semibold cursor-pointer disabled:opacity-50"
-            disabled={!catNameDraft.trim() || catNameDraft.trim() === config?.character_category_name}
-            onclick={saveCatName}
-          >
-            <span class="z-10">保存</span>
-          </button>
-        </div>
-      </div>
-    </section>
-
-    <!-- 分组 2：游戏与 XXMI/SRMI 集成 -->
-    <section class="liquid-glass radius-panel p-7 flex flex-col gap-5">
-      <div class="flex flex-col gap-1">
-        <h3 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-secondary">游戏与 XXMI/SRMI 集成</h3>
-        <p class="text-xs text-secondary leading-relaxed">游戏路径、便携运行时与分布式 Mod 源统一在 LiquiMod 内管理</p>
-      </div>
-
-      <!-- 快速向导操作卡片栏 (三大平行集成动作，统一优雅毛玻璃与晶体矢量图标) -->
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-        <button
-          class="glass radius-card p-4 flex flex-col items-center justify-center text-center gap-1.5 cursor-pointer transition-all hover:scale-[1.02] hover:bg-[var(--item-hover)] active:scale-95 group"
-          onclick={handleInitMigoto}
-        >
-          <div class="w-9 h-9 rounded-xl grid place-items-center bg-[var(--input-bg)] text-[var(--accent)] group-hover:scale-110 transition-transform">
-            <IconPackage size={20} />
+        {#if activeTab === "通用"}
+          <div class="lm-setting">
+            <div>
+              <b>界面主题</b>
+              <p>选择高对比度亮色、纯净深色或跟随系统。</p>
+            </div>
+            <div>
+              <div class="lm-segment" role="group" aria-label="界面主题">
+                {#each [["auto", "跟随系统"], ["light", "亮色"], ["dark", "暗色"]] as [value, label] (value)}
+                  <button type="button" aria-pressed={config?.theme === value} onclick={() => pickTheme(value)}>
+                    {label}
+                  </button>
+                {/each}
+              </div>
+            </div>
           </div>
-          <span class="text-xs font-semibold text-[var(--text)]">初始化本地运行时</span>
-          <span class="text-[11px] text-secondary">只创建标准入口，不复制 Mod</span>
-        </button>
 
-        <button
-          class="glass radius-card p-4 flex flex-col items-center justify-center text-center gap-1.5 cursor-pointer transition-all hover:scale-[1.02] hover:bg-[var(--item-hover)] active:scale-95 group"
-          onclick={handleMigrateOldMigoto}
-        >
-          <div class="w-9 h-9 rounded-xl grid place-items-center bg-[var(--input-bg)] text-emerald-500 group-hover:scale-110 transition-transform">
-            <IconArrowRightLeft size={20} />
+          <div class="lm-setting">
+            <div>
+              <b>安装后自动启用</b>
+              <p>解压并导入 Mod 成功后，立即创建 Junction 部署到游戏。</p>
+            </div>
+            <div>
+              <button
+                type="button"
+                class="lm-sw"
+                role="switch"
+                aria-checked={config?.auto_enable ?? false}
+                aria-label="自动启用"
+                onclick={() => toggleAutoEnable(!(config?.auto_enable ?? false))}
+              ></button>
+            </div>
           </div>
-          <span class="text-xs font-semibold text-[var(--text)]">迁移旧版 Mod</span>
-          <span class="text-[11px] text-secondary">批量导入旧目录资产</span>
-        </button>
 
-        <button
-          class="glass radius-card p-4 flex flex-col items-center justify-center text-center gap-1.5 cursor-pointer transition-all hover:scale-[1.02] hover:bg-[var(--item-hover)] active:scale-95 group"
-          onclick={addModSource}
-        >
-          <div class="w-9 h-9 rounded-xl grid place-items-center bg-[var(--input-bg)] text-amber-500 group-hover:scale-110 transition-transform">
-            <IconLink size={20} />
+          <div class="lm-setting">
+            <div>
+              <b>多 Mod 风险提示</b>
+              <p>同一角色启用两个及以上 Mod 时显示黄灯与详情提示。</p>
+            </div>
+            <div>
+              <button
+                type="button"
+                class="lm-sw"
+                role="switch"
+                aria-checked={config?.warn_multiple_mods ?? true}
+                aria-label="多 Mod 风险提示"
+                onclick={() => toggleMultipleModWarning(!(config?.warn_multiple_mods ?? true))}
+              ></button>
+            </div>
           </div>
-          <span class="text-xs font-semibold text-[var(--text)]">关联外部源</span>
-          <span class="text-[11px] text-secondary">添加外部只读文件夹</span>
-        </button>
-      </div>
 
-      <!-- 路径配置项列表 -->
-      <div class="flex flex-col gap-3 pt-1">
-        <!-- 游戏主程序 -->
-        <div class="border-t border-[var(--glass-stroke)] pt-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div class="min-w-0 flex-1">
-            <p class="text-sm font-medium">游戏主程序</p>
-            <p class="text-xs text-secondary truncate mt-0.5 font-mono select-all" title={config?.game_exe ?? "未配置"}>{config?.game_exe ?? "未配置"}</p>
+          <div class="lm-setting">
+            <div>
+              <b>角色库名称</b>
+              <p>同时用于侧栏和页面标题的默认角色大类显示名。</p>
+            </div>
+            <div class="lm-alias">
+              <input
+                bind:value={catNameDraft}
+                aria-label="角色分类名称"
+                class="lm-field lm-alias-input"
+                onkeydown={(e) => e.key === "Enter" && saveCatName()}
+              />
+              <button
+                type="button"
+                class="lm-primary"
+                disabled={!catNameDraft.trim() || catNameDraft.trim() === config?.character_category_name}
+                onclick={saveCatName}
+              >保存</button>
+            </div>
           </div>
-          <div class="flex items-center justify-end gap-1.5 shrink-0">
-            <button
-              class="glass-liquid-btn radius-pill h-8 px-3 text-xs font-medium cursor-pointer flex items-center gap-1.5"
-              disabled={detectingGame}
-              onclick={autoDetectGame}
-              title="自动从注册表和运行日志嗅探 StarRail.exe"
-            >
-              <span class="z-10 flex items-center gap-1.5">
+          {#if ondiagnose}
+            <div class="lm-setting">
+              <div>
+                <b>诊断中心</b>
+                <p>检查运行环境与部署状态。</p>
+              </div>
+              <div>
+                <button type="button" class="lm-plain" onclick={() => ondiagnose?.()}>
+                  前往诊断
+                  <IconChevronRight size={14} />
+                </button>
+              </div>
+            </div>
+          {/if}
+        {:else if activeTab === "游戏与核心"}
+          <div class="lm-setting">
+            <div>
+              <b>游戏主程序</b>
+              <p class="lm-path" title={config?.game_exe ?? "未配置"}>{config?.game_exe ?? "未配置"}</p>
+            </div>
+            <div class="lm-row-actions">
+              <button
+                type="button"
+                class="lm-outline"
+                disabled={detectingGame}
+                onclick={autoDetectGame}
+                title="自动从注册表和运行日志嗅探 StarRail.exe"
+              >
                 {#if detectingGame}
-                  <IconRefresh size={12} class="animate-spin text-[var(--accent)]" />
+                  <IconRefresh size={14} class="lm-spin" />
                   <span>探测中…</span>
                 {:else}
-                  <IconSearch size={12} />
+                  <IconSearch size={14} />
                   <span>自动探测</span>
                 {/if}
-              </span>
-            </button>
-            {#if config?.game_exe}
-              <button
-                class="glass-liquid-btn radius-pill w-8 h-8 grid place-items-center cursor-pointer text-secondary hover:text-[var(--text)]"
-                title="在资源管理器中定位"
-                onclick={() => config?.game_exe && api.openPathInExplorer(config.game_exe)}
-              >
-                <IconFolderOpen size={12} class="z-10" />
               </button>
-            {/if}
-            <button class="glass-liquid-btn radius-pill h-8 px-3 text-xs font-medium cursor-pointer" onclick={() => pickExe("game")}>
-              <span class="z-10">选择…</span>
-            </button>
+              {#if config?.game_exe}
+                <button
+                  type="button"
+                  class="lm-outline lm-icon"
+                  title="在资源管理器中定位"
+                  aria-label="打开游戏主程序所在目录"
+                  onclick={() => config?.game_exe && api.openPathInExplorer(config.game_exe)}
+                >
+                  <IconFolderOpen size={15} />
+                </button>
+              {/if}
+              <button type="button" class="lm-outline" onclick={() => pickExe("game")}>选择…</button>
+            </div>
           </div>
-        </div>
 
-        <!-- XXMI 原生 Hook 核心 -->
-        <div class="border-t border-[var(--glass-stroke)] pt-3.5 flex flex-col gap-3">
-          <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
-            <div class="min-w-0 flex-1">
-              <p class="text-sm font-medium">XXMI 原生 Hook 核心</p>
-              <p class="text-xs text-secondary mt-0.5">启动 Mod 时由 3dmloader.dll 直接挂钩游戏进程，不再弹出或依赖 3DMigoto Loader.exe。</p>
+          {#if onworkmode}
+            <div class="lm-setting">
+              <div>
+                <b>工作模式</b>
+                <p>游玩模式直接进入游戏；抓取模式便于抓取模型与贴图。</p>
+              </div>
+              <div>
+                <button
+                  type="button"
+                  class="lm-outline"
+                  aria-haspopup="menu"
+                  aria-expanded={modeMenuOpen}
+                  disabled={gameRunning}
+                  title={gameRunning ? "工作模式 · 游戏运行中，退出后可操作" : "工作模式"}
+                  onclick={(e) => openModeMenu(e.currentTarget as HTMLElement)}
+                >
+                  {config?.work_mode === "dev" ? "抓取模式" : "游玩模式"}
+                  <IconChevronDown size={14} />
+                </button>
+              </div>
             </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <button class="glass-liquid-btn radius-pill h-8 px-3 text-xs font-medium cursor-pointer disabled:opacity-50" disabled={checkingSrmi || installingCore !== null} onclick={handleCheckSrmiUpdate}>
-                <span class="z-10">{checkingSrmi ? "检查中…" : "检查 SRMI 更新"}</span>
-              </button>
-              <button class="glass-liquid-btn radius-pill h-8 px-3 text-xs font-medium cursor-pointer disabled:opacity-50" disabled={checkingXxmi || installingCore !== null} onclick={handleCheckXxmiUpdate}>
-                <span class="z-10">{checkingXxmi ? "检查中…" : "检查 XXMI 更新"}</span>
-              </button>
-              <button class="glass-liquid-btn-accent radius-pill h-8 px-3.5 text-xs font-semibold cursor-pointer disabled:opacity-50" disabled={installingCore !== null} onclick={() => installCore("XXMI")}>
-                <span class="z-10">{installingCore === "XXMI" ? "安装中…" : "安装 / 修复"}</span>
-              </button>
+          {/if}
+          <div class="lm-setting">
+            <div>
+              <b>XXMI 原生 Hook 核心</b>
+              <p>启动 Mod 时由 3dmloader.dll 直接挂钩游戏进程，不再弹出或依赖 3DMigoto Loader.exe。</p>
+              {#if srmiRelease}
+                <p>最新 SRMI：{srmiRelease.tag_name || srmiRelease.name} · 下载包签名已由后端校验。</p>
+              {/if}
+              {#if xxmiRelease}
+                <p>最新 XXMI：{xxmiRelease.tag_name || xxmiRelease.name} · 下载包签名已由后端校验。</p>
+              {/if}
+            </div>
+            <div class="lm-row-actions">
+              <button
+                type="button"
+                class="lm-outline"
+                disabled={checkingSrmi || installingCore !== null}
+                onclick={handleCheckSrmiUpdate}
+              >{checkingSrmi ? "检查中…" : "检查 SRMI 更新"}</button>
+              <button
+                type="button"
+                class="lm-outline"
+                disabled={checkingXxmi || installingCore !== null}
+                onclick={handleCheckXxmiUpdate}
+              >{checkingXxmi ? "检查中…" : "检查 XXMI 更新"}</button>
+              <button
+                type="button"
+                class="lm-primary"
+                disabled={installingCore !== null}
+                onclick={() => installCore("XXMI")}
+              >{installingCore === "XXMI" ? "安装中…" : "安装 / 修复"}</button>
             </div>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {#each coreStatuses as status (status.package)}
-              <div class="p-3 radius-card glass">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-xs font-semibold">{status.package} 官方套件</span>
-                  <span class="text-[11px] font-semibold" class:text-emerald-500={status.ready} class:text-amber-500={!status.ready}>{status.ready ? "已就绪" : "缺少文件"}</span>
+
+          {#each coreStatuses as status (status.package)}
+            <div class="lm-setting">
+              <div>
+                <b>{status.package} 官方套件</b>
+                <p class="lm-path" title={status.package_dir}>
+                  {compactPath(status.package_dir)} · 版本 {status.installed_version ?? "未安装"}
+                </p>
+              </div>
+              <div class="lm-row-actions">
+                <small class={status.ready ? "lm-enabled" : "lm-warning"}>
+                  {status.ready ? "已就绪" : "缺少文件"}
+                </small>
+                <button
+                  type="button"
+                  class="lm-outline"
+                  disabled={installingCore !== null}
+                  onclick={() => installCore(status.package)}
+                >{installingCore === status.package ? "处理中…" : "修复"}</button>
+              </div>
+            </div>
+          {/each}
+
+          <div class="lm-setting">
+            <div>
+              <b>初始化延迟</b>
+              <p>按官方 XXMI 方式写入 d3dx.ini 的 [System]，仅在启动时机过早时调整（默认 0 ms）。</p>
+            </div>
+            <div class="lm-delay">
+              <input
+                aria-label="初始化延迟"
+                type="range"
+                min="0"
+                max="3000"
+                step="100"
+                bind:value={delayDraft}
+                onchange={saveDelay}
+              />
+              <span class="lm-ms">{delayDraft} ms</span>
+            </div>
+          </div>
+
+          <div class="lm-setting">
+            <div>
+              <b>F10 游戏内热刷新</b>
+              <p>运行期仅在用户点击顶部热重载按钮或 F10 时发送。</p>
+            </div>
+            <div>
+              <small class={diagStatus?.helper_ready ? "lm-enabled" : "lm-warning"}>
+                {diagStatus?.helper_ready ? "就绪" : "未启动/缺组件"}
+              </small>
+            </div>
+          </div>
+
+          <div class="lm-setting">
+            <div>
+              <b>3Dmigoto 关联</b>
+              <p>运行入口由 LiquiMod 托管并创建标准 Junction。</p>
+            </div>
+            <div>
+              <small class={diagStatus?.mods_dir_configured ? "lm-enabled" : "lm-warning"}>
+                {diagStatus?.mods_dir_configured ? "已配置" : "未配置"}
+              </small>
+            </div>
+          </div>
+
+          {#if diagStatus}
+            {#each diagStatus.checks as check (check.id)}
+              {@const CheckIcon = diagCheckIcon(check.state)}
+              <div class="lm-setting">
+                <div>
+                  <b><CheckIcon size={16} />{check.label}</b>
+                  <p>{check.detail}</p>
+                  {#if check.remediation}
+                    <p>建议：{check.remediation}</p>
+                  {/if}
                 </div>
-                <p class="text-[11px] text-secondary font-mono truncate mt-1" title={status.package_dir}>{compactPath(status.package_dir)}</p>
-                <div class="flex items-center justify-between gap-2 mt-2">
-                  <span class="text-[11px] text-secondary">版本 {status.installed_version ?? "未安装"}</span>
-                  <button class="glass-liquid-btn radius-pill h-7 px-3 text-[11px] font-medium cursor-pointer disabled:opacity-50" disabled={installingCore !== null} onclick={() => installCore(status.package)}>
-                    <span class="z-10">{installingCore === status.package ? "处理中…" : "修复"}</span>
-                  </button>
+                <div class="lm-row-actions">
+                  <small class={diagCheckClass(check.state)}>{checkLabel(check.state)}</small>
+                  {#if check.id === "webview2" && check.state === "fail"}
+                    <button type="button" class="lm-outline" onclick={openWebView2Download}>
+                      打开 WebView2 下载页
+                    </button>
+                  {/if}
                 </div>
               </div>
             {/each}
-          </div>
-          {#if srmiRelease}<p class="text-[11px] text-secondary">最新 SRMI：{srmiRelease.tag_name || srmiRelease.name} · 下载包签名已由后端校验。</p>{/if}
-          {#if xxmiRelease}<p class="text-[11px] text-secondary">最新 XXMI：{xxmiRelease.tag_name || xxmiRelease.name} · 下载包签名已由后端校验。</p>{/if}
-        </div>
 
-        <!-- 3Dmigoto Mods 部署目录 -->
-        <div class="border-t border-[var(--glass-stroke)] pt-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div class="min-w-0 flex-1">
-            <p class="text-sm font-medium">3Dmigoto Mods 运行入口</p>
-            <p class="text-xs text-secondary truncate mt-0.5 font-mono" title={config?.mods_dir ?? "未初始化"}>{compactPath(config?.mods_dir, config?.storage_root)}</p>
-            <p class="text-[11px] text-secondary mt-1">此目录只保存 Junction 入口，不保存真实 Mod 文件；真实 Mod 可来自 Library 或任意已连接的外部源。</p>
-          </div>
-          <div class="flex items-center justify-end gap-1.5 shrink-0">
-            {#if config?.mods_dir}
-              <button
-                class="glass-liquid-btn radius-pill w-8 h-8 grid place-items-center cursor-pointer text-secondary hover:text-[var(--text)]"
-                title="在资源管理器中打开"
-                onclick={() => config?.mods_dir && api.openPathInExplorer(config.mods_dir)}
-              >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="z-10"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
-              </button>
-            {/if}
-            <span class="px-2.5 h-7 flex items-center radius-pill text-[11px] font-semibold text-emerald-500" style="background: color-mix(in srgb, #10b981 12%, transparent)">
-              {config?.mods_dir ? "LiquiMod 托管" : "尚未初始化"}
-            </span>
-            <button
-              class="glass-liquid-btn radius-pill h-8 px-3 text-xs font-medium cursor-pointer"
-              onclick={handleInitMigoto}
-            >
-              <span class="z-10">{config?.mods_dir ? "修复入口" : "初始化"}</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- 外部 Mod 源：只建立索引与 Junction，不接管源文件 -->
-        <div class="border-t border-[var(--glass-stroke)] pt-3.5 flex flex-col gap-2.5">
-          <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
-            <div class="min-w-0 flex-1">
-              <p class="text-sm font-medium">外部 Mod 源目录</p>
-              <p class="text-xs text-secondary mt-0.5">Mod 可以分散在任意磁盘；添加源目录后会自动扫描、索引并按需建立 Junction。解除连接不会删除源文件。</p>
-            </div>
-            <button class="glass-liquid-btn-accent radius-pill h-8 px-3.5 text-xs font-semibold cursor-pointer disabled:opacity-50" disabled={sourceBusy} onclick={addModSource}>
-              <span class="z-10">{sourceBusy ? "处理中…" : "添加目录"}</span>
-            </button>
-          </div>
-          {#if config?.mod_sources?.length}
-            <div class="flex flex-col gap-1.5">
-              {#each config.mod_sources as source (source)}
-                <div class="glass radius-card min-h-9 px-3 py-2 flex items-center gap-2">
-                  <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0" aria-hidden="true"></span>
-                  <span class="font-mono text-[11px] truncate flex-1" title={source}>{source}</span>
-                  <button class="glass-liquid-btn-danger radius-pill h-7 px-2.5 text-[11px] cursor-pointer disabled:opacity-50" aria-label={`解除外部 Mod 源 ${source}`} disabled={sourceBusy} onclick={() => removeModSource(source)}>
-                    <span class="z-10">解除</span>
-                  </button>
+            {#if diagStatus.filesystem || diagStatus.deploy_strategy}
+              <div class="lm-setting">
+                <div>
+                  <b>运行环境</b>
+                  <p>
+                    文件系统：{diagStatus.filesystem ?? "未检测"} · 部署模式：{diagStatus.deploy_strategy ?? "未确认"}
+                  </p>
                 </div>
-              {/each}
-            </div>
-          {:else}
-            <div class="p-3 radius-card text-xs text-secondary glass">尚未添加外部源。应用内安装的 Mod 默认保存在当前数据根下的 Library。</div>
-          {/if}
-        </div>
-
-        <!-- LiquiMod 核心仓库 -->
-        <div class="border-t border-[var(--glass-stroke)] pt-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div class="min-w-0 flex-1">
-            <p class="text-sm font-medium">LiquiMod 核心仓库（Library）</p>
-            <p class="text-xs text-secondary truncate mt-0.5 font-mono" title={config?.library_root ?? "…"}>{compactPath(config?.library_root, config?.storage_root)}</p>
-          </div>
-          <div class="flex items-center justify-end shrink-0">
-            <button
-              class="glass-liquid-btn radius-pill h-8 px-3 text-xs font-medium cursor-pointer flex items-center gap-1"
-              onclick={() => config?.library_root && api.openPathInExplorer(config.library_root)}
-            >
-              <span class="z-10 flex items-center gap-1">
-                <span>📂</span> 打开仓库
-              </span>
-            </button>
-          </div>
-        </div>
-
-        <!-- LiquiMod 数据存储根：迁移只复制并保留旧仓库，避免误删用户数据 -->
-        <div class="border-t border-[var(--glass-stroke)] pt-3.5 flex flex-col gap-3">
-          <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
-                <p class="text-sm font-medium">数据存储位置</p>
-                <span class="px-1.5 py-0.5 radius-pill text-[10px] font-semibold text-[var(--accent)]" style="background: var(--accent-fill)">可迁移</span>
+                <div><small class="lm-enabled">只读检查</small></div>
               </div>
-              <p class="text-xs text-secondary mt-0.5">默认跟随软件所在盘；Mod 仓库、数据库、日志与托管 3DMigoto 会统一放在这里。</p>
+            {/if}
+
+            {#if diagStatus.defender_command}
+              <div class="lm-setting">
+                <div>
+                  <b>Defender 排除项命令</b>
+                  <p class="lm-code select-all">{diagStatus.defender_command}</p>
+                </div>
+                <div>
+                  <button type="button" class="lm-outline" onclick={copyDefenderCommand}>复制命令</button>
+                </div>
+              </div>
+            {/if}
+          {/if}
+
+          <div class="lm-setting">
+            <div>
+              <b>全库扫描与对齐</b>
+              <p>重新扫描 Library 与外部源，更新索引与统计数据。</p>
             </div>
-            <div class="flex items-center justify-end gap-1.5 shrink-0">
+            <div>
+              <button type="button" class="lm-outline" disabled={busy} onclick={handleRescan}>
+                全库扫描与对齐
+              </button>
+            </div>
+          </div>
+
+          <div class="lm-setting">
+            <div>
+              <b>封面缓存</b>
+              <p>清理不再使用的封面缓存文件，不修改 Mod 本身。</p>
+            </div>
+            <div>
+              <button type="button" class="lm-outline" disabled={busy} onclick={handleCleanCache}>
+                清理封面缓存
+              </button>
+            </div>
+          </div>
+
+          <div class="lm-setting">
+            <div>
+              <b>Mod 部署修复</b>
+              <p>按数据库 enabled 状态重新对账部署入口；未知路径不会被删除。</p>
+            </div>
+            <div>
               <button
-                class="glass-liquid-btn radius-pill h-8 px-3 text-xs font-medium cursor-pointer flex items-center gap-1 disabled:opacity-50"
-                disabled={storageBusy}
-                onclick={pickStorageRoot}
-              >
-                <span class="z-10">{storageBusy ? "处理中…" : "迁移到…"}</span>
+                type="button"
+                class="lm-outline"
+                disabled={busy || !diagStatus?.mods_dir_configured}
+                onclick={handleRepairDeployment}
+              >修复 Mod 部署</button>
+            </div>
+          </div>
+
+          <div class="lm-setting">
+            <div>
+              <b>运行日志</b>
+              <p>读取当前日志文件预览；不会自动上传。</p>
+            </div>
+            <div class="lm-row-actions">
+              <button type="button" class="lm-outline" onclick={refreshLog}>刷新</button>
+              <button type="button" class="lm-outline" onclick={copyLog}>复制</button>
+            </div>
+          </div>
+          <pre class="lm-log">{formatLog(logText) || "（暂无日志）"}</pre>
+        {:else if activeTab === "存储与外部源"}
+          <div class="lm-setting">
+            <div>
+              <b>数据仓库</b>
+              <p class="lm-path" title={storageInfo?.storage_root ?? config?.storage_root ?? "读取中…"}>
+                {storageInfo?.storage_root ?? config?.storage_root ?? "读取中…"}
+              </p>
+              <p>
+                仓库占用 {formatBytes(storageInfo?.bytes)} · {storageInfo?.files ?? "—"} 文件 · 所在盘可用 {formatBytes(storageInfo?.available_bytes)}
+              </p>
+            </div>
+            <div class="lm-row-actions">
+              <button type="button" class="lm-outline" disabled={storageBusy} onclick={pickStorageRoot}>
+                {storageBusy ? "处理中…" : "迁移到…"}
               </button>
               <button
-                class="glass-liquid-btn radius-pill w-8 h-8 grid place-items-center cursor-pointer text-secondary hover:text-[var(--text)] disabled:opacity-50"
+                type="button"
+                class="lm-outline lm-icon"
                 title="打开数据存储目录"
+                aria-label="打开数据存储目录"
                 disabled={!storageInfo?.storage_root || storageBusy}
                 onclick={() => storageInfo?.storage_root && api.openPathInExplorer(storageInfo.storage_root)}
               >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="z-10"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+                <IconFolderOpen size={15} />
               </button>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-            <div class="min-w-0 p-2.5 radius-card glass">
-              <p class="text-secondary">当前数据根</p>
-              <p class="font-mono truncate mt-1" title={storageInfo?.storage_root ?? config?.storage_root ?? "读取中…"}>{storageInfo?.storage_root ?? config?.storage_root ?? "读取中…"}</p>
-            </div>
-            <div class="p-2.5 radius-card glass">
-              <p class="text-secondary">仓库占用</p>
-              <p class="font-mono mt-1">{formatBytes(storageInfo?.bytes)} · {storageInfo?.files ?? "—"} 文件</p>
-            </div>
-            <div class="p-2.5 radius-card glass">
-              <p class="text-secondary">所在盘可用空间</p>
-              <p class="font-mono mt-1">{formatBytes(storageInfo?.available_bytes)}</p>
             </div>
           </div>
 
           {#if storageInfo?.previous_library_root}
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 radius-card text-xs text-amber-600 dark:text-amber-300" style="background: color-mix(in srgb, var(--warning) 12%, transparent); box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--warning) 40%, transparent)">
-              <div class="min-w-0">
-                <p class="font-semibold">迁移备份仍保留（不参与运行）</p>
-                <p class="text-[11px] mt-0.5">当前使用新的 LiquiMod/Library；确认内容无误后可清理旧仓库。</p>
-                <p class="font-mono truncate mt-0.5" title={storageInfo.previous_library_root}>{storageInfo.previous_library_root}</p>
+            <div class="lm-setting">
+              <div>
+                <b class="lm-warning">迁移备份仍保留（不参与运行）</b>
+                <p>当前使用新的 LiquiMod/Library；确认内容无误后可清理旧仓库。</p>
+                <p class="lm-path" title={storageInfo.previous_library_root}>{storageInfo.previous_library_root}</p>
               </div>
-              <button
-                class="glass-liquid-btn radius-pill h-8 px-3 text-xs font-medium cursor-pointer shrink-0 disabled:opacity-50"
-                disabled={storageBusy}
-                onclick={cleanupPreviousStorage}
-              >
-                <span class="z-10">清理旧仓库</span>
-              </button>
+              <div>
+                <button type="button" class="lm-outline lm-danger" disabled={storageBusy} onclick={requestCleanupPreviousStorage}>
+                  清理旧仓库
+                </button>
+              </div>
             </div>
           {/if}
-        </div>
-      </div>
-    </section>
 
-    <!-- 分组 3：启动与更新设置 -->
-    <section class="liquid-glass radius-panel p-7 flex flex-col gap-5">
-      <div>
-        <h3 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-secondary">启动与更新设置</h3>
-        <p class="text-xs text-secondary mt-0.5">原生 XXMI Hook 启动、DLL 初始化延迟与官方核心更新</p>
-      </div>
-
-      <!-- 注入延迟调节 -->
-      <div class="border-t border-[var(--glass-stroke)] pt-3.5 flex flex-col gap-2">
-        <div class="flex items-center justify-between">
-          <div>
-            <p class="text-sm font-medium">XXMI DLL 初始化延迟</p>
-            <p class="text-xs text-secondary mt-0.5">按官方 XXMI 方式写入 d3dx.ini 的 [System]，不会启动外部 Loader.exe（默认 500ms）</p>
-          </div>
-          <span class="text-xs font-mono font-bold text-[var(--accent)] px-2.5 py-0.5 glass radius-pill">
-            {delayDraft} ms
-          </span>
-        </div>
-        <div class="flex items-center gap-3">
-          <input
-            type="range"
-            min="0"
-            max="3000"
-            step="100"
-            bind:value={delayDraft}
-            onchange={saveDelay}
-            class="flex-1 accent-[var(--accent)] cursor-pointer"
-          />
-        </div>
-      </div>
-
-      <!-- 云端镜像与加速通道 -->
-      <div class="border-t border-[var(--glass-stroke)] pt-3.5 flex flex-col gap-2.5">
-        <div>
-          <p class="text-sm font-medium">GitHub 镜像与加速通道 (可选)</p>
-          <p class="text-xs text-secondary mt-0.5">国内环境若无法直连 GitHub，可配置镜像前缀 (如 https://ghproxy.net/)</p>
-        </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <input
-            bind:value={mirrorDraft}
-            placeholder="镜像加速前缀 (如 https://ghproxy.net)"
-            class="h-8 px-3 text-xs bg-transparent outline-none rounded-full"
-            style="box-shadow: inset 0 0 0 0.5px var(--glass-stroke)"
-          />
-          <input
-            bind:value={tokenDraft}
-            type="password"
-            placeholder="GitHub Personal Access Token (防限流)"
-            class="h-8 px-3 text-xs bg-transparent outline-none rounded-full"
-            style="box-shadow: inset 0 0 0 0.5px var(--glass-stroke)"
-          />
-        </div>
-        <div class="flex justify-end">
-          <button
-            class="glass-liquid-btn-accent radius-pill h-8 px-4 text-xs font-semibold cursor-pointer"
-            onclick={saveGithubSettings}
-          >
-            <span class="z-10">保存加速配置</span>
-          </button>
-        </div>
-      </div>
-    </section>
-
-    <!-- 分组 4：解压密码本 -->
-    <section class="liquid-glass radius-panel p-7 flex flex-col gap-5">
-      <div>
-        <h3 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-secondary">解压密码本</h3>
-        <p class="text-xs text-secondary mt-0.5">安装加密压缩包时将自动轮询密码本，无需每次重复输入</p>
-      </div>
-
-      {#if passwords.length > 0}
-        <div class="flex flex-wrap gap-2">
-          {#each passwords as p (p)}
-            <div class="glass radius-pill pl-3 pr-1.5 h-7 flex items-center gap-1.5 text-xs font-mono group">
-              <span>{p}</span>
-              <button
-                class="w-5 h-5 rounded-full grid place-items-center text-secondary hover:text-[var(--danger)] hover:bg-[rgba(255,69,58,0.12)] cursor-pointer transition-colors"
-                aria-label={`移除密码 ${p}`}
-                disabled={busy}
-                onclick={() => removePassword(p)}
-              >
-                <IconClose size={10} />
-              </button>
+          <div class="lm-setting">
+            <div>
+              <b>3Dmigoto Mods 目录</b>
+              <p class="lm-path" title={config?.mods_dir ?? "未初始化"}>
+                {compactPath(config?.mods_dir, config?.storage_root)}
+              </p>
+              <p>此目录只保存 Junction 入口，不保存真实 Mod 文件；真实 Mod 可来自 Library 或任意已连接的外部源。</p>
             </div>
-          {/each}
-        </div>
-      {:else}
-        <p class="text-xs text-secondary py-1 italic">（暂无记录的解压密码）</p>
-      {/if}
-
-      <div class="flex gap-2 pt-1">
-        <input
-          bind:value={newPassword}
-          placeholder="添加解压密码…"
-          class="flex-1 h-8 px-3.5 text-xs bg-transparent outline-none rounded-full"
-          style="box-shadow: inset 0 0 0 0.5px var(--glass-stroke)"
-          onkeydown={(e) => e.key === "Enter" && addPassword()}
-        />
-        <button
-          class="glass-liquid-btn-accent radius-pill h-8 px-4 text-xs font-semibold cursor-pointer disabled:opacity-50"
-          disabled={!newPassword.trim() || busy}
-          onclick={addPassword}
-        >
-          <span class="z-10">添加</span>
-        </button>
-      </div>
-    </section>
-
-    <!-- 分组 5：维护与诊断 -->
-    <section class="liquid-glass radius-panel p-7 flex flex-col gap-5">
-      <div>
-        <h3 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-secondary">维护与系统诊断</h3>
-        <p class="text-xs text-secondary mt-0.5">检查组件状态、同步磁盘索引或清理缓存</p>
-      </div>
-
-      <!-- 诊断指示灯 -->
-      <div class="grid grid-cols-2 gap-2.5 text-xs">
-        <div class="p-3 rounded-xl flex items-center justify-between glass">
-          <span class="text-secondary font-medium">F10 游戏内热刷新</span>
-          <span class="flex items-center gap-1.5 font-medium {diagStatus?.helper_ready ? 'text-emerald-500' : 'text-amber-500'}">
-            <span class="w-2 h-2 rounded-full {diagStatus?.helper_ready ? 'bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.5)]' : 'bg-amber-500'}"></span>
-            {diagStatus?.helper_ready ? "就绪" : "未启动/缺组件"}
-          </span>
-        </div>
-        <div class="p-3 rounded-xl flex items-center justify-between glass">
-          <span class="text-secondary font-medium">3Dmigoto 关联</span>
-          <span class="flex items-center gap-1.5 font-medium {diagStatus?.mods_dir_configured ? 'text-emerald-500' : 'text-zinc-400'}">
-            <span class="w-2 h-2 rounded-full {diagStatus?.mods_dir_configured ? 'bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.5)]' : 'bg-zinc-400'}"></span>
-            {diagStatus?.mods_dir_configured ? "已配置" : "未配置"}
-          </span>
-        </div>
-      </div>
-
-      {#if diagStatus}
-        <div class="flex flex-col gap-2">
-          {#each diagStatus.checks as check (check.id)}
-            <div class="radius-card p-3 flex flex-col gap-1.5 glass">
-              <div class="flex items-center justify-between gap-3 text-xs">
-                <span class="flex min-w-0 items-center gap-2 font-medium">
-                  <span class="w-2 h-2 shrink-0 rounded-full {checkDot(check.state)}"></span>
-                  <span class="truncate">{check.label}</span>
-                </span>
-                <span class="shrink-0 font-semibold {checkTone(check.state)}">{checkLabel(check.state)}</span>
-              </div>
-              <p class="text-[11px] text-secondary break-words">{check.detail}</p>
-              {#if check.remediation}
-                <p class="text-[11px] text-secondary/80 break-words">{check.remediation}</p>
-              {/if}
-              {#if check.id === "webview2" && check.state === "fail"}
+            <div class="lm-row-actions">
+              {#if config?.mods_dir}
                 <button
-                  class="self-start glass-liquid-btn radius-pill h-7 px-3 text-[11px] font-medium cursor-pointer"
-                  onclick={openWebView2Download}
+                  type="button"
+                  class="lm-outline lm-icon"
+                  title="在资源管理器中打开"
+                  aria-label="打开 Mods 目录"
+                  onclick={() => config?.mods_dir && api.openPathInExplorer(config.mods_dir)}
                 >
-                  <span class="z-10">打开 WebView2 下载页</span>
+                  <IconFolderOpen size={15} />
                 </button>
               {/if}
-            </div>
-          {/each}
-        </div>
-
-        {#if diagStatus.filesystem || diagStatus.deploy_strategy}
-          <div class="radius-card p-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] glass">
-            {#if diagStatus.filesystem}
-              <span class="text-secondary">文件系统：<strong class="text-[var(--text)]">{diagStatus.filesystem}</strong></span>
-            {/if}
-            {#if diagStatus.deploy_strategy}
-              <span class="text-secondary">部署模式：<strong class="text-[var(--accent)]">{diagStatus.deploy_strategy}</strong></span>
-            {/if}
-          </div>
-        {/if}
-
-        {#if diagStatus.defender_command}
-          <div class="radius-card p-3 flex flex-col gap-2 glass">
-            <div class="flex items-center justify-between gap-3">
-              <span class="text-xs font-medium">Defender 排除项命令</span>
-              <button class="glass-liquid-btn radius-pill h-7 px-2.5 text-[11px] font-medium cursor-pointer" onclick={copyDefenderCommand}>
-                <span class="z-10">复制命令</span>
+              <small class={config?.mods_dir ? "lm-enabled" : "lm-warning"}>
+                {config?.mods_dir ? "LiquiMod 托管" : "尚未初始化"}
+              </small>
+              <button type="button" class="lm-outline" onclick={handleInitMigoto}>
+                {config?.mods_dir ? "修复入口" : "初始化"}
               </button>
             </div>
-            <code class="text-[10px] text-secondary break-all select-text">{diagStatus.defender_command}</code>
           </div>
+
+          <div class="lm-setting">
+            <div>
+              <b>外部 Mod 源</b>
+              <p>仅建立索引并保留源文件，解除连接不会删除源文件。</p>
+            </div>
+            <div>
+              <button type="button" class="lm-primary" disabled={sourceBusy} onclick={addModSource}>
+                {sourceBusy ? "处理中…" : "添加目录"}
+              </button>
+            </div>
+          </div>
+
+          {#if config?.mod_sources?.length}
+            {#each config.mod_sources as source (source)}
+              <div class="lm-setting">
+                <div>
+                  <b class="lm-path" title={source}>{source}</b>
+                  <p>已连接 · 仅建立索引，不复制或删除源文件。</p>
+                </div>
+                <div>
+                  <button
+                    type="button"
+                    class="lm-outline lm-danger"
+                    aria-label={`解除外部 Mod 源 ${source}`}
+                    disabled={sourceBusy}
+                    onclick={() => removeModSource(source)}
+                  >解除</button>
+                </div>
+              </div>
+            {/each}
+          {:else}
+            <p class="lm-note">尚未添加外部源。应用内安装的 Mod 默认保存在当前数据根下的 Library。</p>
+          {/if}
+
+          <div class="lm-setting">
+            <div>
+              <b>LiquiMod 核心仓库（Library）</b>
+              <p class="lm-path" title={config?.library_root ?? "…"}>
+                {compactPath(config?.library_root, config?.storage_root)}
+              </p>
+            </div>
+            <div>
+              <button
+                type="button"
+                class="lm-outline"
+                onclick={() => config?.library_root && api.openPathInExplorer(config.library_root)}
+              >打开仓库</button>
+            </div>
+          </div>
+
+          <div class="lm-setting">
+            <div>
+              <b>迁移旧版 Mod</b>
+              <p>从旧 3DMigoto / SSMI 工作区目录扫描并迁移已发现的 Mod。</p>
+            </div>
+            <div>
+              <button type="button" class="lm-outline" onclick={handleMigrateOldMigoto}>迁移旧版 Mod</button>
+            </div>
+          </div>
+        {:else if activeTab === "更新与网络"}
+          <div class="lm-setting">
+            <div>
+              <b>LiquiMod</b>
+              <p>当前运行版本读取自程序本身。</p>
+            </div>
+            <div>
+              <small class="lm-version">{appVersion ? `v${appVersion}` : "—"}</small>
+            </div>
+          </div>
+
+          <div class="lm-setting">
+            <div>
+              <b>崩坏：星穹铁道 角色数据</b>
+              <p>当前版本：<span class="lm-version">{localAssetVersion || "内嵌预置版本"}</span></p>
+            </div>
+            <div class="lm-row-actions">
+              <button
+                type="button"
+                class="lm-outline"
+                disabled={checkingUpdate || syncing}
+                onclick={handleCheckAssetUpdate}
+              >{checkingUpdate ? "检查中…" : "检查更新"}</button>
+              <button
+                type="button"
+                class="lm-primary"
+                disabled={syncing || checkingUpdate}
+                onclick={handleSyncAssets}
+              >{syncing ? "正在同步…" : "同步星铁数据"}</button>
+            </div>
+          </div>
+
+          {#if syncProgress}
+            <div class="lm-progress" role="status">
+              <div class="lm-progress-head">
+                <span>{syncProgress.message}</span>
+                <span>{syncProgress.percent}%</span>
+              </div>
+              <div class="lm-progress-bar">
+                <div class="lm-progress-fill" style="width: {syncProgress.percent}%"></div>
+              </div>
+            </div>
+          {/if}
+
+          <div class="lm-setting">
+            <div>
+              <b>GitHub 镜像与加速通道（可选）</b>
+              <p>国内环境若无法直连 GitHub，可配置镜像前缀（如 https://ghproxy.net/）；Personal Access Token 仅用于避免限流。</p>
+              <div class="lm-inline-fields">
+                <input
+                  bind:value={mirrorDraft}
+                  placeholder="镜像加速前缀 (如 https://ghproxy.net)"
+                  aria-label="GitHub 镜像加速前缀"
+                  class="lm-field"
+                />
+                <input
+                  bind:value={tokenDraft}
+                  type="password"
+                  placeholder="GitHub Personal Access Token (防限流)"
+                  aria-label="GitHub Personal Access Token"
+                  autocomplete="off"
+                  class="lm-field"
+                />
+              </div>
+            </div>
+            <div>
+              <button type="button" class="lm-outline" onclick={saveGithubSettings}>保存加速配置</button>
+            </div>
+          </div>
+        {:else if activeTab === "解压密码"}
+          <div class="lm-setting">
+            <div>
+              <b>解压密码本</b>
+              <p>安装加密压缩包时将自动轮询密码本，无需每次重复输入。</p>
+            </div>
+            <div class="lm-pw-add">
+              <input
+                bind:value={newPassword}
+                placeholder="添加解压密码…"
+                aria-label="添加解压密码"
+                class="lm-field"
+                onkeydown={(e) => e.key === "Enter" && addPassword()}
+              />
+              <button
+                type="button"
+                class="lm-primary"
+                disabled={!newPassword.trim() || busy}
+                onclick={addPassword}
+              >添加</button>
+            </div>
+          </div>
+
+          {#if passwords.length > 0}
+            <div class="lm-pw-list">
+              {#each passwords as p (p)}
+                <span class="lm-pw-chip">
+                  <span>{p}</span>
+                  <button
+                    type="button"
+                    class="lm-pw-remove"
+                    aria-label={`移除密码 ${p}`}
+                    disabled={busy}
+                    onclick={() => removePassword(p)}
+                  >
+                    <IconClose size={12} />
+                  </button>
+                </span>
+              {/each}
+            </div>
+          {:else}
+            <p class="lm-note">（暂无记录的解压密码）</p>
+          {/if}
         {/if}
       {/if}
-
-      <!-- 维护动作按钮组 -->
-      <div class="border-t border-[var(--glass-stroke)] pt-3.5 flex items-center gap-2">
-        <button
-          class="glass-liquid-btn radius-pill h-8 px-3.5 text-xs font-medium cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-          disabled={busy}
-          onclick={handleRescan}
-        >
-          <span class="z-10 flex items-center gap-1.5">
-            <IconRefresh size={13} />
-            <span>全库扫描与对齐</span>
-          </span>
-        </button>
-        <button
-          class="glass-liquid-btn radius-pill h-8 px-3.5 text-xs font-medium cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-          disabled={busy}
-          onclick={handleCleanCache}
-        >
-          <span class="z-10 flex items-center gap-1.5">
-            <IconBroom size={13} />
-            <span>清理封面缓存</span>
-          </span>
-        </button>
-        <button
-          class="glass-liquid-btn radius-pill h-8 px-3.5 text-xs font-medium cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-          disabled={busy || !diagStatus?.mods_dir_configured}
-          onclick={handleRepairDeployment}
-        >
-          <span class="z-10 flex items-center gap-1.5">
-            <IconShieldCheck size={13} />
-            <span>修复 Mod 部署</span>
-          </span>
-        </button>
-      </div>
-
-      <!-- 角色数据云端热更新卡片 -->
-      <div class="border-t border-[var(--glass-stroke)] pt-3.5 flex flex-col gap-2.5">
-        <div class="flex items-center justify-between">
-          <div>
-            <p class="text-sm font-medium flex items-center gap-1.5">
-              <IconSparkles size={15} class="text-[var(--accent)]" />
-              <span>崩坏：星穹铁道 角色数据云端同步</span>
-            </p>
-            <p class="text-xs text-secondary mt-0.5">
-              当前版本：<span class="font-mono font-medium text-[var(--accent)]">{localAssetVersion || "内嵌预置版本"}</span>
-            </p>
-          </div>
-          <div class="flex items-center gap-2">
-            <button
-              class="glass-liquid-btn radius-pill h-8 px-3 text-xs font-medium cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-              disabled={checkingUpdate || syncing}
-              onclick={handleCheckAssetUpdate}
-            >
-              <span class="z-10 flex items-center gap-1.5">
-                <IconSearch size={12} />
-                <span>{checkingUpdate ? "检查中…" : "检查更新"}</span>
-              </span>
-            </button>
-            <button
-              class="glass-liquid-btn-accent radius-pill h-8 px-4 text-xs font-semibold cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-              disabled={syncing || checkingUpdate}
-              onclick={handleSyncAssets}
-            >
-              <span class="z-10 flex items-center gap-1.5">
-                <IconSparkles size={12} />
-                <span>{syncing ? "正在同步…" : "同步星铁数据"}</span>
-              </span>
-            </button>
-          </div>
-        </div>
-
-        {#if syncProgress}
-          <div class="p-3.5 radius-card flex flex-col gap-1.5 glass">
-            <div class="flex items-center justify-between text-xs">
-              <span class="text-secondary truncate max-w-[320px]">{syncProgress.message}</span>
-              <span class="font-mono font-medium">{syncProgress.percent}%</span>
-            </div>
-            <div class="w-full h-1.5 rounded-full bg-[var(--glass-stroke)] overflow-hidden">
-              <div
-                class="h-full transition-all duration-300 rounded-full"
-                style="width: {syncProgress.percent}%; background: var(--accent, #409CFF)"
-              ></div>
-            </div>
-          </div>
-        {/if}
-      </div>
-
-      <!-- 日志预览 -->
-      <div class="border-t border-[var(--glass-stroke)] pt-3.5 flex flex-col gap-2">
-        <div class="flex items-center justify-between">
-          <p class="text-sm font-medium">运行日志</p>
-          <div class="flex gap-1.5">
-            <button class="glass-liquid-btn radius-pill h-7 px-3 text-xs cursor-pointer" onclick={refreshLog}><span class="z-10">刷新</span></button>
-            <button class="glass-liquid-btn radius-pill h-7 px-3 text-xs cursor-pointer" onclick={copyLog}><span class="z-10">复制</span></button>
-          </div>
-        </div>
-        <pre
-          class="text-[11px] font-mono rounded-xl p-3 max-h-40 overflow-auto whitespace-pre-wrap break-all select-text leading-relaxed opacity-85 glass"
-        >{formatLog(logText) || "（暂无日志）"}</pre>
-      </div>
-
-      <!-- 关于信息 -->
-      <div class="border-t border-[var(--glass-stroke)] pt-3.5 text-xs text-secondary flex items-center justify-between">
-        <span>LiquiMod · 星轨流光 —— 崩坏：星穹铁道 现代化 Mod 管理器</span>
-        <span class="font-mono text-[var(--accent)] font-medium">v0.1.0-beta.4 (Rust + Tauri 2 + Svelte 5)</span>
-      </div>
-    </section>
+    </div>
   </div>
 </div>
+
+<Dialog bind:open={migrateConfirmOpen} title="迁移数据仓库" confirmLabel="开始迁移" onconfirm={confirmMigrateStorage}>
+  {#if migrateTarget}
+    <p>将把 LiquiMod 核心仓库复制到：</p>
+    <p class="lm-code" style="margin-top: 8px">{migrateTarget}</p>
+    <p style="margin-top: 10px">旧仓库会暂时保留，确认迁移完成后可在此页面手动清理。</p>
+  {/if}
+</Dialog>
+
+<Dialog
+  bind:open={cleanupConfirmOpen}
+  title="清理旧仓库"
+  confirmLabel="删除旧仓库"
+  danger
+  onconfirm={confirmCleanupPreviousStorage}
+>
+  {#if storageInfo?.previous_library_root}
+    <p>确定删除旧仓库吗？</p>
+    <p class="lm-code" style="margin-top: 8px">{storageInfo.previous_library_root}</p>
+    <p style="margin-top: 10px">此操作只会清理已经完成迁移的旧 LiquiMod 仓库，不会影响当前仓库。</p>
+  {/if}
+</Dialog>
+
+{#if modeMenuOpen}
+  <MenuPopover
+    anchor={modeAnchor}
+    options={modeOptions}
+    label="工作模式"
+    onclose={() => {
+      modeMenuOpen = false;
+      modeAnchor?.focus({ preventScroll: true });
+    }}
+  />
+{/if}
+
+<style>
+  .lm-subnav {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .lm-subnav .lm-navitem {
+    margin-bottom: 0;
+  }
+  .lm-row-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .lm-alias {
+    width: 170px;
+  }
+  .lm-alias-input {
+    flex: 1;
+    min-width: 0;
+    height: 33px;
+    padding: 0 10px;
+    background: var(--lm-canvas);
+  }
+  .lm-alias .lm-primary {
+    flex: none;
+  }
+  .lm-path {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: ui-monospace, "Cascadia Mono", "Segoe UI Mono", Consolas, monospace;
+    font-size: 12px;
+    color: var(--lm-text);
+  }
+  .lm-code {
+    font-family: ui-monospace, "Cascadia Mono", "Segoe UI Mono", Consolas, monospace;
+    font-size: 11px;
+    overflow-wrap: anywhere;
+    user-select: text;
+    color: var(--lm-text);
+  }
+  :global(.lm-spin) {
+    animation: lm-settings-spin 0.9s linear infinite;
+  }
+  @keyframes lm-settings-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .lm-delay {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .lm-delay input[type="range"] {
+    width: clamp(90px, 12vw, 170px);
+    accent-color: var(--lm-accent);
+  }
+  .lm-inline-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .lm-inline-fields .lm-field {
+    height: 33px;
+    background: var(--lm-canvas);
+    font-size: 12px;
+  }
+  .lm-progress {
+    margin: 0 0 18px;
+    padding: 10px 12px;
+    border: 1px solid var(--lm-line);
+    border-radius: 8px;
+    background: var(--lm-panel);
+  }
+  .lm-progress-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+    color: var(--lm-sub);
+  }
+  .lm-progress-bar {
+    margin-top: 8px;
+    height: 5px;
+    border-radius: 99px;
+    background: var(--lm-line);
+    overflow: hidden;
+  }
+  .lm-progress-fill {
+    height: 100%;
+    border-radius: inherit;
+    background: var(--lm-accent);
+    transition: width 0.3s;
+  }
+  .lm-log {
+    margin: 0 0 18px;
+    padding: 10px 12px;
+    max-height: 180px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+    border: 1px solid var(--lm-line);
+    border-radius: 8px;
+    background: var(--lm-panel);
+    font: 11px/1.6 ui-monospace, "Cascadia Mono", "Segoe UI Mono", Consolas, monospace;
+    color: var(--lm-text);
+    user-select: text;
+  }
+  .lm-pw-add {
+    width: 100%;
+  }
+  .lm-pw-add .lm-field {
+    flex: 1;
+    min-width: 0;
+    height: 33px;
+    background: var(--lm-canvas);
+  }
+  .lm-pw-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 12px 0 18px;
+    border-bottom: 1px solid var(--lm-line);
+  }
+  .lm-pw-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 5px 0 10px;
+    border-radius: 99px;
+    border: 1px solid var(--lm-line);
+    background: var(--lm-panel);
+    font: 12px ui-monospace, "Cascadia Mono", "Consolas", monospace;
+    color: var(--lm-text);
+  }
+  .lm-pw-remove {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--lm-sub);
+  }
+  .lm-pw-remove:not(:disabled):hover {
+    color: var(--lm-bad);
+    background: var(--lm-hover);
+  }
+  .lm-note {
+    margin: 0;
+    padding: 12px 0 18px;
+    font-size: 12px;
+    color: var(--lm-sub);
+    border-bottom: 1px solid var(--lm-line);
+  }
+  .lm-version {
+    color: var(--lm-text);
+    font-variant-numeric: tabular-nums;
+  }
+</style>

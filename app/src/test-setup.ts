@@ -42,3 +42,17 @@ if (typeof Element !== "undefined" && !Element.prototype.animate) {
     },
   });
 }
+
+if (typeof HTMLDialogElement !== "undefined" && !HTMLDialogElement.prototype.showModal) {
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    if (this.open) return;
+    this.setAttribute("open", "");
+  };
+}
+if (typeof HTMLDialogElement !== "undefined" && !HTMLDialogElement.prototype.close) {
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+    if (!this.open) return;
+    this.removeAttribute("open");
+    this.dispatchEvent(new Event("close"));
+  };
+}

@@ -580,6 +580,37 @@ pub async fn list_all_mods(state: tauri::State<'_, AppState>) -> Result<Vec<ModD
     .map_err(|e| format!("读取全部 Mod 失败：{e}"))?
 }
 
+/// 全局搜索入口使用的轻量只读索引，不读取缩略图、不探测变体目录。
+#[tauri::command]
+pub async fn list_mod_index(state: tauri::State<'_, AppState>) -> Result<Vec<ModIndexDto>, String> {
+    let library = std::sync::Arc::clone(&state.library);
+    tauri::async_runtime::spawn_blocking(move || {
+        let lib = lock_mutex(&library, "library")?;
+        let mut items: Vec<ModIndexDto> = lib
+            .list()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|m| ModIndexDto {
+                id: m.id,
+                name: m.name,
+                character: m.character,
+                category_id: m.category_id,
+                enabled: m.enabled,
+                storage_kind: m.storage_kind.as_str().to_string(),
+            })
+            .collect();
+        items.sort_by(|a, b| {
+            b.enabled
+                .cmp(&a.enabled)
+                .then_with(|| a.character.cmp(&b.character))
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        Ok(items)
+    })
+    .await
+    .map_err(|e| format!("读取 Mod 索引失败：{e}"))?
+}
+
 /// 未分类 = 未归类（category_id NULL）且不属于任何已知游戏角色。
 
 #[tauri::command]

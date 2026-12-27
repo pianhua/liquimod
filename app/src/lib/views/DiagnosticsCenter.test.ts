@@ -118,7 +118,7 @@ describe("DiagnosticsCenter", () => {
     render(DiagnosticsCenter, { props: { onback: vi.fn(), onchanged: vi.fn() } });
 
     await waitFor(() => expect(screen.getByText("Stable Outfit")).toBeTruthy());
-    expect(screen.getByText("Mod 状态与诊断中心")).toBeTruthy();
+    expect(screen.getByText("诊断中心")).toBeTruthy();
     expect(screen.getByText("源离线")).toBeTruthy();
     expect(screen.getByText("Hash 冲突")).toBeTruthy();
     expect(screen.getByText("abc123")).toBeTruthy();

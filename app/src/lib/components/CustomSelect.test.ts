@@ -17,9 +17,9 @@ describe("CustomSelect", () => {
     const option = screen.getByRole("option", { name: "启用状态置顶" });
 
     await fireEvent.mouseEnter(option);
-    expect(option.className.split(/\s+/)).toContain("bg-[var(--item-hover)]");
+    expect(option.className.split(/\s+/)).toContain("lm-focus");
 
     await fireEvent.mouseLeave(listbox);
-    expect(option.className.split(/\s+/)).not.toContain("bg-[var(--item-hover)]");
+    expect(option.className.split(/\s+/)).not.toContain("lm-focus");
   });
 });

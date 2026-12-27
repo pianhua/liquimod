@@ -104,6 +104,16 @@ export interface ModDto {
   source_available?: boolean;
 }
 
+/** 全局搜索用的轻量 Mod 索引（含所属角色，不含缩略图与变体）。 */
+export interface ModIndexDto {
+  id: number;
+  name: string;
+  character: string;
+  category_id: number | null;
+  enabled: boolean;
+  storage_kind: "managed" | "external";
+}
+
 export interface StorageInfoDto {
   storage_root: string;
   library_root: string;
@@ -426,6 +436,15 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         return structuredClone(mockMods.filter((m) => m.category_id === Number(args?.categoryId))) as T;
       case "list_all_mods":
         return structuredClone(mockMods) as T;
+      case "list_mod_index":
+        return structuredClone(mockMods.map((m) => ({
+          id: m.id,
+          name: m.name,
+          character: (m as ModDto & { character?: string }).character ?? (m.path.includes("/Firefly/") ? "Firefly" : "Others"),
+          category_id: m.category_id,
+          enabled: m.enabled,
+          storage_kind: m.storage_kind ?? "managed",
+        }))) as T;
       case "list_uncategorized_mods":
         return [] as T;
       case "set_mod_note": {
@@ -785,6 +804,7 @@ export const api = {
     call<void>("set_mod_category", { id, categoryId }),
   listCategoryMods: (categoryId: number) => call<ModDto[]>("list_category_mods", { categoryId }),
   listAllMods: () => call<ModDto[]>("list_all_mods"),
+  listModIndex: () => call<ModIndexDto[]>("list_mod_index"),
   listUncategorizedMods: () => call<ModDto[]>("list_uncategorized_mods"),
   readLog: () => call<string>("read_log"),
   chooseGameExe: (path: string) => call<ConfigDto>("choose_game_exe", { path }),

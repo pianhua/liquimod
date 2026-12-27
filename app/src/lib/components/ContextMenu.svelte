@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { registerPopover, notifyPopoverOpened } from "$lib/esc";
   import {
     IconHeart,
     IconHeartOff,
@@ -11,6 +12,7 @@
     IconPencil,
     IconTrash,
     IconChevronRight,
+    IconChevronDown,
   } from "$lib/components/icons";
 
   export interface MenuItem {
@@ -20,6 +22,8 @@
     shortcut?: string;
     danger?: boolean;
     disabled?: boolean;
+    /** 禁用原因：作为 title 提示，不写进标签 */
+    reason?: string;
     divider?: boolean;
     children?: MenuItem[];
     action?: () => void;
@@ -72,6 +76,8 @@
   onMount(() => {
     // 广播关闭其他可能残留的右键菜单
     window.dispatchEvent(new CustomEvent("liquimod-close-contextmenu"));
+    const unregister = registerPopover(onclose);
+    notifyPopoverOpened(onclose);
 
     const handleClickOutside = (e: MouseEvent) => {
       if (menuEl && !menuEl.contains(e.target as Node)) {
@@ -100,6 +106,7 @@
     window.addEventListener("liquimod-close-contextmenu", handleCloseOther);
 
     return () => {
+      unregister();
       window.removeEventListener("pointerdown", handleClickOutside, { capture: true });
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("blur", handleWindowBlur);
@@ -120,88 +127,88 @@
   }
 </script>
 
-<!-- 全局右键菜单浮层：采用高不透明度 glass-menu 确保遮盖底层复杂立绘 -->
 <div
   bind:this={menuEl}
   role="menu"
   tabindex="-1"
-  class="fixed z-50 glass-menu radius-panel p-1.5 min-w-[190px] shadow-2xl flex flex-col gap-0.5 select-none outline-none"
+  class="lm-popover lm-context"
   style="left: {computedX}px; top: {computedY}px; transition: none !important;"
   oncontextmenu={(e) => e.preventDefault()}
 >
   {#each items as item (item.id)}
     {#if item.divider}
-      <div class="h-px my-1 bg-[var(--glass-stroke)] opacity-70"></div>
+      <hr />
     {:else}
-      <div class="relative">
+      <div class="lm-context-item">
         <button
           type="button"
           role="menuitem"
-          class="w-full h-8 px-2.5 rounded-lg flex items-center justify-between text-xs font-semibold cursor-pointer transition-colors text-left disabled:opacity-40 disabled:cursor-not-allowed
-            {item.danger
-              ? 'text-[var(--danger)] hover:bg-[rgba(255,69,58,0.15)]'
-              : 'hover:bg-[var(--item-hover)] text-[var(--text)]'}"
+          class="lm-option lm-context-option"
+          class:lm-context-danger={item.danger}
           disabled={item.disabled}
+          title={item.disabled && item.reason ? item.reason : item.label}
           onclick={(e) => handleItemClick(item, e)}
           onmouseenter={() => {
             if (item.children) activeSubmenuId = item.id;
             else activeSubmenuId = null;
           }}
         >
-          <div class="flex items-center gap-2.5 min-w-0 flex-1">
+          <span class="lm-context-main">
             {#if item.icon}
-              <div class="w-4 h-4 shrink-0 grid place-items-center">
+              <span class="lm-context-icon">
                 {#if item.icon === "💖" || item.icon === "fav"}
-                  <IconHeart size={13} class="text-rose-500" />
+                  <IconHeart size={14} class="lm-context-fav" />
                 {:else if item.icon === "💔" || item.icon === "unfav"}
-                  <IconHeartOff size={13} class="text-secondary" />
+                  <IconHeartOff size={14} />
                 {:else if item.icon === "🎯" || item.icon === "detail"}
-                  <IconUser size={13} class="text-[var(--accent)]" />
+                  <IconUser size={14} />
                 {:else if item.icon === "⚡" || item.icon === "enable"}
-                  <IconPower size={13} class="text-amber-500" />
+                  <IconPower size={14} />
                 {:else if item.icon === "🚫" || item.icon === "disable"}
-                  <IconPowerOff size={13} class="text-secondary" />
+                  <IconPowerOff size={14} />
                 {:else if item.icon === "📂" || item.icon === "open"}
-                  <IconFolderOpen size={13} class="text-sky-500" />
+                  <IconFolderOpen size={14} />
                 {:else if item.icon === "🏷️" || item.icon === "tag"}
-                  <IconTag size={13} class="text-indigo-400" />
+                  <IconTag size={14} />
                 {:else if item.icon === "✏️" || item.icon === "rename"}
-                  <IconPencil size={13} class="text-teal-400" />
+                  <IconPencil size={14} />
                 {:else if item.icon === "🗑️" || item.icon === "uninstall"}
-                  <IconTrash size={13} class="text-rose-500" />
+                  <IconTrash size={14} />
+                {:else if item.icon === "up"}
+                  <IconChevronDown size={14} class="lm-context-up" />
+                {:else if item.icon === "down"}
+                  <IconChevronDown size={14} />
                 {:else}
-                  <span class="text-sm leading-none">{item.icon}</span>
+                  <span class="lm-context-emoji">{item.icon}</span>
                 {/if}
-              </div>
+              </span>
             {/if}
-            <span class="truncate">{item.label}</span>
-          </div>
+            <span class="lm-context-label">{item.label}</span>
+          </span>
 
-          <div class="flex items-center gap-1.5 shrink-0 ml-2">
+          <span class="lm-context-side">
             {#if item.shortcut}
-              <kbd class="text-[10px] font-mono px-1 py-0.5 rounded bg-[rgba(120,120,128,0.2)] text-secondary">
-                {item.shortcut}
-              </kbd>
+              <kbd>{item.shortcut}</kbd>
             {/if}
             {#if item.children}
-              <IconChevronRight size={10} class="text-secondary" />
+              <IconChevronRight size={13} />
             {/if}
-          </div>
+          </span>
         </button>
 
-        <!-- 二级子菜单：即时呈现，无飞入与残影 -->
         {#if item.children && activeSubmenuId === item.id}
           <div
             role="menu"
             tabindex="-1"
-            class="absolute top-0 glass-menu radius-panel p-1.5 min-w-[150px] shadow-2xl flex flex-col gap-0.5 select-none outline-none {submenuPlacement === 'left' ? 'right-full mr-1' : 'left-full ml-1'}"
+            class="lm-popover lm-context lm-context-sub"
+            class:lm-context-sub-left={submenuPlacement === "left"}
             style="transition: none !important;"
           >
             {#each item.children as sub (sub.id)}
               <button
                 type="button"
                 role="menuitem"
-                class="w-full h-8 px-2.5 rounded-lg flex items-center gap-2 text-xs font-semibold cursor-pointer transition-colors text-left hover:bg-[var(--item-hover)] text-[var(--text)]"
+                class="lm-option lm-context-option"
                 onclick={(e) => {
                   e.stopPropagation();
                   onclose();
@@ -209,9 +216,9 @@
                 }}
               >
                 {#if sub.icon}
-                  <span class="text-sm shrink-0 w-4 text-center leading-none">{sub.icon}</span>
+                  <span class="lm-context-icon">{sub.icon}</span>
                 {/if}
-                <span class="truncate">{sub.label}</span>
+                <span class="lm-context-label">{sub.label}</span>
               </button>
             {/each}
           </div>
@@ -220,3 +227,74 @@
     {/if}
   {/each}
 </div>
+
+<style>
+  .lm-context {
+    position: fixed;
+    z-index: 50;
+    min-width: 190px;
+    padding: 5px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .lm-context-item {
+    position: relative;
+  }
+  .lm-context-option {
+    justify-content: space-between;
+  }
+  .lm-context-danger {
+    color: var(--lm-bad);
+  }
+  .lm-context-danger:not(:disabled):hover {
+    color: var(--lm-bad);
+    background: color-mix(in srgb, var(--lm-bad) 14%, transparent);
+  }
+  .lm-context-main {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+  }
+  .lm-context-icon {
+    width: 16px;
+    height: 16px;
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    color: var(--lm-sub);
+  }
+  :global(.lm-context-fav) {
+    color: var(--lm-bad);
+  }
+  .lm-context-emoji {
+    font-size: 13px;
+    line-height: 1;
+  }
+  :global(.lm-context-up) {
+    transform: rotate(180deg);
+  }
+  .lm-context-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .lm-context-side {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex: none;
+    margin-left: 8px;
+    color: var(--lm-sub);
+  }
+  .lm-context-sub {
+    top: -5px;
+    left: calc(100% + 4px);
+    min-width: 160px;
+  }
+  .lm-context-sub-left {
+    left: auto;
+    right: calc(100% + 4px);
+  }
+</style>

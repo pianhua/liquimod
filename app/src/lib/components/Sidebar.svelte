@@ -3,175 +3,309 @@
   import type { View } from "$lib/view";
   import {
     IconUser,
+    IconHeart,
     IconFolder,
     IconPackage,
-    IconSidebar,
+    IconSparkles,
     IconLayers,
     IconTag,
-    IconSparkles,
+    IconShieldCheck,
+    IconSettings,
+    IconChevronDown,
+    IconPower,
   } from "$lib/components/icons";
+  import OrbitArt from "./OrbitArt.svelte";
+  import MenuPopover, { type MenuOption } from "./MenuPopover.svelte";
 
   let {
     view,
     categories,
     charCatName,
-    charCount,
-    collapsed = $bindable(false),
+    favCount = 0,
+    collapsed = false,
+    showSettings = false,
+    showDiagnostics = false,
+    gameRunning = false,
+    launchBusy = false,
+    launchStage = "",
+    workMode = "play",
     onnavigate,
+    onopensettings,
+    onopendiagnostics,
+    onnewcategory,
+    oncategorymenu,
+    ontoggleworkmode,
+    onlaunch,
+    onlaunchnative,
+    onlaunchofficial,
   }: {
     view: View;
     categories: CategoryDto[];
     charCatName: string;
-    charCount: number;
+    favCount?: number;
     collapsed?: boolean;
+    showSettings?: boolean;
+    showDiagnostics?: boolean;
+    gameRunning?: boolean;
+    launchBusy?: boolean;
+    launchStage?: string;
+    workMode?: "play" | "dev";
     onnavigate: (v: View) => void;
+    onopensettings?: () => void;
+    onopendiagnostics?: () => void;
+    onnewcategory?: () => void;
+    oncategorymenu?: (c: CategoryDto, x: number, y: number) => void;
+    ontoggleworkmode?: () => void;
+    onlaunch?: () => void;
+    onlaunchnative?: () => void;
+    onlaunchofficial?: () => void;
   } = $props();
 
-  function isActive(key: string): boolean {
-    if (key === "home") return view.kind === "home" || view.kind === "character";
-    return view.kind === "type" && String(view.id) === key;
+  let menuAnchor = $state<HTMLElement | null>(null);
+  let menuOpen = $state(false);
+
+  const fixedTypes = $derived(
+    categories.filter((c) => c.kind != null).sort((a, b) => a.ord - b.ord),
+  );
+  const customTypes = $derived(
+    categories.filter((c) => c.kind == null).sort((a, b) => a.ord - b.ord),
+  );
+
+  const modeLabel = $derived(workMode === "dev" ? "抓取模式" : "游玩模式");
+
+  function isCategoryActive(id: number): boolean {
+    if (view.kind === "type") return view.id === id;
+    if (view.kind === "character") return (view.categoryId ?? null) === id;
+    return false;
   }
 
-  let fixedTypes = $derived(
-    categories
-      .filter((c) => c.kind != null)
-      .sort((a, b) => a.ord - b.ord),
+  const homeActive = $derived(
+    view.kind === "home" || (view.kind === "character" && (view.categoryId ?? null) === null),
   );
 
-  let customTypes = $derived(
-    categories
-      .filter((c) => c.kind == null)
-      .sort((a, b) => a.ord - b.ord),
-  );
+  function openMenu(e: MouseEvent) {
+    const el = e.currentTarget as HTMLElement;
+    if (menuOpen && menuAnchor === el) {
+      menuOpen = false;
+      return;
+    }
+    menuAnchor = el;
+    menuOpen = true;
+  }
+
+  const launchOptions = $derived.by((): MenuOption[] => {
+    const launch: MenuOption[] = gameRunning
+      ? [{ id: "running", label: "游戏运行中，退出后可重新启动", disabled: true }]
+      : [
+          { id: "launch", label: "模组启动", disabled: launchBusy, action: () => onlaunch?.() },
+          { id: "native", label: "纯净启动", disabled: launchBusy, action: () => onlaunchnative?.() },
+          { id: "official", label: "官方启动器", disabled: launchBusy, action: () => onlaunchofficial?.() },
+        ];
+    return [
+      ...launch,
+      { id: "divider", label: "", divider: true },
+      {
+        id: "mode-play",
+        label: "游玩模式",
+        chosen: workMode === "play",
+        action: () => workMode !== "play" && ontoggleworkmode?.(),
+      },
+      {
+        id: "mode-dev",
+        label: "抓取模式",
+        chosen: workMode === "dev",
+        action: () => workMode !== "dev" && ontoggleworkmode?.(),
+      },
+    ];
+  });
 </script>
 
-<aside
-  class="shrink-0 flex flex-col min-h-0 h-full py-3.5 border-r border-[var(--glass-stroke)] transition-[width,padding] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] select-none {collapsed ? 'w-[58px] px-1.5' : 'w-44 px-2'}"
-  style="background: var(--sidebar-bg); contain: layout style; will-change: width"
-  aria-label="分类导航"
->
-  <!-- 顶部 Header：分类导航标题与收起/展开控制按钮 -->
-  <div class="shrink-0 flex items-center {collapsed ? 'justify-center' : 'justify-between'} px-1 pb-2">
-    {#if !collapsed}
-      <span class="text-xs font-bold tracking-tight text-secondary px-1 select-none">
-        资源导航
-      </span>
-    {/if}
+<aside class="lm-nav" aria-label="分类导航">
+  <div class="lm-navscroll">
     <button
-      class="w-7 h-7 rounded-lg flex items-center justify-center text-secondary hover:text-[var(--text)] hover:bg-[var(--item-hover)] active:scale-95 transition-all cursor-pointer"
-      title={collapsed ? "展开侧边栏" : "收起侧边栏"}
-      aria-label={collapsed ? "展开侧边栏" : "收起侧边栏"}
-      onclick={() => (collapsed = !collapsed)}
-    >
-      <IconSidebar size={15} class="opacity-80 hover:opacity-100 transition-opacity" />
-    </button>
-  </div>
-
-  <nav class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-0.5 pr-0.5" aria-label="资源导航树">
-    <!-- 1. 核心视图 -->
-    {#if !collapsed}
-      <div class="px-2 pt-0.5 pb-0.5 text-[10px] font-semibold text-secondary uppercase tracking-[0.06em]">
-        核心库
-      </div>
-    {/if}
-
-    <button
-      class="w-full flex items-center gap-2 h-8 radius-pill text-xs cursor-pointer transition-all {collapsed ? 'justify-center px-0' : 'justify-between px-2.5'}"
-      style={isActive("home")
-        ? "background: var(--accent-fill); color: var(--accent); font-weight: 600"
-        : ""}
-      aria-current={isActive("home") ? "page" : undefined}
+      type="button"
+      class="lm-navitem"
+      class:lm-active={homeActive}
+      aria-current={homeActive ? "page" : undefined}
+      aria-label={charCatName}
       title={charCatName}
       onclick={() => onnavigate({ kind: "home" })}
     >
-      <div class="flex items-center gap-2 min-w-0">
-        <IconUser size={15} class="shrink-0" />
-        {#if !collapsed}
-          <span class="truncate">{charCatName}</span>
-        {/if}
-      </div>
-      {#if !collapsed}
-        <span class="text-[11px] font-mono text-secondary shrink-0">{charCount}</span>
-      {/if}
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 20v-1a6 5 0 0 1 12 0v1M10 11a4 4 0 1 1 0-8 4 4 0 1 1 0 8M17 4c4 1 4 6 0 7m1 4q3 1 3 5" />
+      </svg>
+      <span>{charCatName}</span>
     </button>
 
-    <!-- 分割线 -->
-    {#if fixedTypes.length > 0}
-      <div class="my-1.5 shrink-0 border-t border-[var(--glass-stroke)] opacity-50"></div>
-    {/if}
+    <button
+      type="button"
+      class="lm-navitem"
+      class:lm-active={view.kind === "favorites"}
+      aria-current={view.kind === "favorites" ? "page" : undefined}
+      aria-label="我的收藏"
+      title="我的收藏"
+      onclick={() => onnavigate({ kind: "favorites" })}
+    >
+      <IconHeart />
+      <span>我的收藏</span>
+      <small>{favCount}</small>
+    </button>
 
-    <!-- 2. 资源实体分类 -->
-    {#if !collapsed}
-      <div class="px-2 pb-0.5 text-[10px] font-semibold text-secondary uppercase tracking-[0.06em]">
-        资源分类
-      </div>
-    {/if}
-
+    <div class="lm-navlabel">资源分类</div>
     {#each fixedTypes as c (c.id)}
       <button
-        class="w-full flex items-center gap-2 h-8 radius-pill text-xs cursor-pointer transition-all {collapsed ? 'justify-center px-0' : 'justify-between px-2.5'}"
-        style={isActive(String(c.id))
-          ? "background: var(--accent-fill); color: var(--accent); font-weight: 600"
-          : ""}
-        aria-current={isActive(String(c.id)) ? "page" : undefined}
+        type="button"
+        class="lm-navitem"
+        class:lm-active={isCategoryActive(c.id)}
+        aria-current={isCategoryActive(c.id) ? "page" : undefined}
+        aria-label={c.name}
         title={c.name}
         onclick={() => onnavigate({ kind: "type", id: c.id, name: c.name })}
       >
-        <div class="flex items-center gap-2 min-w-0">
-          <div class="w-3.5 h-3.5 shrink-0 grid place-items-center">
-            {#if c.kind === "lightcone"}
-              <IconSparkles size={14} />
-            {:else if c.kind === "portrait"}
-              <IconLayers size={14} />
-            {:else if c.kind === "scene"}
-              <IconTag size={14} />
-            {:else if c.kind === "npc"}
-              <IconUser size={14} />
-            {:else}
-              <IconPackage size={14} />
-            {/if}
-          </div>
-          {#if !collapsed}
-            <span class="truncate">{c.name}</span>
-          {/if}
-        </div>
-        {#if !collapsed}
-          <span class="text-[11px] font-mono text-secondary shrink-0">{c.mod_count}</span>
+        {#if c.kind === "lightcone"}
+          <IconSparkles />
+        {:else if c.kind === "portrait"}
+          <IconLayers />
+        {:else if c.kind === "scene"}
+          <IconTag />
+        {:else if c.kind === "npc"}
+          <IconUser />
+        {:else}
+          <IconPackage />
         {/if}
+        <span>{c.name}</span>
       </button>
     {/each}
 
-    {#if customTypes.length > 0}
-      <div class="my-1.5 shrink-0 border-t border-[var(--glass-stroke)] opacity-50"></div>
-      {#if !collapsed}
-        <div class="px-2 pb-0.5 text-[10px] font-semibold text-secondary uppercase tracking-[0.06em]">
-          自定义
-        </div>
-      {/if}
-      {#each customTypes as c (c.id)}
-        <button
-          class="w-full flex items-center gap-2 h-8 radius-pill text-xs cursor-pointer transition-all {collapsed ? 'justify-center px-0' : 'justify-between px-2.5'}"
-          style={isActive(String(c.id))
-            ? "background: var(--accent-fill); color: var(--accent); font-weight: 600"
-            : ""}
-          aria-current={isActive(String(c.id)) ? "page" : undefined}
-          title={c.name}
-          onclick={() => onnavigate({ kind: "type", id: c.id, name: c.name })}
-        >
-          <div class="flex items-center gap-2 min-w-0">
-            <div class="w-3.5 h-3.5 shrink-0 grid place-items-center">
-              <IconFolder size={14} />
-            </div>
-            {#if !collapsed}
-              <span class="truncate">{c.name}</span>
-            {/if}
-          </div>
-          {#if !collapsed}
-            <span class="text-[11px] font-mono text-secondary shrink-0">{c.mod_count}</span>
-          {/if}
-        </button>
-      {/each}
-    {/if}
-  </nav>
+    <div class="lm-navlabel">
+      自定义
+      <button
+        type="button"
+        class="lm-icon"
+        aria-label="新建分类"
+        title={gameRunning ? "新建分类 · 游戏运行中，退出后可操作" : "新建分类"}
+        disabled={gameRunning || !onnewcategory}
+        onclick={() => onnewcategory?.()}
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+      </button>
+    </div>
+    {#each customTypes as c (c.id)}
+      <button
+        type="button"
+        class="lm-navitem"
+        class:lm-active={isCategoryActive(c.id)}
+        aria-current={isCategoryActive(c.id) ? "page" : undefined}
+        aria-label={c.name}
+        title={oncategorymenu ? `${c.name} · 右键可改名、排序或删除` : c.name}
+        onclick={() => onnavigate({ kind: "type", id: c.id, name: c.name })}
+        oncontextmenu={(e) => {
+          e.preventDefault();
+          oncategorymenu?.(c, e.clientX, e.clientY);
+        }}
+        onkeydown={(e) => {
+          if (e.key !== "ContextMenu" && !(e.key === "F10" && e.shiftKey)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          oncategorymenu?.(c, r.left + r.width / 2, r.bottom);
+        }}
+      >
+        <IconFolder />
+        <span>{c.name}</span>
+      </button>
+    {/each}
+  </div>
 
+  <div class="lm-navfoot">
+    <button
+      type="button"
+      class="lm-navitem"
+      class:lm-active={showDiagnostics}
+      aria-current={showDiagnostics ? "page" : undefined}
+      aria-label="诊断中心"
+      title="诊断中心"
+      onclick={() => onopendiagnostics?.()}
+    >
+      <IconShieldCheck />
+      <span>诊断中心</span>
+    </button>
+    <button
+      type="button"
+      class="lm-navitem"
+      class:lm-active={showSettings}
+      aria-current={showSettings ? "page" : undefined}
+      aria-label="设置"
+      title="设置"
+      onclick={() => onopensettings?.()}
+    >
+      <IconSettings />
+      <span>设置</span>
+    </button>
+  </div>
+
+  <div class="lm-launcher">
+    <OrbitArt id="lm-orbit-nav" />
+    <b>崩坏：星穹铁道</b>
+    <button
+      type="button"
+      class="lm-mode"
+      aria-haspopup="menu"
+      aria-expanded={menuOpen}
+      aria-label="启动与模式"
+      title="启动与模式"
+      onclick={openMenu}
+    >
+      {#if gameRunning}
+        <i></i>游戏运行中
+      {:else}
+        {modeLabel}<IconChevronDown />
+      {/if}
+    </button>
+    <div class="lm-pair">
+      <button
+        type="button"
+        class="lm-start"
+        class:lm-running={gameRunning}
+        disabled={gameRunning || launchBusy}
+        aria-busy={launchBusy}
+        title={gameRunning ? "游戏运行中" : "自动启动 3DMigoto 注入引擎并拉起游戏"}
+        onclick={() => onlaunch?.()}
+      >
+        {#if gameRunning}
+          <IconPower />
+        {:else}
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M7 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 7 5.2Z" />
+          </svg>
+        {/if}
+        <span>{gameRunning ? "游戏运行中" : launchBusy ? launchStage || "启动中…" : "模组启动"}</span>
+      </button>
+      <button
+        type="button"
+        class="lm-caret"
+        aria-label="启动选项"
+        title="启动选项"
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        onclick={openMenu}
+      >
+        <IconChevronDown />
+      </button>
+    </div>
+  </div>
 </aside>
+
+{#if menuOpen}
+  <MenuPopover
+    anchor={menuAnchor}
+    options={launchOptions}
+    label="启动与模式"
+    onclose={() => {
+      menuOpen = false;
+      menuAnchor?.focus({ preventScroll: true });
+    }}
+  />
+{/if}

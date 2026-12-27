@@ -7,12 +7,13 @@
     type ModSort,
   } from "$lib/view";
   import ModCard from "./ModCard.svelte";
-  import EnabledFilterChips from "./EnabledFilterChips.svelte";
+  import InlineNotice from "./InlineNotice.svelte";
+  import EmptyState from "./EmptyState.svelte";
 
   let {
     mods,
     categories,
-    sort,
+    sort = $bindable("recent"),
     query,
     enabledFilter = $bindable("all"),
     catLabelOf,
@@ -25,7 +26,7 @@
   }: {
     mods: ModDto[];
     categories: CategoryDto[];
-    sort: ModSort;
+    sort?: ModSort;
     query: string;
     enabledFilter: EnabledFilter;
     catLabelOf: (m: ModDto) => string;
@@ -38,38 +39,68 @@
   } = $props();
 
   let shown = $derived(sortMods(filterMods(mods, query, enabledFilter), sort));
+  let offlineCount = $derived(
+    mods.filter((m) => m.storage_kind === "external" && m.source_available === false).length,
+  );
+
+  const filterOptions: [EnabledFilter, string][] = [
+    ["all", "全部"],
+    ["on", "已启用"],
+    ["off", "未启用"],
+  ];
 </script>
 
 <div class="flex flex-col flex-1 min-h-0">
-  <div class="px-8 pt-2 pb-1 shrink-0">
-    <EnabledFilterChips bind:value={enabledFilter} />
-  </div>
-  <div class="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-6 px-8 pt-2 pb-10 overflow-y-auto flex-1 min-h-0 content-start">
-    {#each shown as m (m.id)}
-      <ModCard
-        mod={m}
-        {categories}
-        catLabel={catLabelOf(m)}
-        ontoggle={(next) => ontoggle(m, next)}
-        onrename={(name) => onrename(m, name)}
-        onuninstall={() => onuninstall(m)}
-        onopen={() => onopen(m)}
-        onmove={(cid) => onmove(m, cid)}
-        {onmenu}
+  {#if offlineCount > 0}
+    <div class="lm-notices">
+      <InlineNotice
+        tone="warn"
+        title={`${offlineCount} 个外部 Mod 的源目录不可用`}
+        detail="恢复源目录或盘符后，才能再次启用或打开这些 Mod。"
       />
-    {/each}
-    {#if shown.length === 0}
-      <div class="col-span-full border-2 border-dashed border-[var(--glass-stroke)] radius-card flex flex-col items-center justify-center text-secondary py-16 px-6 text-center my-6">
-        <div class="w-12 h-12 rounded-full grid place-items-center text-xl font-bold mb-2" style="background: var(--glass-tint)">
-          📦
-        </div>
-        <p class="text-sm font-medium text-[var(--text)]">
-          {mods.length === 0 ? "暂无 Mod" : "无匹配项"}
-        </p>
-        <p class="text-xs text-secondary mt-1">
-          {mods.length === 0 ? "直接将压缩包（.zip / .7z）拖入窗口即可自动安装至此分类" : "请尝试调整上方筛选状态或搜索关键词"}
-        </p>
+    </div>
+  {/if}
+  <div class="lm-filters" role="group" aria-label="Mod 状态筛选">
+    <div class="lm-elements">
+      {#each filterOptions as [value, label] (value)}
+        <button
+          type="button"
+          class="lm-el"
+          aria-pressed={enabledFilter === value}
+          onclick={() => (enabledFilter = value)}
+        >
+          {label}
+        </button>
+      {/each}
+    </div>
+    <small>{shown.length} / {mods.length}</small>
+  </div>
+
+  <div class="lm-scroll lm-modscroll">
+    {#if shown.length > 0}
+      <div class="lm-gallery">
+        {#each shown as m (m.id)}
+          <ModCard
+            mod={m}
+            {categories}
+            catLabel={catLabelOf(m)}
+            ontoggle={(next) => ontoggle(m, next)}
+            onrename={(name) => onrename(m, name)}
+            onuninstall={() => onuninstall(m)}
+            onopen={() => onopen(m)}
+            onmove={(cid) => onmove(m, cid)}
+            {onmenu}
+          />
+        {/each}
       </div>
+    {:else}
+      <EmptyState
+        title={mods.length === 0 ? "暂无 Mod" : "没有匹配的 Mod"}
+        description={mods.length === 0
+          ? "直接将压缩包（.zip / .7z / .rar）拖入窗口即可自动安装至此分类"
+          : "请尝试调整上方筛选状态或搜索关键词"}
+        variant={mods.length === 0 ? "lian" : "lookup"}
+      />
     {/if}
   </div>
 </div>
