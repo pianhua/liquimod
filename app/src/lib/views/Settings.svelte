@@ -83,6 +83,10 @@
   let switchingGame = $state(false);
   let switchConfirmGame = $state<GameInfoDto | null>(null);
   let switchConfirmOpen = $state(false);
+  let settingsScroll = $state<HTMLDivElement | null>(null);
+  let gameMenuAnchor = $state<HTMLButtonElement | null>(null);
+  let gameMenuOpen = $state(false);
+  let gameMenuScrollTop = 0;
 
   const activeGameId = $derived(config?.active_game === "genshin" ? "genshin" : "hsr");
   const gameList = $derived(games.length ? games : fallbackGames);
@@ -93,6 +97,14 @@
   const assetSectionTitle = $derived(isGenshinActive ? "原神 角色与武器数据" : "崩坏：星穹铁道 角色数据");
   const assetSyncLabel = $derived(isGenshinActive ? "同步原神数据" : "同步星铁数据");
   const gameExeHint = $derived(isGenshinActive ? "GenshinImpact.exe 或 YuanShen.exe" : "StarRail.exe");
+  const gameSwitchLocked = $derived(switchingGame || gameRunning);
+  const gameMenuOptions = $derived.by((): MenuOption[] => gameList.map((game) => ({
+    id: game.id,
+    label: game.display_name,
+    detail: `${game.core_package} 游戏核心`,
+    chosen: game.id === activeGameId,
+    action: () => requestSwitchGame(game),
+  })));
 
   let modeAnchor = $state<HTMLElement | null>(null);
   let modeMenuOpen = $state(false);
@@ -120,6 +132,22 @@
     modeAnchor = el;
     modeMenuOpen = true;
   }
+
+  function closeGameMenu() {
+    gameMenuOpen = false;
+    if (activeTab === "游戏与核心" && !gameSwitchLocked) {
+      gameMenuAnchor?.focus({ preventScroll: true });
+    }
+  }
+
+  function openGameMenu() {
+    gameMenuScrollTop = settingsScroll?.scrollTop ?? 0;
+    gameMenuOpen = true;
+  }
+
+  $effect(() => {
+    if (activeTab !== "游戏与核心" || gameSwitchLocked) gameMenuOpen = false;
+  });
 
   $effect(() => {
     const req = openTab;
@@ -932,7 +960,13 @@
     {/each}
   </div>
 
-  <div class="lm-scroll">
+  <div
+    class="lm-scroll"
+    bind:this={settingsScroll}
+    onscroll={() => {
+      if (gameMenuOpen && settingsScroll?.scrollTop !== gameMenuScrollTop) closeGameMenu();
+    }}
+  >
     <div class="lm-sheet">
       {#if activeTab === "关于"}
         <AboutPanel />
@@ -1028,25 +1062,35 @@
           <div class="lm-setting">
             <div>
               <b>当前游戏</b>
-              <p>每个游戏使用独立的 Mod 仓库、3Dmigoto 工作区与核心套件；主题、GitHub 与解压密码全局共享。</p>
-              <p class="lm-path">当前：{activeGame?.display_name ?? activeGameId}</p>
+              <p>每个游戏使用独立的 Mod 仓库与运行配置。</p>
+              {#if gameRunning}<p id="game-switch-lock" class="lm-setting-notice">游戏运行中，退出后可切换游戏。</p>{/if}
             </div>
             <div>
-              <div class="lm-segment" role="group" aria-label="切换游戏">
-                {#each gameList as g (g.id)}
-                  <button
-                    type="button"
-                    aria-pressed={g.id === activeGameId}
-                    disabled={switchingGame || g.id === activeGameId || gameRunning}
-                    title={g.id === activeGameId
-                      ? "当前游戏"
-                      : gameRunning
-                        ? "游戏运行中，退出后可切换游戏"
-                        : `切换到《${g.display_name}》`}
-                    onclick={() => requestSwitchGame(g)}
-                  >{g.display_name}</button>
-                {/each}
-              </div>
+              <button
+                bind:this={gameMenuAnchor}
+                type="button"
+                class="lm-game-trigger"
+                aria-label={`切换游戏，当前为${activeGame.display_name}`}
+                aria-haspopup="menu"
+                aria-expanded={gameMenuOpen}
+                aria-busy={switchingGame}
+                aria-describedby={gameRunning ? "game-switch-lock" : undefined}
+                disabled={gameSwitchLocked}
+                onclick={() => (gameMenuOpen ? closeGameMenu() : openGameMenu())}
+                onkeydown={(event) => {
+                  if (!gameMenuOpen && event.key === "ArrowDown") {
+                    event.preventDefault();
+                    openGameMenu();
+                  }
+                }}
+              >
+                <span class="lm-game-symbol"><IconGamepad size={16} /></span>
+                <span class="lm-game-name">
+                  <span>{activeGame.display_name}</span>
+                  <small>{switchingGame ? "切换中…" : `${coreName} 游戏核心`}</small>
+                </span>
+                <IconChevronDown size={14} class="lm-game-caret" />
+              </button>
             </div>
           </div>
 
@@ -1681,6 +1725,15 @@
   {/if}
 </Dialog>
 
+{#if gameMenuOpen && activeTab === "游戏与核心" && !gameSwitchLocked}
+  <MenuPopover
+    anchor={gameMenuAnchor}
+    options={gameMenuOptions}
+    label="选择游戏"
+    onclose={closeGameMenu}
+  />
+{/if}
+
 {#if modeMenuOpen}
   <MenuPopover
     anchor={modeAnchor}
@@ -1706,6 +1759,50 @@
     flex-wrap: wrap;
     justify-content: flex-end;
   }
+  .lm-game-trigger {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 9px;
+    width: 216px;
+    max-width: 100%;
+    min-height: 48px;
+    padding: 5px 9px;
+    text-align: left;
+    border: 1px solid var(--lm-border);
+    border-radius: 9px;
+    background: var(--lm-panel);
+  }
+  .lm-game-trigger:hover:enabled,
+  .lm-game-trigger[aria-expanded="true"] {
+    border-color: color-mix(in srgb, var(--lm-accent) 45%, var(--lm-border));
+    background: var(--lm-hover);
+  }
+  .lm-game-symbol {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    background: var(--lm-selected);
+    color: var(--lm-accent);
+  }
+  .lm-game-name {
+    display: grid;
+    gap: 1px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--lm-ink);
+    overflow-wrap: anywhere;
+  }
+  .lm-game-name small {
+    font-size: 11px;
+    font-weight: 400;
+  }
+  .lm-game-trigger :global(.lm-game-caret) { color: var(--lm-sub); }
+  .lm-game-trigger[aria-expanded="true"] :global(.lm-game-caret) { transform: rotate(180deg); }
+  .lm-setting .lm-setting-notice { color: var(--lm-sub); }
   .lm-alias {
     width: 170px;
   }

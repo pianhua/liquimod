@@ -324,7 +324,15 @@ describe("Settings", () => {
       props: { config, onback: vi.fn(), onchanged, ongamechanged },
     });
     await openTab("游戏与核心");
-    await fireEvent.click(screen.getByRole("button", { name: "原神" }));
+    const trigger = screen.getByRole("button", { name: "切换游戏，当前为崩坏：星穹铁道" });
+    trigger.focus();
+    await fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const current = await screen.findByRole("menuitemradio", { name: /崩坏：星穹铁道/, checked: true });
+    expect(current).toHaveFocus();
+    await fireEvent.keyDown(current, { key: "ArrowDown" });
+    const next = screen.getByRole("menuitemradio", { name: /原神.*GIMI/ });
+    expect(next).toHaveFocus();
+    await fireEvent.click(next);
     expect(await screen.findByText("切换到《原神》")).toBeTruthy();
     expect(screen.getByText("切换后将使用《原神》独立的 Mod 仓库、3Dmigoto 工作区与 GIMI 核心套件。")).toBeTruthy();
     expect(api.switchGame).not.toHaveBeenCalled();
@@ -339,9 +347,9 @@ describe("Settings", () => {
       props: { config, onback: vi.fn(), onchanged: vi.fn(), gameRunning: true },
     });
     await openTab("游戏与核心");
-    const btn = screen.getByRole("button", { name: "原神" }) as HTMLButtonElement;
+    const btn = screen.getByRole("button", { name: "切换游戏，当前为崩坏：星穹铁道" }) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
-    expect(btn.getAttribute("title")).toContain("游戏运行中");
+    expect(btn).toHaveAccessibleDescription("游戏运行中，退出后可切换游戏。");
   });
 
   it("解除外部 Mod 源前确认并统计受影响数量", async () => {
