@@ -590,7 +590,15 @@ fn extract_migoto_zip_to_dir(zip_bytes: &[u8], target_dir: &Path) -> Result<()> 
     let file_count = archive.len();
     if file_count > 0 {
         if let Ok(first_entry) = archive.by_index(0) {
-            let name = first_entry.name().replace('\\', "/");
+            let name = first_entry
+                .name()
+                .map_err(|e| {
+                    LiquiModError::Io(std::io::Error::other(format!(
+                        "读取压缩包条目名称失败: {}",
+                        e
+                    )))
+                })?
+                .replace('\\', "/");
             if let Some((top, _)) = name.split_once('/') {
                 common_prefix = Some(format!("{}/", top));
             }
@@ -599,8 +607,8 @@ fn extract_migoto_zip_to_dir(zip_bytes: &[u8], target_dir: &Path) -> Result<()> 
         if let Some(prefix) = &common_prefix {
             let all_match = (0..file_count).all(|i| {
                 if let Ok(e) = archive.by_index(i) {
-                    let n = e.name().replace('\\', "/");
-                    n.starts_with(prefix)
+                    let n = e.name().ok().map(|n| n.replace('\\', "/"));
+                    n.is_some_and(|n| n.starts_with(prefix))
                 } else {
                     false
                 }
@@ -630,7 +638,15 @@ fn extract_migoto_zip_to_dir(zip_bytes: &[u8], target_dir: &Path) -> Result<()> 
             LiquiModError::Io(std::io::Error::other(format!("读取压缩包条目失败: {}", e)))
         })?;
 
-        let raw_name = entry.name().replace('\\', "/");
+        let raw_name = entry
+            .name()
+            .map_err(|e| {
+                LiquiModError::Io(std::io::Error::other(format!(
+                    "读取压缩包条目名称失败: {}",
+                    e
+                )))
+            })?
+            .replace('\\', "/");
         let rel_name = if let Some(prefix) = &common_prefix {
             raw_name.strip_prefix(prefix).unwrap_or(&raw_name)
         } else {
@@ -646,7 +662,7 @@ fn extract_migoto_zip_to_dir(zip_bytes: &[u8], target_dir: &Path) -> Result<()> 
             .map_err(|_| {
                 LiquiModError::Io(std::io::Error::other(format!(
                     "压缩包包含越界路径：{}",
-                    entry.name()
+                    raw_name
                 )))
             })?;
 
