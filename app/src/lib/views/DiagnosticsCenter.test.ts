@@ -120,12 +120,16 @@ describe("DiagnosticsCenter", () => {
     await waitFor(() => expect(screen.getByText("Stable Outfit")).toBeTruthy());
     expect(screen.getByText("诊断中心")).toBeTruthy();
     expect(screen.getByText("源离线")).toBeTruthy();
-    expect(screen.getByText("Hash 冲突")).toBeTruthy();
-    expect(screen.getByText("abc123")).toBeTruthy();
     expect(screen.getByText("待恢复操作")).toBeTruthy();
     expect(screen.getByText("C:/External/Acheron/Offline Source")).toBeTruthy();
     expect(screen.getByText(/LiquiMod 不会复制或接管源文件/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "打开 Offline Source 源目录" })).toBeNull();
+
+    await fireEvent.click(screen.getByRole("button", { name: "运行环境" }));
+    expect(screen.getByText("3Dmigoto Mods 目录")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "冲突检查" }));
+    expect(screen.getByText("Hash 冲突")).toBeTruthy();
+    expect(screen.getByText("abc123")).toBeTruthy();
   });
 
   it("可以只查看需要处理的 Mod", async () => {
@@ -148,7 +152,8 @@ describe("DiagnosticsCenter", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "确认修复" }));
     await waitFor(() => expect(api.repairDeployment).toHaveBeenCalledTimes(1));
-    expect(onchanged).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onchanged).toHaveBeenCalledTimes(1));
+    expect(screen.getByText("部署对账完成")).toBeTruthy();
   });
 
   it("异常部署可打开 Mods 目录", async () => {
@@ -177,5 +182,34 @@ describe("DiagnosticsCenter", () => {
     await fireEvent.click(screen.getByRole("button", { name: "再试一次" }));
     await waitFor(() => expect(screen.getByText("Stable Outfit")).toBeTruthy());
     expect(api.getDiagnosticsCenter).toHaveBeenCalledTimes(2);
+  });
+
+  it("说明运行态限制并拦截已经打开的修复确认", async () => {
+    const props = { onback: vi.fn(), onchanged: vi.fn(), gameRunning: false };
+    const { rerender } = render(DiagnosticsCenter, { props });
+    const repair = await screen.findByRole("button", { name: "修复部署" });
+    await fireEvent.click(repair);
+    expect(screen.getByRole("dialog", { name: "确认执行部署对账？" })).toBeTruthy();
+    await rerender({ ...props, gameRunning: true });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(repair).toBeDisabled();
+    expect(repair).toHaveAccessibleDescription("游戏运行中，退出游戏后可修复部署。");
+    expect(api.repairDeployment).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "重新检查" })).toBeEnabled();
+  });
+
+  it("部分修复后保留结果与待处理列表，刷新失败时保留上次报告", async () => {
+    vi.mocked(api.repairDeployment).mockResolvedValue({
+      attempted_mods: 2, repaired_mods: 1, remaining_attention: 1, pending_operations: 1,
+    });
+    vi.mocked(api.getDiagnosticsCenter).mockResolvedValueOnce(structuredClone(report))
+      .mockRejectedValueOnce(new Error("temporary failure"));
+    render(DiagnosticsCenter, { props: { onback: vi.fn(), onchanged: vi.fn() } });
+    await fireEvent.click(await screen.findByRole("button", { name: "修复部署" }));
+    await fireEvent.click(screen.getByRole("button", { name: "确认修复" }));
+    expect(await screen.findByText("重新检查失败，当前显示上次结果")).toBeTruthy();
+    expect(screen.getByText("仍有部署问题需要处理")).toBeTruthy();
+    expect(screen.getByText("Offline Source")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "修复部署" })).toBeDisabled();
   });
 });

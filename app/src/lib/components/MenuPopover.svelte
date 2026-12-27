@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { onMount, type Snippet } from "svelte";
+  import { onMount, tick, type Snippet } from "svelte";
   import { pushEscHandler, registerPopover, notifyPopoverOpened } from "$lib/esc";
 
   export interface MenuOption {
     id: string;
     label: string;
+    detail?: string;
     icon?: Snippet;
     chosen?: boolean;
     disabled?: boolean;
@@ -54,9 +55,11 @@
     });
 
     place();
-    if (document.activeElement === anchor) {
-      el?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
-    }
+    void tick().then(() => {
+      if (document.activeElement === anchor) {
+        el?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+      }
+    });
 
     const onPointerDown = (e: PointerEvent) => {
       const t = e.target as Node;
@@ -122,7 +125,14 @@
         }}
       >
         {#if o.icon}{@render o.icon()}{/if}
-        <span>{o.label}</span>
+        {#if o.detail}
+          <span class="lm-option-copy">
+            <span>{o.label}</span>
+            <small>{o.detail}</small>
+          </span>
+        {:else}
+          <span>{o.label}</span>
+        {/if}
         {#if o.chosen}
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="m5 12 5 5 9-10" />
@@ -132,3 +142,21 @@
     {/if}
   {/each}
 </div>
+
+<style>
+  .lm-popover:has(.lm-option-copy) {
+    min-width: min(218px, 96vw);
+  }
+
+  .lm-option-copy {
+    display: grid;
+    gap: 1px;
+    padding-block: 2px;
+    min-width: 0;
+  }
+
+  .lm-option-copy small {
+    font-size: 11px;
+    color: var(--lm-sub);
+  }
+</style>

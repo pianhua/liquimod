@@ -316,12 +316,14 @@ describe("主窗口整合", () => {
     await screen.findByRole("button", { name: /^流萤/ });
     await click("设置");
     await screen.findByRole("heading", { name: "设置" });
-    await fireEvent.click(screen.getByRole("tab", { name: "游戏与核心" }));
-    await click("原神");
+    await fireEvent.click(screen.getByRole("tab", { name: "游戏配置" }));
+    await click("切换游戏，当前为崩坏：星穹铁道");
+    await fireEvent.click(await screen.findByRole("menuitemradio", { name: /原神.*GIMI/ }));
     expect(await screen.findByText("切换到《原神》")).toBeTruthy();
     await click("切换游戏");
     await waitFor(() => expect(ipc).toHaveBeenCalledWith("switch_game", { game: "genshin" }));
     await waitFor(() => expect(ipc.mock.calls.some(([cmd]) => cmd === "get_weapons")).toBe(true));
+    expect(await screen.findByRole("button", { name: "切换游戏，当前为原神" })).toBeTruthy();
 
     await click("返回");
     await screen.findByRole("button", { name: /^芙宁娜/ });

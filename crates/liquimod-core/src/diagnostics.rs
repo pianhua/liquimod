@@ -110,10 +110,7 @@ fn check_mods_dir(mods_dir: Option<&Path>) -> DiagnosticCheck {
             label: "3Dmigoto Mods 目录".to_owned(),
             state: CheckState::Fail,
             detail: "尚未配置 Mods 部署目录".to_owned(),
-            remediation: Some(
-                "请在设置 →「存储与外部源」点击「3Dmigoto Mods 目录」旁的「初始化」以创建托管入口。"
-                    .to_owned(),
-            ),
+            remediation: Some("请在设置的「诊断与维护」中初始化运行入口。".to_owned()),
         },
     }
 }
@@ -157,7 +154,7 @@ fn check_gimi_core(mods_dir: Option<&Path>) -> DiagnosticCheck {
                 state: CheckState::Warn,
                 detail: "d3dx.ini 缺少 GIMI 必需的 [Include] 或 Core\\GIMI\\main.ini 加载项，原神 Mod 可能无法加载".to_owned(),
                 remediation: Some(
-                    "请在设置 →「游戏与核心」点击 GIMI 核心套件的「安装 / 修复」以覆写修复标准模板。"
+                    "请在「运行组件」核对 GIMI 文件，并检查自定义 d3dx.ini 的加载项。"
                         .to_owned(),
                 ),
             }
@@ -169,7 +166,7 @@ fn check_gimi_core(mods_dir: Option<&Path>) -> DiagnosticCheck {
             state: CheckState::Warn,
             detail: "未检测到完整的 Core/GIMI 核心套件（原神 Mod 可能无法加载）".to_owned(),
             remediation: Some(
-                "请在设置 →「游戏与核心」点击 GIMI 核心套件的「安装 / 修复」以一键补齐原神核心套件。"
+                "请在「运行组件」确认 GIMI 文件齐全。使用模组启动时，LiquiMod 会准备运行工作区。"
                     .to_owned(),
             ),
         }
@@ -204,7 +201,7 @@ fn check_srmi_core(mods_dir: Option<&Path>) -> DiagnosticCheck {
                 state: CheckState::Warn,
                 detail: "d3dx.ini 缺少 SRMI 必需的 [Include] 递归加载或 costume_mods 开关，高精模型可能隐形".to_owned(),
                 remediation: Some(
-                    "请在设置 →「游戏与核心」点击核心套件的「安装 / 修复」以覆写修复标准模板。"
+                    "请在「运行组件」核对 SRMI 文件，并检查自定义 d3dx.ini 的加载项。"
                         .to_owned(),
                 ),
             }
@@ -217,7 +214,7 @@ fn check_srmi_core(mods_dir: Option<&Path>) -> DiagnosticCheck {
             detail: "未检测到完整的 Core/SRMI 蒙皮套件（飞霄等高精 Mod 可能仅显示悬空头颅）"
                 .to_owned(),
             remediation: Some(
-                "请在设置 →「游戏与核心」点击核心套件的「安装 / 修复」以一键补齐 SRMI 核心着色器套件。"
+                "请在「运行组件」确认 SRMI 文件齐全。使用模组启动时，LiquiMod 会准备运行工作区。"
                     .to_owned(),
             ),
         }
@@ -443,13 +440,13 @@ mod tests {
     #[test]
     fn remediation_points_to_actual_settings_entries() {
         let none = check_mods_dir(None);
-        assert!(none.remediation.unwrap().contains("存储与外部源"));
+        assert!(none.remediation.unwrap().contains("诊断与维护"));
 
         let temp = tempfile::tempdir().unwrap();
         let mods_dir = temp.path().join("Mods");
         let check = check_srmi_core(Some(&mods_dir));
         assert_eq!(check.state, CheckState::Warn);
-        assert!(check.remediation.unwrap().contains("游戏与核心"));
+        assert!(check.remediation.unwrap().contains("运行组件"));
     }
 
     #[test]

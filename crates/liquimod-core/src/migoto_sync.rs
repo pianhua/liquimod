@@ -1062,6 +1062,7 @@ pub async fn install_official_package(
     mirror_url: Option<&str>,
     github_token: Option<&str>,
     progress_tx: Option<tokio::sync::mpsc::Sender<MigotoDownloadProgress>>,
+    before_replace: impl FnOnce() -> std::io::Result<()>,
 ) -> Result<()> {
     let package = match release.package.as_str() {
         "XXMI" => PackageKind::Xxmi,
@@ -1080,6 +1081,17 @@ pub async fn install_official_package(
         MAX_PACKAGE_DOWNLOAD_BYTES,
     )
     .await?;
+    if let Some(tx) = &progress_tx {
+        let _ = tx
+            .send(MigotoDownloadProgress {
+                stage: "verifying".to_string(),
+                percent: 98.0,
+                downloaded_bytes: data.len() as u64,
+                total_bytes: Some(data.len() as u64),
+                message: format!("正在校验 {} 官方套件签名…", package.name()),
+            })
+            .await;
+    }
     verify_package_signature(package, release.signature.as_deref(), &data)?;
 
     if let Some(tx) = &progress_tx {
@@ -1089,7 +1101,7 @@ pub async fn install_official_package(
                 percent: 99.0,
                 downloaded_bytes: data.len() as u64,
                 total_bytes: Some(data.len() as u64),
-                message: format!("正在校验并安装 {} 官方套件…", package.name()),
+                message: format!("正在安装 {} 官方套件…", package.name()),
             })
             .await;
     }
@@ -1097,10 +1109,6 @@ pub async fn install_official_package(
     let package_parent = data_root.join("Packages");
     std::fs::create_dir_all(&package_parent)?;
     let temp = package_parent.join(format!(".{}-tmp-{}", package.name(), uuid::Uuid::new_v4()));
-    if temp.exists() {
-        std::fs::remove_dir_all(&temp)?;
-    }
-    std::fs::create_dir_all(&temp)?;
     let manifest_data = if let Some(manifest_url) = release.manifest_url.as_deref() {
         Some(
             download_package_bytes(
@@ -1116,6 +1124,7 @@ pub async fn install_official_package(
     } else {
         None
     };
+    std::fs::create_dir(&temp)?;
     let result = (|| -> Result<()> {
         extract_migoto_zip_to_dir(&data, &temp)?;
         if let Some(manifest) = &manifest_data {
@@ -1144,6 +1153,7 @@ pub async fn install_official_package(
             )?;
         }
         verify_package_layout(&temp, package)?;
+        before_replace()?;
         replace_managed_directory(&temp, &package_dir(data_root, package))?;
         Ok(())
     })();

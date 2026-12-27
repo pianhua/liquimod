@@ -35,12 +35,26 @@ export interface MigotoReleaseInfoDto {
   manifest_url?: string | null;
 }
 
+export type CorePackage = "SRMI" | "XXMI" | "GIMI";
+
 export interface CorePackageStatusDto {
-  package: "SRMI" | "XXMI" | "GIMI";
+  package: CorePackage;
   installed_version: string | null;
   package_dir: string;
   ready: boolean;
   missing_files: string[];
+}
+
+export interface CoreInstallTarget {
+  game: string;
+  package: CorePackage;
+  tag: string;
+  requestId: string;
+}
+
+export interface CoreInstallProgressDto {
+  request_id: string;
+  progress: { stage: string; percent: number; message: string };
 }
 
 export interface GameStatusDto {
@@ -239,6 +253,7 @@ const mockPresets: PresetDto[] = [
 ];
 
 const mockPasswords: string[] = ["1234"];
+const mockCoreVersions = new Map<string, string>();
 
 const mockConfig: ConfigDto = {
   active_game: "hsr",
@@ -790,6 +805,18 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
           hash_conflicts: [],
           variable_conflicts: [],
         } as T;
+      case "get_settings_status": {
+        const { environment, deployment } = await call<DiagnosticsCenterDto>("get_diagnostics_center");
+        return {
+          game_id: mockConfig.active_game,
+          library_root: mockConfig.library_root,
+          game_path_available: Boolean(mockConfig.game_exe),
+          junction_supported: Boolean(mockConfig.mods_dir),
+          environment: { ...environment, game_configured: Boolean(mockConfig.game_exe), mods_dir_configured: Boolean(mockConfig.mods_dir) },
+          deployment: { ...deployment, configured: Boolean(mockConfig.mods_dir) },
+          unavailable_sources: [],
+        } as T;
+      }
       case "repair_deployment":
         return {
           attempted_mods: 0,
@@ -802,20 +829,22 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
       case "auto_detect_game_exe":
         return null as T;
       case "switch_to_managed_migoto":
+        mockConfig.mods_dir = `${mockConfig.library_root.replace(/\/Library$/, "")}/3DMigoto/Mods`;
         return structuredClone(mockConfig) as T;
       case "check_migoto_update":
         return {
-          tag_name: "v1.0.0-mock",
+          tag_name: mockConfig.active_game === "genshin" ? "v8.9.6" : "v2.4.3",
           name: "3DMigoto Mock Release",
           body: "Browser preview release",
           published_at: "2026-08-18T00:00:00Z",
           download_url: "https://example.invalid/liquimod-mock.zip",
           asset_name: "3DMigoto-mock.zip",
           size_bytes: 1024,
+          package: mockConfig.active_game === "genshin" ? "GIMI" : "SRMI",
         } as T;
       case "check_xxmi_update":
         return {
-          tag_name: "v1.0.0-mock",
+          tag_name: "v1.0.4",
           name: "XXMI Mock Release",
           body: "Browser preview release",
           published_at: "2026-08-18T00:00:00Z",
@@ -831,7 +860,13 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         return [
           core,
           { package: "XXMI", installed_version: "1.0.4", package_dir: "C:/mock/Packages/XXMI", ready: true, missing_files: [] },
-        ] as T;
+        ].map((status) => ({ ...status, installed_version: mockCoreVersions.get(`${mockConfig.active_game}:${status.package}`) ?? status.installed_version })) as T;
+      }
+      case "install_core_package": {
+        const target = args?.target as CoreInstallTarget;
+        if (target.game !== mockConfig.active_game) throw new Error("当前游戏已切换。");
+        mockCoreVersions.set(`${target.game}:${target.package}`, target.tag.replace(/^v/i, ""));
+        return structuredClone(mockConfig) as T;
       }
       case "install_migoto_update":
         mockConfig.migoto_version = String(args?.versionTag ?? "v1.0.0-mock");
@@ -941,6 +976,7 @@ export const api = {
   cleanCache: () => call<number>("clean_cache"),
   getDiagnosticStatus: () => call<DiagnosticStatusDto>("get_diagnostic_status"),
   getDiagnosticsCenter: () => call<DiagnosticsCenterDto>("get_diagnostics_center"),
+  getSettingsStatus: () => call<SettingsStatusDto>("get_settings_status"),
   repairDeployment: () => call<RepairDeploymentResultDto>("repair_deployment"),
   openWebView2Download: () => call<void>("open_webview2_download"),
   getLocalAssetVersion: () => call<string | null>("get_local_asset_version"),
@@ -958,6 +994,7 @@ export const api = {
   checkMigotoUpdate: () => call<MigotoReleaseInfoDto>("check_migoto_update"),
   checkXxmiUpdate: () => call<MigotoReleaseInfoDto>("check_xxmi_update"),
   getCorePackageStatus: () => call<CorePackageStatusDto[]>("get_core_package_status"),
+  installCorePackage: (target: CoreInstallTarget) => call<ConfigDto>("install_core_package", { target }),
   installMigotoUpdate: (downloadUrl: string, versionTag?: string) =>
     call<ConfigDto>("install_migoto_update", { downloadUrl, versionTag: versionTag ?? null }),
   installSrmiUpdate: () => call<ConfigDto>("install_srmi_update"),
@@ -1089,6 +1126,16 @@ export interface DiagnosticsCenterDto {
   pending_operations: PendingOperationDto[];
   hash_conflicts: ConflictReportDto[];
   variable_conflicts: VariableConflictDto[];
+}
+
+export interface SettingsStatusDto {
+  game_id: string;
+  library_root: string;
+  game_path_available: boolean;
+  junction_supported: boolean;
+  environment: DiagnosticStatusDto;
+  deployment: DeploymentOverviewDto;
+  unavailable_sources: string[];
 }
 
 export interface RepairDeploymentResultDto {
