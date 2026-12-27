@@ -88,10 +88,17 @@ impl Library {
                 if !ft.is_dir() || ft.is_symlink() || !is_valid_segment(&name) {
                     continue;
                 }
+                let path = mod_entry.path();
+                if matches!(
+                    std::fs::symlink_metadata(path.join(INSTALLING_MARKER)),
+                    Ok(metadata) if metadata.file_type().is_file()
+                ) {
+                    continue;
+                }
                 candidates.push(ModCandidate {
                     character: character.clone(),
                     name,
-                    path: mod_entry.path(),
+                    path,
                 });
             }
         }
@@ -229,9 +236,20 @@ impl Library {
                     .or_else(|| crate::games::infer_character(&source, game))
                     .unwrap_or_else(|| "Others".to_string());
                 let existed = self.db.find_external_source(&source_text)?.is_some();
-                let id = self
-                    .db
-                    .upsert_external_mod(&character, &name, &source_text)?;
+                let id = match self.db.upsert_external_mod(&character, &name, &source_text) {
+                    Ok(id) => id,
+                    Err(crate::error::LiquiModError::DestinationExists { .. }) => {
+                        // 同名冲突只跳过当前外部条目，不能让整个外部源扫描/对账永久失败。
+                        tracing::warn!(
+                            "skipping conflicting external mod: {}/{} ({})",
+                            character,
+                            name,
+                            source_text
+                        );
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                };
                 refresh_stats(&self.db, id, &source)?;
                 let current = self.db.get_mod(id)?;
                 let active = crate::variants::active_variant_name(
@@ -249,7 +267,8 @@ impl Library {
         Ok(discovered)
     }
 
-    /// 把外部文件夹复制进仓库并收录索引。已存在同名 mod 则覆盖式合并。
+    /// 把外部文件夹复制进仓库并收录索引。已存在同名 mod 时合并（源文件覆盖同名项，保留目标额外文件）。
+    /// 复制先在同卷临时目录完成，再原子切换；中途失败不会删除既有目标目录或源目录。
     pub fn add_folder(&self, src: &Path, character: &str, name: &str) -> Result<ModEntry> {
         if !is_valid_segment(character) {
             return Err(crate::error::LiquiModError::InvalidName(character.into()));
@@ -259,20 +278,64 @@ impl Library {
         }
         let dest = self.layout.mod_dir(character, name);
         let src_canon = src.canonicalize()?;
-        std::fs::create_dir_all(&dest)?;
-        let dest_canon = dest.canonicalize()?;
+        let dest_canon = canonicalize_allow_missing(&dest)?;
         if src_canon.starts_with(&dest_canon) || dest_canon.starts_with(&src_canon) {
-            let _ = std::fs::remove_dir_all(&dest);
             return Err(crate::error::LiquiModError::InvalidName(name.into()));
         }
-        if let Err(e) = copy_dir_recursive(&src_canon, &dest_canon) {
-            let _ = std::fs::remove_dir_all(&dest);
-            return Err(e);
-        }
+
+        let tmp_root = self.layout.root.join("tmp");
+        std::fs::create_dir_all(&tmp_root)?;
+        let staging = tmp_root.join(format!("liquimod-stage-{}", uuid::Uuid::new_v4()));
+        let _stage_guard = TempCleanup::new(staging.clone());
+        std::fs::create_dir_all(&staging)?;
+        copy_dir_recursive(&src_canon, &staging)?;
+
+        let existing = match std::fs::symlink_metadata(&dest) {
+            Ok(metadata) => Some(metadata),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
+        };
+        let backup = if let Some(metadata) = existing {
+            if !metadata.is_dir() {
+                return Err(crate::error::LiquiModError::InvalidName(name.into()));
+            }
+            copy_dir_missing_only(&dest, &staging)?;
+            let backup = tmp_root.join(format!("liquimod-backup-{}", uuid::Uuid::new_v4()));
+            std::fs::rename(&dest, &backup)?;
+            if let Err(error) = std::fs::rename(&staging, &dest) {
+                let _ = std::fs::rename(&backup, &dest);
+                return Err(error.into());
+            }
+            Some(backup)
+        } else {
+            if let Some(parent) = dest.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::rename(&staging, &dest)?;
+            None
+        };
+
         let rel = format!("mods/{}/{}", character, name);
-        let id = self.db.upsert_mod(character, name, &rel)?;
-        refresh_stats(&self.db, id, &dest)?;
-        self.db.get_mod(id)
+        let commit = (|| -> Result<ModEntry> {
+            let id = self.db.upsert_mod(character, name, &rel)?;
+            refresh_stats(&self.db, id, &dest)?;
+            self.db.get_mod(id)
+        })();
+        match commit {
+            Ok(entry) => {
+                if let Some(backup) = backup {
+                    let _ = std::fs::remove_dir_all(backup);
+                }
+                Ok(entry)
+            }
+            Err(error) => {
+                let _ = std::fs::remove_dir_all(&dest);
+                if let Some(backup) = backup {
+                    let _ = std::fs::rename(&backup, &dest);
+                }
+                Err(error)
+            }
+        }
     }
 
     /// 连接外部 Mod，不复制也不取得源目录所有权。
@@ -419,6 +482,91 @@ impl Library {
         }
         self.db.get_mod(id)
     }
+}
+
+/// 清理临时目录的 RAII 守卫；重命名到最终位置后对原路径无副作用。
+struct TempCleanup {
+    path: PathBuf,
+}
+
+impl TempCleanup {
+    fn new(path: PathBuf) -> Self {
+        Self { path }
+    }
+}
+
+impl Drop for TempCleanup {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+/// 规范化路径；若路径尚不存在，则规范化最近的已存在祖先并拼接缺失尾部。
+fn canonicalize_allow_missing(path: &Path) -> Result<PathBuf> {
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(path)
+    };
+    let mut cursor = absolute.as_path();
+    let mut missing: Vec<std::ffi::OsString> = Vec::new();
+    loop {
+        if let Ok(canon) = cursor.canonicalize() {
+            let mut result = canon;
+            for part in missing.iter().rev() {
+                result.push(part);
+            }
+            return Ok(result);
+        }
+        let Some(name) = cursor.file_name() else {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("path has no existing ancestor: {}", path.display()),
+            )
+            .into());
+        };
+        missing.push(name.to_os_string());
+        match cursor.parent() {
+            Some(parent) if parent != cursor => cursor = parent,
+            _ => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    format!("path has no existing ancestor: {}", path.display()),
+                )
+                .into())
+            }
+        }
+    }
+}
+
+/// 仅复制目标中尚不存在的条目，用于同名 Mod 合并时保留既有文件。
+fn copy_dir_missing_only(src: &Path, dest: &Path) -> Result<()> {
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let from = entry.path();
+        let to = dest.join(entry.file_name());
+        let ft = entry.file_type()?;
+        if ft.is_symlink() {
+            continue;
+        }
+        match std::fs::symlink_metadata(&to) {
+            Ok(metadata) => {
+                if ft.is_dir() && metadata.is_dir() && !metadata.file_type().is_symlink() {
+                    copy_dir_missing_only(&from, &to)?;
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if ft.is_dir() {
+                    std::fs::create_dir_all(&to)?;
+                    copy_dir_missing_only(&from, &to)?;
+                } else if ft.is_file() {
+                    std::fs::copy(&from, &to)?;
+                }
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(())
 }
 
 fn copy_dir_recursive(src: &Path, dest: &Path) -> Result<()> {
@@ -948,5 +1096,27 @@ mod tests {
         assert_eq!(reassigned.character, "Kafka");
         assert_eq!(reassigned.name, "External Renamed");
         assert!(source.path().join("mod.ini").is_file());
+    }
+
+    #[test]
+    fn scan_external_sources_skips_duplicate_names_without_failing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lib = Library::init(tmp.path()).unwrap();
+        let roots = tempfile::tempdir().unwrap();
+        let first_root = roots.path().join("first");
+        let second_root = roots.path().join("second");
+        let first = first_root.join("DupMod");
+        let second = second_root.join("DupMod");
+        std::fs::create_dir_all(&first).unwrap();
+        std::fs::create_dir_all(&second).unwrap();
+        std::fs::write(first.join("mod.ini"), b"a").unwrap();
+        std::fs::write(second.join("mod.ini"), b"b").unwrap();
+
+        let discovered = lib
+            .scan_external_sources(&[first_root, second_root], crate::games::hsr::Hsr::shared())
+            .unwrap();
+
+        assert_eq!(discovered, 1);
+        assert_eq!(lib.db.list_mods().unwrap().len(), 1);
     }
 }

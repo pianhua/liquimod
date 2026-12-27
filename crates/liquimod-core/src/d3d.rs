@@ -748,27 +748,12 @@ pub fn scan_mod_hashes(mod_dir: &Path) -> Vec<ModHashEntry> {
     hashes
 }
 
-/// 分析当前仓库中所有已启用的 Mod，检测是否存在 Hash 碰撞冲突
-pub fn detect_conflicts(lib: &crate::library::Library) -> crate::error::Result<Vec<ModConflict>> {
-    let mods = lib.db.list_mods()?;
-    let enabled_mods: Vec<_> = mods.into_iter().filter(|m| m.enabled).collect();
-    if enabled_mods.len() <= 1 {
-        return Ok(Vec::new());
-    }
-
+/// 基于启用 Mod 与其源目录快照检测 Hash 冲突，调用方无需在扫描期间持有 Library 锁。
+pub fn detect_conflicts_for_mods(mods: &[(ConflictModInfo, PathBuf)]) -> Vec<ModConflict> {
     let mut hash_map: HashMap<String, (String, Vec<ConflictModInfo>)> = HashMap::new();
 
-    for m in &enabled_mods {
-        let Ok(mod_dir) = lib.entry_source_dir(m) else {
-            continue;
-        };
-        let entries = scan_mod_hashes(&mod_dir);
-        let info = ConflictModInfo {
-            id: m.id,
-            character: m.character.clone(),
-            name: m.name.clone(),
-        };
-
+    for (info, mod_dir) in mods {
+        let entries = scan_mod_hashes(mod_dir);
         for entry in entries {
             let item = hash_map
                 .entry(entry.hash)
@@ -791,7 +776,32 @@ pub fn detect_conflicts(lib: &crate::library::Library) -> crate::error::Result<V
     }
 
     conflicts.sort_by(|a, b| a.hash.cmp(&b.hash));
-    Ok(conflicts)
+    conflicts
+}
+
+/// 分析当前仓库中所有已启用的 Mod，检测是否存在 Hash 碰撞冲突
+pub fn detect_conflicts(lib: &crate::library::Library) -> crate::error::Result<Vec<ModConflict>> {
+    let mods = lib.db.list_mods()?;
+    let enabled_mods: Vec<_> = mods.into_iter().filter(|m| m.enabled).collect();
+    if enabled_mods.len() <= 1 {
+        return Ok(Vec::new());
+    }
+
+    let sources: Vec<_> = enabled_mods
+        .into_iter()
+        .filter_map(|m| {
+            let mod_dir = lib.entry_source_dir(&m).ok()?;
+            Some((
+                ConflictModInfo {
+                    id: m.id,
+                    character: m.character,
+                    name: m.name,
+                },
+                mod_dir,
+            ))
+        })
+        .collect();
+    Ok(detect_conflicts_for_mods(&sources))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -878,23 +888,16 @@ pub fn has_ini_variables(mod_dir: &Path) -> bool {
     !scan_ini_variables(mod_dir).is_empty()
 }
 
-pub fn detect_variable_conflicts(
-    lib: &crate::library::Library,
-) -> crate::error::Result<Vec<VariableConflict>> {
+/// 基于启用 Mod 与其源目录快照检测变量冲突，调用方无需在扫描期间持有 Library 锁。
+pub fn detect_variable_conflicts_for_mods(
+    mods: &[(ConflictModInfo, PathBuf)],
+) -> Vec<VariableConflict> {
     let mut by_variable: HashMap<String, Vec<ConflictModInfo>> = HashMap::new();
-    for m in lib.db.list_mods()?.into_iter().filter(|m| m.enabled) {
-        let Ok(path) = lib.entry_source_dir(&m) else {
-            continue;
-        };
-        let info = ConflictModInfo {
-            id: m.id,
-            character: m.character,
-            name: m.name,
-        };
-        for variable in scan_ini_variables(&path) {
-            let mods = by_variable.entry(variable).or_default();
-            if !mods.iter().any(|item| item.id == info.id) {
-                mods.push(info.clone());
+    for (info, path) in mods {
+        for variable in scan_ini_variables(path) {
+            let items = by_variable.entry(variable).or_default();
+            if !items.iter().any(|item| item.id == info.id) {
+                items.push(info.clone());
             }
         }
     }
@@ -907,7 +910,30 @@ pub fn detect_variable_conflicts(
         })
         .collect::<Vec<_>>();
     out.sort_by(|a, b| a.variable.cmp(&b.variable));
-    Ok(out)
+    out
+}
+
+pub fn detect_variable_conflicts(
+    lib: &crate::library::Library,
+) -> crate::error::Result<Vec<VariableConflict>> {
+    let sources: Vec<_> = lib
+        .db
+        .list_mods()?
+        .into_iter()
+        .filter(|m| m.enabled)
+        .filter_map(|m| {
+            let path = lib.entry_source_dir(&m).ok()?;
+            Some((
+                ConflictModInfo {
+                    id: m.id,
+                    character: m.character,
+                    name: m.name,
+                },
+                path,
+            ))
+        })
+        .collect();
+    Ok(detect_variable_conflicts_for_mods(&sources))
 }
 #[cfg(test)]
 mod tests {

@@ -14,6 +14,186 @@ const MAX_NESTED_DEPTH: u32 = 5;
 const MAX_NESTED_ARCHIVES: u32 = 64;
 const ERROR_NOT_A_REPARSE_POINT: i32 = 0x1126;
 
+/// 单次安装/解压（含嵌套归档）允许的最大条目数、单文件字节数与累计解压字节数。
+pub(crate) const MAX_EXTRACT_ENTRIES: usize = 10_000;
+pub(crate) const MAX_SINGLE_FILE_BYTES: u64 = 200 * 1024 * 1024;
+pub(crate) const MAX_TOTAL_EXTRACT_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_COMPRESSION_RATIO: u64 = 200;
+const MIN_RATIO_CHECK_COMPRESSED_BYTES: u64 = 64 * 1024;
+
+pub(crate) fn quota_error(path: &Path, message: impl Into<String>) -> LiquiModError {
+    LiquiModError::Archive {
+        path: path.to_path_buf(),
+        source: Box::new(std::io::Error::other(message.into())),
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ExtractLimits {
+    max_entries: usize,
+    max_single_bytes: u64,
+    max_total_bytes: u64,
+}
+
+impl Default for ExtractLimits {
+    fn default() -> Self {
+        Self {
+            max_entries: MAX_EXTRACT_ENTRIES,
+            max_single_bytes: MAX_SINGLE_FILE_BYTES,
+            max_total_bytes: MAX_TOTAL_EXTRACT_BYTES,
+        }
+    }
+}
+
+/// 跨顶层与嵌套归档共享的解压资源配额。
+pub(crate) struct ExtractBudget {
+    entries: usize,
+    total_bytes: u64,
+    limits: ExtractLimits,
+}
+
+impl ExtractBudget {
+    pub(crate) fn new() -> Self {
+        Self {
+            entries: 0,
+            total_bytes: 0,
+            limits: ExtractLimits::default(),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_limits(
+        max_entries: usize,
+        max_single_bytes: u64,
+        max_total_bytes: u64,
+    ) -> Self {
+        Self {
+            entries: 0,
+            total_bytes: 0,
+            limits: ExtractLimits {
+                max_entries,
+                max_single_bytes,
+                max_total_bytes,
+            },
+        }
+    }
+
+    pub(crate) fn total_bytes(&self) -> u64 {
+        self.total_bytes
+    }
+
+    pub(crate) fn count_entry(&mut self, archive_path: &Path) -> Result<()> {
+        self.entries += 1;
+        if self.entries > self.limits.max_entries {
+            return Err(quota_error(
+                archive_path,
+                format!(
+                    "archive entry count exceeds safety limit ({})",
+                    self.limits.max_entries
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check_metadata(
+        &self,
+        archive_path: &Path,
+        size: u64,
+        compressed: Option<u64>,
+    ) -> Result<()> {
+        if size > self.limits.max_single_bytes {
+            return Err(quota_error(
+                archive_path,
+                format!(
+                    "archive entry size ({size} bytes) exceeds safety limit ({} bytes)",
+                    self.limits.max_single_bytes
+                ),
+            ));
+        }
+        if let Some(compressed) = compressed {
+            if compressed >= MIN_RATIO_CHECK_COMPRESSED_BYTES
+                && size / compressed > MAX_COMPRESSION_RATIO
+            {
+                return Err(quota_error(
+                    archive_path,
+                    format!(
+                        "archive entry compression ratio exceeds safety limit ({MAX_COMPRESSION_RATIO}:1)"
+                    ),
+                ));
+            }
+        }
+        self.check_total_projection(archive_path, self.total_bytes.saturating_add(size))
+    }
+
+    pub(crate) fn check_total_projection(&self, archive_path: &Path, total: u64) -> Result<()> {
+        if total > self.limits.max_total_bytes {
+            return Err(quota_error(
+                archive_path,
+                format!(
+                    "archive extracted size exceeds safety quota ({} bytes)",
+                    self.limits.max_total_bytes
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn copy_limited<R: std::io::Read + ?Sized, W: std::io::Write>(
+        &mut self,
+        archive_path: &Path,
+        reader: &mut R,
+        writer: &mut W,
+    ) -> Result<u64> {
+        let mut buffer = [0u8; 64 * 1024];
+        let mut file_total = 0u64;
+        loop {
+            let read = reader
+                .read(&mut buffer)
+                .map_err(|error| archive_io_error(archive_path, error))?;
+            if read == 0 {
+                break;
+            }
+            file_total = file_total.saturating_add(read as u64);
+            if file_total > self.limits.max_single_bytes {
+                return Err(quota_error(
+                    archive_path,
+                    format!(
+                        "archive entry size exceeds safety limit ({} bytes)",
+                        self.limits.max_single_bytes
+                    ),
+                ));
+            }
+            self.total_bytes = self.total_bytes.saturating_add(read as u64);
+            if self.total_bytes > self.limits.max_total_bytes {
+                return Err(quota_error(
+                    archive_path,
+                    format!(
+                        "archive extracted size exceeds safety quota ({} bytes)",
+                        self.limits.max_total_bytes
+                    ),
+                ));
+            }
+            writer
+                .write_all(&buffer[..read])
+                .map_err(|error| archive_io_error(archive_path, error))?;
+        }
+        Ok(file_total)
+    }
+
+    pub(crate) fn commit_written(&mut self, archive_path: &Path, bytes: u64) -> Result<()> {
+        self.total_bytes = self.total_bytes.saturating_add(bytes);
+        self.check_total_projection(archive_path, self.total_bytes)
+    }
+}
+
+fn archive_io_error(path: &Path, error: std::io::Error) -> LiquiModError {
+    LiquiModError::Archive {
+        path: path.to_path_buf(),
+        source: Box::new(error),
+    }
+}
+
 fn map_junction_result(result: std::io::Result<bool>) -> Result<bool> {
     match result {
         Ok(is_junction) => Ok(is_junction),
@@ -70,9 +250,19 @@ pub fn extract_recursive(
     report: &mut ExtractReport,
 ) -> Result<()> {
     let mut nested_count = 0;
-    extract_recursive_inner(archive_path, dest, password, 0, report, &mut nested_count)
+    let mut budget = ExtractBudget::new();
+    extract_recursive_inner(
+        archive_path,
+        dest,
+        password,
+        0,
+        report,
+        &mut nested_count,
+        &mut budget,
+    )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn extract_recursive_inner(
     archive_path: &Path,
     dest: &Path,
@@ -80,13 +270,18 @@ fn extract_recursive_inner(
     depth: u32,
     report: &mut ExtractReport,
     nested_count: &mut u32,
+    budget: &mut ExtractBudget,
 ) -> Result<()> {
     std::fs::create_dir_all(dest)?;
 
     match detect_format(archive_path)? {
-        ArchiveFormat::Zip => zip_extract::extract_zip(archive_path, dest, password)?,
-        ArchiveFormat::SevenZ => sevenz::extract_7z(archive_path, dest, password)?,
-        ArchiveFormat::Rar => rar::extract_rar(archive_path, dest, password)?,
+        ArchiveFormat::Zip => {
+            zip_extract::extract_zip_with_budget(archive_path, dest, password, budget)?
+        }
+        ArchiveFormat::SevenZ => {
+            sevenz::extract_7z_with_budget(archive_path, dest, password, budget)?
+        }
+        ArchiveFormat::Rar => rar::extract_rar_with_budget(archive_path, dest, password, budget)?,
     }
 
     let mut files = Vec::new();
@@ -119,6 +314,7 @@ fn extract_recursive_inner(
                 depth + 1,
                 report,
                 nested_count,
+                budget,
             ) {
                 Ok(()) => {}
                 Err(LiquiModError::WrongPassword(_)) => {

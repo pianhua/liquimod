@@ -1,7 +1,10 @@
+use std::fs::File;
+use std::io::Read;
 use std::path::Path;
 
-use sevenz_rust2::{decompress_file, decompress_file_with_password, Error, Password};
+use sevenz_rust2::{ArchiveEntry, Error, Password};
 
+use super::ExtractBudget;
 use crate::error::{LiquiModError, Result};
 
 fn archive_err(
@@ -30,11 +33,68 @@ fn map_err(path: &Path, e: Error) -> LiquiModError {
 /// - 路径穿越（如 `../evil.txt`）条目由 sevenz-rust2 的 safe_join 拒绝，冒泡为
 ///   [`LiquiModError::Archive`]。
 pub fn extract_7z(archive_path: &Path, dest: &Path, password: Option<&str>) -> Result<()> {
-    let result = match password {
-        Some(pw) => decompress_file_with_password(archive_path, dest, Password::from(pw)),
-        None => decompress_file(archive_path, dest),
+    let mut budget = ExtractBudget::new();
+    extract_7z_with_budget(archive_path, dest, password, &mut budget)
+}
+
+pub(crate) fn extract_7z_with_budget(
+    archive_path: &Path,
+    dest: &Path,
+    password: Option<&str>,
+    budget: &mut ExtractBudget,
+) -> Result<()> {
+    let file = File::open(archive_path).map_err(|e| archive_err(archive_path, e))?;
+    let mut limit_error: Option<String> = None;
+    let mut extract = |entry: &ArchiveEntry,
+                       reader: &mut dyn Read,
+                       _dest_path: &std::path::PathBuf|
+     -> std::result::Result<bool, Error> {
+        let name = entry.name().replace('\\', "/");
+        let clean = match crate::safe_path::sanitize_relative_path(Path::new(&name)) {
+            Ok(path) => path,
+            Err(error) => {
+                return Err(Error::Other(
+                    format!("unsafe entry path '{}': {error}", entry.name()).into(),
+                ))
+            }
+        };
+        if let Err(error) = budget.count_entry(archive_path) {
+            limit_error = Some(error.to_string());
+            return Err(Error::Other(limit_error.clone().unwrap_or_default().into()));
+        }
+        let outpath = dest.join(clean);
+        if entry.is_directory() {
+            std::fs::create_dir_all(&outpath)?;
+            return Ok(true);
+        }
+        if let Err(error) =
+            budget.check_metadata(archive_path, entry.size(), Some(entry.compressed_size))
+        {
+            limit_error = Some(error.to_string());
+            return Err(Error::Other(limit_error.clone().unwrap_or_default().into()));
+        }
+        if let Some(parent) = outpath.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut outfile = std::fs::File::create(&outpath)?;
+        if let Err(error) = budget.copy_limited(archive_path, reader, &mut outfile) {
+            limit_error = Some(error.to_string());
+            return Err(Error::Other(limit_error.clone().unwrap_or_default().into()));
+        }
+        Ok(true)
     };
-    result.map_err(|e| map_err(archive_path, e))
+    let password = password.map(Password::from).unwrap_or_else(Password::empty);
+    let result =
+        sevenz_rust2::decompress_with_extract_fn_and_password(file, dest, password, &mut extract);
+    match result {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            if let Some(message) = limit_error {
+                return Err(super::quota_error(archive_path, message));
+            }
+            Err(map_err(archive_path, error))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -139,5 +199,15 @@ mod tests {
         assert!(matches!(err, LiquiModError::Archive { .. }));
         assert!(!dir.path().join("evil.txt").exists());
         assert!(!dest.join("evil.txt").exists());
+    }
+
+    #[test]
+    fn enforces_entry_count_quota() {
+        let (_dir, path) = make_7z(&[("a.txt", "a"), ("b.txt", "b")], None);
+        let dest = tempfile::tempdir().unwrap();
+        let mut budget = crate::archive::ExtractBudget::with_limits(1, 1024, 1024);
+        let error =
+            super::extract_7z_with_budget(&path, dest.path(), None, &mut budget).unwrap_err();
+        assert!(error.to_string().contains("entry count"));
     }
 }

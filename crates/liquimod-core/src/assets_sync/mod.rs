@@ -242,7 +242,7 @@ impl AssetSyncService {
         let local = self.read_local_manifest().await;
         if let Some(loc) = local {
             if loc.version == remote.version {
-                let diff = self.compute_diff(Some(&loc), &remote, game_filter).await;
+                let diff = self.compute_diff(Some(&loc), &remote, game_filter).await?;
                 if !diff.has_changes() {
                     return Ok(None);
                 }
@@ -257,7 +257,14 @@ impl AssetSyncService {
         local: Option<&AssetManifest>,
         remote: &AssetManifest,
         game_filter: Option<&str>,
-    ) -> ManifestDiff {
+    ) -> Result<ManifestDiff, String> {
+        // 首次同步或迁移存储后资产根目录可能尚不存在；必须先创建，
+        // 否则 ensure_contained 无法规范化根目录会把全部条目误判为不安全路径。
+        tokio::fs::create_dir_all(&self.asset_root)
+            .await
+            .map_err(|error| {
+                format!("创建资产目录失败 ({}): {error}", self.asset_root.display())
+            })?;
         let filter_prefix = game_filter.map(|g| format!("{}/", g.to_lowercase()));
 
         let mut local_map = HashMap::new();
@@ -285,11 +292,9 @@ impl AssetSyncService {
             }
 
             // 安全防御 (LM-P1-001): 严禁路径穿越组件逃逸出资源根目录
-            let Ok(target_path) =
+            let target_path =
                 crate::safe_path::ensure_contained(&self.asset_root, Path::new(&r_file.path))
-            else {
-                continue;
-            };
+                    .map_err(|error| format!("资产清单路径不安全 ({}): {error}", r_file.path))?;
 
             remote_paths.insert(key.clone());
 
@@ -331,10 +336,10 @@ impl AssetSyncService {
             }
         }
 
-        ManifestDiff {
+        Ok(ManifestDiff {
             files_to_download,
             files_to_delete,
-        }
+        })
     }
 
     /// 计算文件的 xxh3 64-bit 哈希（小写 16 进制字符串）
@@ -374,7 +379,7 @@ impl AssetSyncService {
         let local = self.read_local_manifest().await;
         let diff = self
             .compute_diff(local.as_ref(), &remote, game_filter)
-            .await;
+            .await?;
 
         if !diff.has_changes() {
             let _ = self.write_local_manifest(&remote).await;
@@ -509,6 +514,9 @@ impl AssetSyncService {
         entry: &AssetFileEntry,
         mirrors: &[MirrorInfo],
     ) -> Result<(), String> {
+        tokio::fs::create_dir_all(asset_root)
+            .await
+            .map_err(|e| format!("创建资产目录失败: {e}"))?;
         let target_path = crate::safe_path::ensure_contained(asset_root, Path::new(&entry.path))
             .map_err(|e| format!("目标路径不安全: {}", e))?;
         let tmp_path = asset_root.join(format!("{}.tmp", entry.path));
@@ -600,16 +608,22 @@ mod tests {
             ],
         };
 
-        let diff = service.compute_diff(None, &remote, None).await;
+        let diff = service.compute_diff(None, &remote, None).await.unwrap();
         assert_eq!(diff.files_to_download.len(), 2);
         assert_eq!(diff.files_to_delete.len(), 0);
         assert!(diff.has_changes());
 
         // 测试游戏过滤
-        let diff_hsr = service.compute_diff(None, &remote, Some("Honkai")).await;
+        let diff_hsr = service
+            .compute_diff(None, &remote, Some("Honkai"))
+            .await
+            .unwrap();
         assert_eq!(diff_hsr.files_to_download.len(), 2);
 
-        let diff_genshin = service.compute_diff(None, &remote, Some("Genshin")).await;
+        let diff_genshin = service
+            .compute_diff(None, &remote, Some("Genshin"))
+            .await
+            .unwrap();
         assert_eq!(diff_genshin.files_to_download.len(), 0);
     }
 
@@ -678,7 +692,8 @@ mod tests {
 
         let diff = service
             .compute_diff(Some(&local), &remote, Some("Honkai"))
-            .await;
+            .await
+            .unwrap();
         assert_eq!(diff.files_to_delete.len(), 1);
         assert_eq!(diff.files_to_delete[0], "Honkai/images/old_orphan.png");
     }
@@ -692,5 +707,53 @@ mod tests {
         assert_eq!(manifest.files[0].path, "Honkai/characters.json");
         assert_eq!(manifest.files[0].hash, "bda694639b76b8b6");
         assert_eq!(manifest.files[0].size, 31938);
+    }
+
+    #[tokio::test]
+    async fn diff_creates_missing_asset_root_and_downloads_everything() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let asset_root = temp_dir.path().join("fresh").join("GameAssets");
+        assert!(!asset_root.exists());
+        let service = AssetSyncService::with_root(asset_root.clone());
+        let remote = AssetManifest {
+            version: "2026.12.27".to_string(),
+            files: vec![
+                AssetFileEntry {
+                    path: "Honkai/characters.json".to_string(),
+                    hash: "abcdef0123456789".to_string(),
+                    size: 10,
+                },
+                AssetFileEntry {
+                    path: "Honkai/images/new_char.png".to_string(),
+                    hash: "1122334455667788".to_string(),
+                    size: 20,
+                },
+            ],
+        };
+
+        let diff = service
+            .compute_diff(None, &remote, Some("Honkai"))
+            .await
+            .unwrap();
+
+        assert_eq!(diff.files_to_download.len(), 2);
+        assert!(asset_root.is_dir());
+    }
+
+    #[tokio::test]
+    async fn diff_rejects_unsafe_remote_path() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let service = AssetSyncService::with_root(temp_dir.path().to_path_buf());
+        let remote = AssetManifest {
+            version: "v1".to_string(),
+            files: vec![AssetFileEntry {
+                path: "../escape.txt".to_string(),
+                hash: "abcdef0123456789".to_string(),
+                size: 1,
+            }],
+        };
+
+        let error = service.compute_diff(None, &remote, None).await.unwrap_err();
+        assert!(error.contains("不安全"));
     }
 }

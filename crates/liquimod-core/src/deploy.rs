@@ -55,12 +55,12 @@ impl<'a> Deployer<'a> {
         format!("{}__{}__{}", entry.character, entry.name, entry.id)
     }
 
-    fn source_dir_with_runtime_reuse(
+    fn source_dir_with_runtime_reuse_from(
         &self,
         entry: &ModEntry,
+        root: PathBuf,
         reuse_existing_runtime: bool,
     ) -> Result<PathBuf> {
-        let root = self.library.entry_source_dir(entry)?;
         let has_variants = !variants::detect_variants(&root).is_empty();
         if !has_variants {
             return Ok(root);
@@ -69,12 +69,27 @@ impl<'a> Deployer<'a> {
         if reuse_existing_runtime && runtime.is_dir() {
             return Ok(runtime);
         }
+        let fingerprint = variants::overlay_fingerprint(&root, entry.active_variant.as_deref())?;
+        let stamp_path = self.runtime_stamp_path(entry.id);
+        let expected_stamp = format!("{fingerprint:016x}");
+        let runtime_current = runtime.is_dir()
+            && std::fs::read_to_string(&stamp_path)
+                .map(|stamp| stamp.trim() == expected_stamp)
+                .unwrap_or(false);
+        if runtime_current {
+            return Ok(runtime);
+        }
         variants::materialize(&root, entry.active_variant.as_deref(), &runtime)?;
+        std::fs::create_dir_all(self.library.layout.runtime_root())?;
+        std::fs::write(&stamp_path, expected_stamp)?;
         Ok(runtime)
     }
 
-    fn source_dir(&self, entry: &ModEntry) -> Result<PathBuf> {
-        self.source_dir_with_runtime_reuse(entry, false)
+    fn runtime_stamp_path(&self, id: i64) -> PathBuf {
+        self.library
+            .layout
+            .runtime_root()
+            .join(format!("{id}.stamp"))
     }
 
     pub fn enable(&self, id: i64) -> Result<()> {
@@ -91,10 +106,14 @@ impl<'a> Deployer<'a> {
         if entry.enabled {
             return Ok(());
         }
+        // 只读解析源目录；源离线等错误不应留下新的 pending 操作。
+        let root = self.library.entry_source_dir(&entry)?;
         let runtime_existed = self.library.layout.runtime_mod_dir(id).is_dir();
-        let source = self.source_dir_with_runtime_reuse(&entry, reuse_existing_runtime)?;
-        let link = self.mods_dir.join(Self::link_name(&entry));
+        // 写前记录必须在运行副本物化或部署变更之前完成，崩溃后由恢复流程对账。
         let op = self.library.db.op_begin("enable", &id.to_string())?;
+        let source =
+            self.source_dir_with_runtime_reuse_from(&entry, root, reuse_existing_runtime)?;
+        let link = self.mods_dir.join(Self::link_name(&entry));
         self.deploy_path(&entry, &source, &link)?;
         if let Err(e) = self.library.db.set_enabled(id, true) {
             let _ = self.remove_deployed_path(&entry, &link, self.strategy());
@@ -112,9 +131,10 @@ impl<'a> Deployer<'a> {
         if !entry.enabled {
             return Ok(());
         }
-        let source = self.source_dir(&entry)?;
-        let link = self.mods_dir.join(Self::link_name(&entry));
+        let root = self.library.entry_source_dir(&entry)?;
         let op = self.library.db.op_begin("refresh", &id.to_string())?;
+        let source = self.source_dir_with_runtime_reuse_from(&entry, root, false)?;
+        let link = self.mods_dir.join(Self::link_name(&entry));
         self.deploy_path(&entry, &source, &link)?;
         self.library.db.op_finish(op)
     }
@@ -151,7 +171,25 @@ impl<'a> Deployer<'a> {
     fn deploy_path(&self, entry: &ModEntry, source: &Path, link: &Path) -> Result<()> {
         match self.strategy() {
             DeployStrategy::Junction => {
-                self.prepare_link(entry, link)?;
+                // 幂等：已是指向期望目标的健康 Junction 时不重建，避免每次对账都产生文件事件。
+                if Self::junction_exists(link)? {
+                    let existing = Self::deployment_link_target(link)?.ok_or_else(|| {
+                        crate::error::LiquiModError::Junction(format!(
+                            "unable to inspect deployment link at {}",
+                            link.display()
+                        ))
+                    })?;
+                    self.ensure_expected_junction_target(entry, link)?;
+                    if paths_equivalent(&existing, source)? {
+                        return Ok(());
+                    }
+                    Self::delete_junction(link)?;
+                } else if Self::deployment_link_target(link)?.is_some() {
+                    self.ensure_expected_junction_target(entry, link)?;
+                    Self::delete_junction(link)?;
+                } else if link.exists() {
+                    return Err(unexpected_deployment_path_error(link));
+                }
                 junction::create(source, link)
                     .map_err(|e| crate::error::LiquiModError::Junction(e.to_string()))?;
             }
@@ -171,6 +209,11 @@ impl<'a> Deployer<'a> {
         let runtime = self.library.layout.runtime_mod_dir(id);
         if runtime.exists() {
             std::fs::remove_dir_all(runtime)?;
+        }
+        match std::fs::remove_file(self.runtime_stamp_path(id)) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
         }
         Ok(())
     }
@@ -201,17 +244,6 @@ impl<'a> Deployer<'a> {
                 return Err(unexpected_deployment_path_error(link));
             }
             _ => {}
-        }
-        Ok(())
-    }
-
-    /// 创建 Junction 前只移除确认属于当前 Mod 的部署链接，绝不覆盖普通目录或未知链接。
-    fn prepare_link(&self, entry: &ModEntry, link: &Path) -> Result<()> {
-        if Self::deployment_link_target(link)?.is_some() {
-            self.ensure_expected_junction_target(entry, link)?;
-            Self::delete_junction(link)?;
-        } else if link.exists() {
-            return Err(unexpected_deployment_path_error(link));
         }
         Ok(())
     }

@@ -31,6 +31,8 @@ const DATA_ROOT_ARG_PREFIX: &str = "--data-root=";
 const PIPE_BUSY_GRACE: Duration = Duration::from_secs(35);
 /// 单条回帧缓冲上限,防止异常 helper 撑爆内存。
 const MAX_REPLY_BYTES: usize = 64 * 1024;
+/// 身份握手帧上限。
+const MAX_HANDSHAKE_BYTES: usize = 128;
 /// launch 回帧整体超时:覆盖 5s 早期 + 15s 窗口 + 5s 晚期 + spawn/DLL 余量。
 const LAUNCH_REPLY_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -80,6 +82,239 @@ pub fn is_game_running(process_names: &[&str]) -> bool {
     })
 }
 
+fn invalid_data(message: &str) -> LiquiModError {
+    LiquiModError::Io(std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        message,
+    ))
+}
+
+fn parse_handshake_reply(line: &str, expected_nonce: &str, expected_sid: &str) -> Result<u32> {
+    if let Some(reason) = line.strip_prefix("E|") {
+        return Err(invalid_data(&format!("刷新 helper 拒绝连接：{reason}")));
+    }
+    let mut parts = line.splitn(4, '|');
+    let tag = parts.next().unwrap_or_default();
+    let pid_text = parts.next().unwrap_or_default();
+    let sid = parts.next().unwrap_or_default();
+    let nonce = parts.next().unwrap_or_default();
+    if tag != "H" {
+        return Err(invalid_data("刷新 helper 握手回帧格式异常"));
+    }
+    let pid = pid_text
+        .parse::<u32>()
+        .map_err(|_| invalid_data("刷新 helper 握手 PID 无效"))?;
+    if pid == 0 || nonce != expected_nonce || sid != expected_sid {
+        return Err(invalid_data("刷新 helper 握手校验失败"));
+    }
+    Ok(pid)
+}
+
+#[cfg(windows)]
+fn wait_for_pipe_data(pipe: &File, deadline: std::time::Instant) -> std::io::Result<()> {
+    wait_for_data(pipe, deadline).map(|_| ())
+}
+
+#[cfg(not(windows))]
+fn wait_for_pipe_data(_pipe: &File, _deadline: std::time::Instant) -> std::io::Result<()> {
+    Ok(())
+}
+
+fn read_pipe_line(pipe: &mut File, max_bytes: usize, timeout: Duration) -> Result<String> {
+    let deadline = std::time::Instant::now() + timeout;
+    let mut out = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        wait_for_pipe_data(pipe, deadline)?;
+        match pipe.read(&mut byte) {
+            Ok(0) => {
+                return Err(LiquiModError::Io(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "刷新 helper 握手期间断开连接",
+                )));
+            }
+            Ok(_) => {}
+            Err(error) => return Err(LiquiModError::Io(error)),
+        }
+        if byte[0] == b'\n' {
+            break;
+        }
+        if out.len() >= max_bytes {
+            return Err(invalid_data("刷新 helper 握手回帧过长"));
+        }
+        if byte[0] != b'\r' {
+            out.push(byte[0]);
+        }
+    }
+    String::from_utf8(out).map_err(|_| invalid_data("刷新 helper 握手回帧不是有效 UTF-8"))
+}
+
+/// 连接后先发送 nonce 并校验服务端 PID/SID/程序路径与回显，失败拒绝复用管道。
+fn authenticate_pipe(mut pipe: File, helper_exe: &Path, pin: &LaunchPin) -> Result<File> {
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let request = format!("HELLO|{nonce}\n");
+    pipe.write_all(request.as_bytes()).map_err(|error| {
+        LiquiModError::Io(std::io::Error::other(format!(
+            "刷新 helper 握手发送失败: {error}"
+        )))
+    })?;
+    let line = read_pipe_line(&mut pipe, MAX_HANDSHAKE_BYTES, Duration::from_secs(2))?;
+    let server_pid = parse_handshake_reply(&line, &nonce, &pin.user_sid)?;
+    verify_pipe_server_identity(&pipe, server_pid, &pin.user_sid, helper_exe)?;
+    Ok(pipe)
+}
+
+#[cfg(windows)]
+fn verify_pipe_server_identity(
+    pipe: &File,
+    expected_pid: u32,
+    expected_sid: &str,
+    helper_exe: &Path,
+) -> Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL};
+    use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER};
+    use windows::Win32::System::Pipes::GetNamedPipeServerProcessId;
+    use windows::Win32::System::Threading::{
+        OpenProcess, OpenProcessToken, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    let mut actual_pid = 0u32;
+    let pipe_handle = HANDLE(pipe.as_raw_handle());
+    unsafe { GetNamedPipeServerProcessId(pipe_handle, &mut actual_pid) }.map_err(|error| {
+        LiquiModError::Io(std::io::Error::other(format!(
+            "获取刷新 helper 进程 ID 失败: {error}"
+        )))
+    })?;
+    if actual_pid == 0 || actual_pid != expected_pid {
+        return Err(LiquiModError::Io(std::io::Error::other(format!(
+            "刷新 helper 身份校验失败：管道服务端 PID {actual_pid} 与握手 PID {expected_pid} 不一致"
+        ))));
+    }
+
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, actual_pid) }
+        .map_err(|error| {
+            LiquiModError::Io(std::io::Error::other(format!(
+                "打开刷新 helper 进程失败: {error}"
+            )))
+        })?;
+    let mut token = HANDLE::default();
+    let token_result = unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) };
+
+    let image_result = (|| -> Result<PathBuf> {
+        let mut buffer = vec![0u16; 32_768];
+        let mut length = buffer.len() as u32;
+        unsafe {
+            QueryFullProcessImageNameW(
+                process,
+                PROCESS_NAME_FORMAT(0),
+                PWSTR(buffer.as_mut_ptr()),
+                &mut length,
+            )
+        }
+        .map_err(|error| {
+            LiquiModError::Io(std::io::Error::other(format!(
+                "读取刷新 helper 进程路径失败: {error}"
+            )))
+        })?;
+        buffer.truncate(length as usize);
+        Ok(PathBuf::from(String::from_utf16_lossy(&buffer)))
+    })();
+
+    let sid_result = (|| -> Result<String> {
+        token_result.map_err(|error| {
+            LiquiModError::Io(std::io::Error::other(format!(
+                "读取刷新 helper 令牌失败: {error}"
+            )))
+        })?;
+        let mut required = 0u32;
+        let _ = unsafe {
+            GetTokenInformation(token, TokenUser, None, 0, std::ptr::addr_of_mut!(required))
+        };
+        if required == 0 {
+            return Err(LiquiModError::Io(std::io::Error::other(
+                "获取刷新 helper SID 缓冲区大小失败",
+            )));
+        }
+        let units = (required as usize).div_ceil(std::mem::size_of::<usize>());
+        let mut buffer = vec![0usize; units];
+        unsafe {
+            GetTokenInformation(
+                token,
+                TokenUser,
+                Some(buffer.as_mut_ptr().cast()),
+                (buffer.len() * std::mem::size_of::<usize>()) as u32,
+                std::ptr::addr_of_mut!(required),
+            )
+        }
+        .map_err(|error| {
+            LiquiModError::Io(std::io::Error::other(format!(
+                "读取刷新 helper SID 失败: {error}"
+            )))
+        })?;
+        let token_user = unsafe { &*buffer.as_ptr().cast::<TOKEN_USER>() };
+        let mut sid_text = PWSTR::null();
+        unsafe { ConvertSidToStringSidW(token_user.User.Sid, &mut sid_text) }.map_err(|error| {
+            LiquiModError::Io(std::io::Error::other(format!(
+                "转换刷新 helper SID 失败: {error}"
+            )))
+        })?;
+        let sid = unsafe { sid_text.to_string() };
+        unsafe {
+            let _ = LocalFree(Some(HLOCAL(sid_text.0.cast())));
+        }
+        sid.map_err(|error| {
+            LiquiModError::Io(std::io::Error::other(format!(
+                "解析刷新 helper SID 失败: {error}"
+            )))
+        })
+    })();
+
+    unsafe {
+        let _ = CloseHandle(token);
+        let _ = CloseHandle(process);
+    }
+
+    let image = image_result?;
+    let actual_sid = sid_result?;
+    if actual_sid != expected_sid {
+        return Err(LiquiModError::Io(std::io::Error::other(format!(
+            "刷新 helper 身份校验失败：服务端 SID {actual_sid} 与当前用户不一致"
+        ))));
+    }
+    let expected_image = helper_exe.canonicalize().map_err(|error| {
+        LiquiModError::Io(std::io::Error::other(format!(
+            "无法定位预期的刷新 helper 程序 {}: {error}",
+            helper_exe.display()
+        )))
+    })?;
+    let actual_image = image.canonicalize().map_err(|error| {
+        LiquiModError::Io(std::io::Error::other(format!(
+            "无法定位刷新 helper 进程程序 {}: {error}",
+            image.display()
+        )))
+    })?;
+    if actual_image != expected_image {
+        return Err(LiquiModError::Io(std::io::Error::other(
+            "刷新 helper 身份校验失败：服务端程序路径与预期不一致".to_string(),
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn verify_pipe_server_identity(
+    _pipe: &File,
+    _expected_pid: u32,
+    _expected_sid: &str,
+    _helper_exe: &Path,
+) -> Result<()> {
+    Ok(())
+}
+
 /// 持有管道双工端 = app 生命周期;Drop 即断开,helper 随之退出。
 pub struct RefreshClient {
     pipe: File,
@@ -118,6 +353,7 @@ impl RefreshClient {
     ) -> Result<Self> {
         match Self::try_connect_to(pipe_name) {
             Ok(pipe) => {
+                let pipe = authenticate_pipe(pipe, helper_exe, &pin)?;
                 tracing::info!("connected to existing refresh helper pipe");
                 return Ok(Self { pipe, pin });
             }
@@ -125,6 +361,7 @@ impl RefreshClient {
                 // helper 存活但正忙(可能在进行启动注入):宽限轮询等待空闲实例。
                 tracing::info!("refresh helper busy, waiting up to {busy_grace:?}");
                 if let Some(pipe) = Self::poll_connect(busy_grace, pipe_name) {
+                    let pipe = authenticate_pipe(pipe, helper_exe, &pin)?;
                     return Ok(Self { pipe, pin });
                 }
                 return Err(LiquiModError::Io(std::io::Error::new(
@@ -147,6 +384,7 @@ impl RefreshClient {
         for _ in 0..50 {
             std::thread::sleep(Duration::from_millis(100));
             if let Ok(pipe) = Self::try_connect_to(pipe_name) {
+                let pipe = authenticate_pipe(pipe, helper_exe, &pin)?;
                 return Ok(Self { pipe, pin });
             }
         }
@@ -740,6 +978,41 @@ mod tests {
         assert!(matches!(garbage, HelperReplyError::Failed(_)));
     }
 
+    #[test]
+    fn handshake_reply_requires_matching_nonce_sid_and_pid() {
+        let pid = parse_handshake_reply(
+            "H|4321|S-1-5-21-1-2-3-4|0123456789abcdef0123456789abcdef",
+            "0123456789abcdef0123456789abcdef",
+            "S-1-5-21-1-2-3-4",
+        )
+        .unwrap();
+        assert_eq!(pid, 4321);
+        assert!(parse_handshake_reply(
+            "H|4321|S-1-5-21-1-2-3-4|wrong-nonce",
+            "0123456789abcdef0123456789abcdef",
+            "S-1-5-21-1-2-3-4"
+        )
+        .is_err());
+        assert!(parse_handshake_reply(
+            "H|4321|S-1-5-21-1-2-3-5|0123456789abcdef0123456789abcdef",
+            "0123456789abcdef0123456789abcdef",
+            "S-1-5-21-1-2-3-4"
+        )
+        .is_err());
+        assert!(parse_handshake_reply(
+            "H|0|S-1-5-21-1-2-3-4|0123456789abcdef0123456789abcdef",
+            "0123456789abcdef0123456789abcdef",
+            "S-1-5-21-1-2-3-4"
+        )
+        .is_err());
+        assert!(parse_handshake_reply(
+            "E|auth",
+            "0123456789abcdef0123456789abcdef",
+            "S-1-5-21-1-2-3-4"
+        )
+        .is_err());
+    }
+
     /// 在指定管道名上创建一个单实例服务端,用于 busy 宽限与端到端帧测试。
     /// 每个测试使用独立端点,避免并行用例争抢单实例管道。
     #[cfg(windows)]
@@ -801,7 +1074,7 @@ mod tests {
     #[cfg(windows)]
     fn test_pin() -> LaunchPin {
         LaunchPin {
-            user_sid: "S-1-5-21-123-456-789-1001".to_string(),
+            user_sid: current_user_sid().unwrap(),
             game_exe: Some(std::env::current_exe().unwrap()),
             data_root: Some(std::env::temp_dir()),
         }
@@ -830,36 +1103,61 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn launch_game_reads_staged_frames_over_real_pipe() {
+        use windows::Win32::Foundation::HANDLE;
         use windows::Win32::Storage::FileSystem::{ReadFile, WriteFile};
         use windows::Win32::System::Pipes::ConnectNamedPipe;
+
+        fn read_until(handle: HANDLE, terminator: u8) -> Vec<u8> {
+            let mut out = Vec::new();
+            let mut buf = [0u8; 512];
+            loop {
+                let mut read = 0u32;
+                let ok = unsafe { ReadFile(handle, Some(&mut buf), Some(&mut read), None) };
+                assert!(ok.is_ok(), "mock server must read client frame");
+                assert!(read > 0, "client closed pipe before frame completed");
+                out.extend_from_slice(&buf[..read as usize]);
+                if out.contains(&terminator) {
+                    return out;
+                }
+            }
+        }
 
         let server = TestPipeServer::new(r"\\.\pipe\liquimod-refresh-test-e2e");
         let raw_handle = server.handle.0 as usize;
         let writer = std::thread::spawn(move || {
-            let handle = windows::Win32::Foundation::HANDLE(raw_handle as *mut _);
+            let handle = HANDLE(raw_handle as *mut _);
             unsafe {
                 let _ = ConnectNamedPipe(handle, None);
+                let hello = read_until(handle, b'\n');
+                let hello_text = std::str::from_utf8(&hello).unwrap();
+                let nonce = hello_text
+                    .trim_end_matches(['\r', '\n'])
+                    .strip_prefix("HELLO|")
+                    .expect("mock server must receive HELLO handshake");
+                let sid = current_user_sid().unwrap();
+                let reply = format!("H|{}|{}|{nonce}\n", std::process::id(), sid);
+                let mut written = 0u32;
+                let hello_reply =
+                    WriteFile(handle, Some(reply.as_bytes()), Some(&mut written), None);
+                assert!(
+                    hello_reply.is_ok(),
+                    "mock server must write handshake reply"
+                );
                 // 必须先读掉客户端发来的 LAUNCH 帧:File::flush() 在命名管道上
                 // 即 FlushFileBuffers,会阻塞到对端把数据读走;只写不读必死锁。
-                let mut request = [0u8; 1024];
-                let mut request_len = 0u32;
-                let read_ok = ReadFile(handle, Some(&mut request), Some(&mut request_len), None);
-                assert!(read_ok.is_ok(), "mock server must read the LAUNCH frame");
-                assert!(
-                    request[..request_len as usize].starts_with(b"LAUNCH|"),
-                    "unexpected client frame"
-                );
+                let request = read_until(handle, b'\n');
+                assert!(request.starts_with(b"LAUNCH|"), "unexpected client frame");
                 let data =
                     "Shook_ok\nSspawned\nSearly_ok\nSwindow_seen\nSlate_ok\nSunhook\nL1|4321|XXMI Hook 已完成\n"
                         .as_bytes();
-                let mut written = 0u32;
                 let _ = WriteFile(handle, Some(data), Some(&mut written), None);
             }
             // 保持服务端句柄打开,待客户端读完整段回帧(见 join)。
         });
 
+        let helper_exe = std::env::current_exe().unwrap();
         let mut client = RefreshClient::connect_on_pipe(
-            Path::new("unused.exe"),
+            &helper_exe,
             test_pin(),
             Duration::from_secs(2),
             &server.name,

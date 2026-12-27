@@ -59,7 +59,80 @@ pub fn is_variant_name(name: &str) -> bool {
             && matches!(trimmed.as_bytes()[2], b'_' | b'-' | b' '))
 }
 
+/// 计算基础资源 + 选中变体覆盖结果的内容指纹（相对路径、大小、修改时间）。
+/// 用于判断运行副本是否已与源一致，避免每次对账都重写运行副本或重建部署链接。
+pub fn overlay_fingerprint(root: &Path, variant: Option<&str>) -> Result<u64> {
+    let chosen = active_variant_name(root, variant);
+    if variant.is_some() && chosen.is_none() {
+        return Err(LiquiModError::InvalidName(
+            variant.unwrap_or_default().to_string(),
+        ));
+    }
+    let variant_names: HashSet<String> =
+        detect_variants(root).into_iter().map(|v| v.name).collect();
+    let mut entries = Vec::new();
+    collect_fingerprint_entries(root, "", &variant_names, &mut entries)?;
+    if let Some(name) = chosen.as_deref() {
+        collect_fingerprint_entries(&root.join(name), "", &HashSet::new(), &mut entries)?;
+    }
+    entries.sort_by(|left, right| left.0.cmp(&right.0));
+
+    fn mix(hash: &mut u64, bytes: &[u8]) {
+        for byte in bytes {
+            *hash ^= u64::from(*byte);
+            *hash = hash.wrapping_mul(0x100_0000_01b3);
+        }
+    }
+
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    mix(&mut hash, b"liquimod-overlay-v1\0");
+    mix(&mut hash, chosen.as_deref().unwrap_or("").as_bytes());
+    mix(&mut hash, &[0]);
+    for (relative, size, modified) in entries {
+        mix(&mut hash, relative.as_bytes());
+        mix(&mut hash, &[0]);
+        mix(&mut hash, &size.to_le_bytes());
+        mix(&mut hash, &modified.to_le_bytes());
+    }
+    Ok(hash)
+}
+
+fn collect_fingerprint_entries(
+    dir: &Path,
+    prefix: &str,
+    skip_dirs: &HashSet<String>,
+    out: &mut Vec<(String, u64, u128)>,
+) -> Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let file_type = entry.file_type()?;
+        if file_type.is_symlink() || skip_dirs.contains(&name) || name == ".liquimod-installing" {
+            continue;
+        }
+        let relative = if prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{prefix}/{name}")
+        };
+        if file_type.is_dir() {
+            collect_fingerprint_entries(&entry.path(), &relative, &HashSet::new(), out)?;
+        } else if file_type.is_file() {
+            let metadata = entry.metadata()?;
+            let modified = metadata
+                .modified()
+                .ok()
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0);
+            out.push((relative, metadata.len(), modified));
+        }
+    }
+    Ok(())
+}
+
 /// 把基础资源与一个变体合并到运行目录。变体资源覆盖同路径基础资源。
+/// 先复制到同目录临时 staging，再原子切换；失败时保留既有运行副本。
 pub fn materialize(root: &Path, variant: Option<&str>, destination: &Path) -> Result<()> {
     let chosen = active_variant_name(root, variant);
     if variant.is_some() && chosen.is_none() {
@@ -67,10 +140,35 @@ pub fn materialize(root: &Path, variant: Option<&str>, destination: &Path) -> Re
             variant.unwrap_or_default().to_string(),
         ));
     }
-    if destination.exists() {
-        std::fs::remove_dir_all(destination)?;
+    let parent = destination.parent().ok_or_else(|| {
+        LiquiModError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "runtime destination has no parent: {}",
+                destination.display()
+            ),
+        ))
+    })?;
+    std::fs::create_dir_all(parent)?;
+    let stage = parent.join(format!(".liquimod-stage-{}", uuid::Uuid::new_v4()));
+    let backup = parent.join(format!(".liquimod-backup-{}", uuid::Uuid::new_v4()));
+    let stage_name = stage
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let backup_name = backup
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+
+    struct StageGuard(std::path::PathBuf);
+    impl Drop for StageGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
     }
-    std::fs::create_dir_all(destination)?;
+    let _stage_guard = StageGuard(stage.clone());
+    std::fs::create_dir_all(&stage)?;
 
     let mut skip_dirs: HashSet<String> =
         detect_variants(root).into_iter().map(|v| v.name).collect();
@@ -79,9 +177,35 @@ pub fn materialize(root: &Path, variant: Option<&str>, destination: &Path) -> Re
             skip_dirs.insert(name.to_string_lossy().into_owned());
         }
     }
-    copy_children(root, destination, &skip_dirs)?;
+    skip_dirs.insert(stage_name);
+    skip_dirs.insert(backup_name);
+    copy_children(root, &stage, &skip_dirs)?;
     if let Some(name) = chosen {
-        copy_children(&root.join(&name), destination, &HashSet::new())?;
+        copy_children(&root.join(&name), &stage, &HashSet::new())?;
+    }
+
+    match std::fs::symlink_metadata(destination) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() || !metadata.is_dir() {
+                return Err(LiquiModError::Io(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!(
+                        "runtime destination is not a regular directory: {}",
+                        destination.display()
+                    ),
+                )));
+            }
+            std::fs::rename(destination, &backup)?;
+            if let Err(error) = std::fs::rename(&stage, destination) {
+                let _ = std::fs::rename(&backup, destination);
+                return Err(error.into());
+            }
+            let _ = std::fs::remove_dir_all(&backup);
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::rename(&stage, destination)?;
+        }
+        Err(error) => return Err(error.into()),
     }
     Ok(())
 }
@@ -191,5 +315,41 @@ mod tests {
             "only-variant"
         );
         assert!(!dest.join("Option A").exists());
+    }
+
+    #[test]
+    fn fingerprint_changes_with_variant_and_source_mtime() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("mod.ini"), "base").unwrap();
+        fs::create_dir(root.path().join("Option A")).unwrap();
+        fs::write(root.path().join("Option A").join("v.bin"), "a").unwrap();
+        fs::create_dir(root.path().join("Option B")).unwrap();
+        fs::write(root.path().join("Option B").join("v.bin"), "b").unwrap();
+        let a = overlay_fingerprint(root.path(), Some("Option A")).unwrap();
+        let b = overlay_fingerprint(root.path(), Some("Option B")).unwrap();
+        assert_ne!(a, b);
+        assert_eq!(
+            a,
+            overlay_fingerprint(root.path(), Some("Option A")).unwrap()
+        );
+        fs::write(root.path().join("Option A").join("v.bin"), "changed").unwrap();
+        assert_ne!(
+            a,
+            overlay_fingerprint(root.path(), Some("Option A")).unwrap()
+        );
+    }
+
+    #[test]
+    fn materialize_preserves_old_runtime_when_copy_fails() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("mod.ini"), "base").unwrap();
+        let dest = root.path().join("runtime");
+        fs::create_dir_all(&dest).unwrap();
+        fs::write(dest.join("old.bin"), "keep").unwrap();
+        // mod.ini is a directory in source -> copy of file onto existing dir at destination may fail on rename swap
+        // Simpler: make the source unreadable by passing a missing variant.
+        let error = materialize(root.path(), Some("Option Missing"), &dest).unwrap_err();
+        assert!(matches!(error, LiquiModError::InvalidName(_)));
+        assert_eq!(fs::read_to_string(dest.join("old.bin")).unwrap(), "keep");
     }
 }

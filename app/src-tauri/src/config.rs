@@ -3,6 +3,9 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+static SAVE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static TEMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 fn default_theme() -> String {
     "auto".into()
 }
@@ -81,6 +84,9 @@ pub struct Config {
     pub game_profiles: BTreeMap<String, GameProfile>,
     #[serde(default)]
     pub previous_library_root: Option<PathBuf>,
+    /// 已在设置中显式迁移过仓库；重启时不再把自定义仓库强制回迁到程序目录。
+    #[serde(default)]
+    pub storage_migrated: bool,
     pub mods_dir: Option<PathBuf>,
     /// 外部 Mod 源根目录；不会复制或接管源文件。
     #[serde(default)]
@@ -222,6 +228,11 @@ impl Config {
         managed_library_portable && managed_migoto_portable
     }
 
+    /// 已显式迁移到自定义存储根，或当前路径属于便携根时，直接沿用已加载配置。
+    fn accepts_loaded_for(&self, root: &Path) -> bool {
+        self.storage_migrated || self.is_portable_for(root)
+    }
+
     fn fallback_from_loaded(loaded: &Self, root: &Path) -> Self {
         let active = if Self::is_supported_game(&loaded.active_game) {
             loaded.active_game.clone()
@@ -244,7 +255,7 @@ impl Config {
         if path.is_file() || Self::backup_path(&path).is_file() {
             let loaded = Self::load_from(&path);
             let root = Self::preferred_data_root();
-            if loaded.is_portable_for(&root) {
+            if loaded.accepts_loaded_for(&root) {
                 return loaded;
             }
             if let Ok(migrated) = Self::migrate_legacy_to_portable(&loaded) {
@@ -297,6 +308,7 @@ impl Config {
             active_game: default_active_game(),
             game_profiles: BTreeMap::new(),
             previous_library_root: None,
+            storage_migrated: false,
             mods_dir,
             mod_sources: Vec::new(),
             auto_enable: false,
@@ -449,13 +461,16 @@ impl Config {
     }
 
     /// 文件缺失或损坏时回退默认（library_root = config 文件同目录 Library/）。
+    /// 主文件解析失败但备份仍有效时，优先恢复最近一次有效配置。
     pub fn load_from(path: &Path) -> Self {
         let backup = Self::backup_path(path);
-        match fs::read_to_string(path)
-            .or_else(|_| fs::read_to_string(&backup))
-            .ok()
-            .and_then(|s| serde_json::from_str::<Config>(&s).ok())
-            .map(|mut config| {
+        let parse = |candidate: &Path| -> Option<Config> {
+            fs::read_to_string(candidate)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<Config>(&raw).ok())
+        };
+        match parse(path).or_else(|| parse(&backup)) {
+            Some(mut config) => {
                 let root = Self::config_root(path);
                 config.library_root = Self::resolve_path(&root, config.library_root);
                 config.mods_dir = config
@@ -476,8 +491,7 @@ impl Config {
                 }
                 config.normalize();
                 config
-            }) {
-            Some(c) => c,
+            }
             None => {
                 let base = path.parent().unwrap_or_else(|| Path::new("."));
                 Self::default_with_paths(base.join("Library"), None)
@@ -486,10 +500,14 @@ impl Config {
     }
 
     pub fn save_to(&self, path: &Path) -> std::io::Result<()> {
+        let _guard = SAVE_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let temp = path.with_extension("json.tmp");
+        let sequence = TEMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let temp = path.with_extension(format!("json.tmp-{}-{sequence}", std::process::id()));
         let backup = Self::backup_path(path);
         let root = Self::config_root(path);
         let persisted = self.persisted_for(&root);
@@ -499,20 +517,36 @@ impl Config {
                 format!("Config 序列化失败：{error}"),
             )
         })?;
-        fs::write(&temp, serialized)?;
+        if let Err(error) = fs::write(&temp, serialized) {
+            let _ = fs::remove_file(&temp);
+            return Err(error);
+        }
         if !path.exists() {
-            return fs::rename(temp, path);
+            return match fs::rename(&temp, path) {
+                Ok(()) => Ok(()),
+                Err(error) => {
+                    let _ = fs::remove_file(&temp);
+                    Err(error)
+                }
+            };
         }
         if backup.exists() {
-            fs::remove_file(&backup)?;
+            if let Err(error) = fs::remove_file(&backup) {
+                let _ = fs::remove_file(&temp);
+                return Err(error);
+            }
         }
-        fs::rename(path, &backup)?;
+        if let Err(error) = fs::rename(path, &backup) {
+            let _ = fs::remove_file(&temp);
+            return Err(error);
+        }
         if let Err(error) = fs::rename(&temp, path) {
             let _ = fs::rename(&backup, path);
             let _ = fs::remove_file(&temp);
             return Err(error);
         }
-        fs::remove_file(backup)
+        // 保留上一份有效配置作为备份；主文件损坏时 load_from 可回退恢复。
+        Ok(())
     }
 
     fn backup_path(path: &Path) -> PathBuf {
@@ -545,6 +579,7 @@ mod tests {
             active_game: "hsr".into(),
             game_profiles: BTreeMap::new(),
             previous_library_root: None,
+            storage_migrated: false,
             mods_dir: Some(PathBuf::from("C:/game/Mods")),
             mod_sources: Vec::new(),
             auto_enable: true,
@@ -743,5 +778,42 @@ mod tests {
         assert!(cfg.switch_active_game("hsr", base).is_ok());
         assert_eq!(cfg.active_game, "hsr");
         assert!(cfg.game_profiles.is_empty());
+    }
+
+    #[test]
+    fn migrated_custom_storage_root_is_accepted_without_legacy_rewrite() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app_root = tmp.path().join("app");
+        let mut cfg = Config::default_for_root(&app_root);
+        cfg.library_root = tmp.path().join("custom").join("Library");
+        cfg.mods_dir = Some(tmp.path().join("custom").join("3DMigoto").join("Mods"));
+        assert!(!cfg.accepts_loaded_for(&app_root));
+        cfg.storage_migrated = true;
+        assert!(cfg.accepts_loaded_for(&app_root));
+
+        let path = tmp.path().join("config.json");
+        cfg.save_to(&path).unwrap();
+        let loaded = Config::load_from(&path);
+        assert!(loaded.storage_migrated);
+        assert_eq!(loaded.library_root, cfg.library_root);
+    }
+
+    #[test]
+    fn load_from_recovers_from_valid_backup_when_primary_is_corrupt() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.json");
+        let mut first = Config::default_for_root(tmp.path());
+        first.theme = "dark".into();
+        first.save_to(&path).unwrap();
+        let mut second = first.clone();
+        second.theme = "light".into();
+        second.save_to(&path).unwrap();
+
+        assert_eq!(Config::load_from(&path).theme, "light");
+        let backup = Config::backup_path(&path);
+        assert!(backup.is_file());
+        fs::write(&path, "{ broken json").unwrap();
+        let recovered = Config::load_from(&path);
+        assert_eq!(recovered.theme, "dark");
     }
 }

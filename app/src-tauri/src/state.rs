@@ -132,6 +132,10 @@ pub(crate) fn initialize_game_runtime_dirs(config: &Config) {
     ) {
         tracing::warn!("managed 3Dmigoto workspace initialization failed: {error}");
     }
-    liquimod_core::games::set_asset_root_for(&config.active_game, data_root.join("GameAssets"));
+    let asset_root = data_root.join("GameAssets");
+    if let Err(error) = std::fs::create_dir_all(&asset_root) {
+        tracing::warn!("creating GameAssets directory failed: {error}");
+    }
+    liquimod_core::games::set_asset_root_for(&config.active_game, asset_root);
     game.reload();
 }
