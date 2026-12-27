@@ -31,6 +31,8 @@
   let busy = $state(false);
   let cancelled = $state(false);
   let imgError = $state(false);
+  let isExternal = $derived(mod.storage_kind === "external");
+  let sourceOffline = $derived(isExternal && mod.source_available === false);
 
   function fmtSize(b: number): string {
     if (b < 0) return "—";
@@ -81,7 +83,7 @@
   }
 
   function onCardKeydown(e: KeyboardEvent) {
-    if (renaming || confirming) return;
+    if (renaming || confirming || sourceOffline) return;
     if (e.key !== " " && e.key !== "Enter") return;
     if ((e.target as HTMLElement).closest("button, input, select")) return;
     e.preventDefault();
@@ -157,6 +159,9 @@
           {fmtSize(mod.size_bytes)} · {mod.file_count < 0 ? "—" : mod.file_count} 文件 · {fmtDate(mod.installed_at)}
         </p>
         <div class="lm-modcard-foot">
+          {#if sourceOffline}
+            <span class="lm-badge lm-warning" title="外部源目录当前不可访问">离线</span>
+          {/if}
           <span class="lm-badge">{catLabel}</span>
         </div>
       {/if}
@@ -168,8 +173,11 @@
         role="switch"
         aria-checked={mod.enabled}
         aria-label={`启用 ${mod.name}`}
+        disabled={sourceOffline}
+        title={sourceOffline ? "外部源离线" : undefined}
         onclick={(e) => {
           e.stopPropagation();
+          if (sourceOffline) return;
           ontoggle(!mod.enabled);
         }}
       ></button>
