@@ -1,10 +1,10 @@
 use std::fs::File;
-use std::io;
 use std::path::Path;
 
 use zip::result::ZipError;
 use zip::ZipArchive;
 
+use super::ExtractBudget;
 use crate::error::{LiquiModError, Result};
 
 fn archive_err(
@@ -27,14 +27,30 @@ fn archive_err(
 /// - [`ZipFile::enclosed_name()`](zip::read::ZipFile::enclosed_name) 返回 None 的条目
 ///   （如 zip-slip 路径）会被静默跳过。
 pub fn extract_zip(archive_path: &Path, dest: &Path, password: Option<&str>) -> Result<()> {
+    let mut budget = ExtractBudget::new();
+    extract_zip_with_budget(archive_path, dest, password, &mut budget)
+}
+
+pub(crate) fn extract_zip_with_budget(
+    archive_path: &Path,
+    dest: &Path,
+    password: Option<&str>,
+    budget: &mut ExtractBudget,
+) -> Result<()> {
     let file = File::open(archive_path).map_err(|e| archive_err(archive_path, e))?;
     let mut archive = ZipArchive::new(file).map_err(|e| archive_err(archive_path, e))?;
 
     let mut encrypted_flags = Vec::with_capacity(archive.len());
+    let mut projected_total = budget.total_bytes();
     for i in 0..archive.len() {
         let entry = archive
             .by_index_raw(i)
             .map_err(|e| archive_err(archive_path, e))?;
+        budget.count_entry(archive_path)?;
+        let size = entry.size();
+        budget.check_metadata(archive_path, size, Some(entry.compressed_size()))?;
+        projected_total = projected_total.saturating_add(size);
+        budget.check_total_projection(archive_path, projected_total)?;
         encrypted_flags.push(entry.encrypted());
     }
     if password.is_none() && encrypted_flags.iter().any(|&e| e) {
@@ -72,7 +88,7 @@ pub fn extract_zip(archive_path: &Path, dest: &Path, password: Option<&str>) -> 
                 std::fs::create_dir_all(parent).map_err(|e| archive_err(archive_path, e))?;
             }
             let mut outfile = File::create(&outpath).map_err(|e| archive_err(archive_path, e))?;
-            io::copy(&mut entry, &mut outfile).map_err(|e| archive_err(archive_path, e))?;
+            budget.copy_limited(archive_path, &mut entry, &mut outfile)?;
         }
     }
     Ok(())
@@ -202,5 +218,31 @@ mod tests {
         extract_zip(&path, &dest, None).unwrap();
         assert!(!dest_parent.path().join("evil.txt").exists());
         assert!(!dest.join("evil.txt").exists());
+    }
+
+    #[test]
+    fn enforces_entry_count_quota() {
+        let (_dir, path) = make_zip(&[("a.txt", "a"), ("b.txt", "b")], None);
+        let dest = tempfile::tempdir().unwrap();
+        let mut budget = crate::archive::ExtractBudget::with_limits(1, 1024, 1024);
+        let error =
+            super::extract_zip_with_budget(&path, dest.path(), None, &mut budget).unwrap_err();
+        assert!(error.to_string().contains("entry count"));
+    }
+
+    #[test]
+    fn enforces_single_file_and_total_quota() {
+        let (_dir, path) = make_zip(&[("a.txt", "0123456789"), ("b.txt", "0123456789")], None);
+        let dest = tempfile::tempdir().unwrap();
+        let mut single = crate::archive::ExtractBudget::with_limits(10, 5, 1024);
+        let error =
+            super::extract_zip_with_budget(&path, dest.path(), None, &mut single).unwrap_err();
+        assert!(error.to_string().contains("entry size"));
+
+        let dest2 = tempfile::tempdir().unwrap();
+        let mut total = crate::archive::ExtractBudget::with_limits(10, 64, 15);
+        let error =
+            super::extract_zip_with_budget(&path, dest2.path(), None, &mut total).unwrap_err();
+        assert!(error.to_string().contains("safety quota"));
     }
 }

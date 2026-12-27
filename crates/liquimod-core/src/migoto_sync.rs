@@ -377,6 +377,36 @@ fn mirrored_download_url(url: &str, mirror_url: Option<&str>) -> String {
         .unwrap_or_else(|| url.to_string())
 }
 
+/// 官方套件 zip 下载上限（与解压总配额一致，防止无界内存累积）。
+const MAX_PACKAGE_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
+/// Manifest.json 下载上限。
+const MAX_MANIFEST_DOWNLOAD_BYTES: u64 = 8 * 1024 * 1024;
+
+/// 仅向 GitHub 官方 HTTPS 主机附加个人访问令牌；镜像或第三方域名绝不接收 Token。
+fn is_trusted_github_url(url: &str) -> bool {
+    reqwest::Url::parse(url).ok().is_some_and(|parsed| {
+        parsed.scheme() == "https"
+            && parsed.host_str().is_some_and(|host| {
+                matches!(
+                    host.to_ascii_lowercase().as_str(),
+                    "api.github.com"
+                        | "github.com"
+                        | "objects.githubusercontent.com"
+                        | "raw.githubusercontent.com"
+                        | "codeload.github.com"
+                )
+            })
+    })
+}
+
+fn github_authorization_header(url: &str, token: Option<&str>) -> Option<String> {
+    let token = token?.trim();
+    if token.is_empty() || !is_trusted_github_url(url) {
+        return None;
+    }
+    Some(format!("token {token}"))
+}
+
 fn release_signature(body: &str) -> Option<String> {
     let marker = body.find("## Signature")?;
     body[marker..]
@@ -411,9 +441,10 @@ async fn fetch_latest_package_release(
         .timeout(Duration::from_secs(20))
         .build()
         .map_err(|e| LiquiModError::Io(std::io::Error::other(e.to_string())))?;
-    let mut request = client.get(github_api_url(owner, repo, mirror_url));
-    if let Some(token) = github_token.filter(|value| !value.trim().is_empty()) {
-        request = request.header("Authorization", format!("token {}", token.trim()));
+    let request_url = github_api_url(owner, repo, mirror_url);
+    let mut request = client.get(&request_url);
+    if let Some(header) = github_authorization_header(&request_url, github_token) {
+        request = request.header("Authorization", header);
     }
     let response = request.send().await.map_err(|e| {
         LiquiModError::Io(std::io::Error::other(format!(
@@ -583,10 +614,8 @@ pub async fn download_and_install_migoto(
         .map_err(|e| LiquiModError::Io(std::io::Error::other(e.to_string())))?;
 
     let mut req = client.get(&final_url);
-    if let Some(token) = github_token {
-        if !token.trim().is_empty() {
-            req = req.header("Authorization", format!("token {}", token.trim()));
-        }
+    if let Some(header) = github_authorization_header(&final_url, github_token) {
+        req = req.header("Authorization", header);
     }
 
     if let Some(tx) = &progress_tx {
@@ -616,6 +645,12 @@ pub async fn download_and_install_migoto(
     }
 
     let total_bytes = res.content_length();
+    if total_bytes.is_some_and(|total| total > MAX_PACKAGE_DOWNLOAD_BYTES) {
+        return Err(LiquiModError::Io(std::io::Error::other(format!(
+            "下载 3DMigoto 安装包超过安全大小上限（{} MB），已中止",
+            MAX_PACKAGE_DOWNLOAD_BYTES / 1024 / 1024
+        ))));
+    }
     let mut downloaded_bytes: u64 = 0;
     let mut stream = res.bytes_stream();
     let mut zip_bytes = Vec::new();
@@ -623,7 +658,13 @@ pub async fn download_and_install_migoto(
     while let Some(chunk) = stream.next().await {
         let chunk = chunk
             .map_err(|e| LiquiModError::Io(std::io::Error::other(format!("下载流中断: {}", e))))?;
-        downloaded_bytes += chunk.len() as u64;
+        downloaded_bytes = downloaded_bytes.saturating_add(chunk.len() as u64);
+        if downloaded_bytes > MAX_PACKAGE_DOWNLOAD_BYTES {
+            return Err(LiquiModError::Io(std::io::Error::other(format!(
+                "下载 3DMigoto 安装包超过安全大小上限（{} MB），已中止",
+                MAX_PACKAGE_DOWNLOAD_BYTES / 1024 / 1024
+            ))));
+        }
         zip_bytes.extend_from_slice(&chunk);
 
         if let Some(tx) = &progress_tx {
@@ -832,15 +873,17 @@ async fn download_package_bytes(
     github_token: Option<&str>,
     progress_tx: Option<&tokio::sync::mpsc::Sender<MigotoDownloadProgress>>,
     package_name: &str,
+    max_bytes: u64,
 ) -> Result<Vec<u8>> {
     let client = reqwest::Client::builder()
         .user_agent("LiquiMod-XXMI-Compatible")
         .timeout(Duration::from_secs(120))
         .build()
         .map_err(|e| LiquiModError::Io(std::io::Error::other(e.to_string())))?;
-    let mut request = client.get(mirrored_download_url(url, mirror_url));
-    if let Some(token) = github_token.filter(|value| !value.trim().is_empty()) {
-        request = request.header("Authorization", format!("token {}", token.trim()));
+    let request_url = mirrored_download_url(url, mirror_url);
+    let mut request = client.get(&request_url);
+    if let Some(header) = github_authorization_header(&request_url, github_token) {
+        request = request.header("Authorization", header);
     }
     let response = request.send().await.map_err(|e| {
         LiquiModError::Io(std::io::Error::other(format!(
@@ -854,12 +897,24 @@ async fn download_package_bytes(
         ))));
     }
     let total_bytes = response.content_length();
+    if total_bytes.is_some_and(|total| total > max_bytes) {
+        return Err(LiquiModError::Io(std::io::Error::other(format!(
+            "下载 {package_name} 超过安全大小上限（{} 字节），已中止",
+            max_bytes
+        ))));
+    }
     let mut downloaded_bytes = 0u64;
     let mut data = Vec::new();
     let mut stream = response.bytes_stream();
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|e| LiquiModError::Io(std::io::Error::other(e.to_string())))?;
-        downloaded_bytes += chunk.len() as u64;
+        downloaded_bytes = downloaded_bytes.saturating_add(chunk.len() as u64);
+        if downloaded_bytes > max_bytes {
+            return Err(LiquiModError::Io(std::io::Error::other(format!(
+                "下载 {package_name} 超过安全大小上限（{} 字节），已中止",
+                max_bytes
+            ))));
+        }
         data.extend_from_slice(&chunk);
         if let Some(tx) = progress_tx {
             let percent = total_bytes
@@ -1022,6 +1077,7 @@ pub async fn install_official_package(
         github_token,
         progress_tx.as_ref(),
         package.name(),
+        MAX_PACKAGE_DOWNLOAD_BYTES,
     )
     .await?;
     verify_package_signature(package, release.signature.as_deref(), &data)?;
@@ -1047,8 +1103,15 @@ pub async fn install_official_package(
     std::fs::create_dir_all(&temp)?;
     let manifest_data = if let Some(manifest_url) = release.manifest_url.as_deref() {
         Some(
-            download_package_bytes(manifest_url, mirror_url, github_token, None, package.name())
-                .await?,
+            download_package_bytes(
+                manifest_url,
+                mirror_url,
+                github_token,
+                None,
+                "Manifest.json",
+                MAX_MANIFEST_DOWNLOAD_BYTES,
+            )
+            .await?,
         )
     } else {
         None
@@ -1336,6 +1399,46 @@ mod tests {
         let statuses = package_statuses_for(tempfile::tempdir().unwrap().path(), "GIMI");
         assert_eq!(statuses[0].package, PackageKind::Gimi);
         assert_eq!(statuses[1].package, PackageKind::Xxmi);
+    }
+
+    #[test]
+    fn github_token_only_sent_to_trusted_https_hosts() {
+        assert_eq!(
+            github_authorization_header(
+                "https://api.github.com/repos/owner/repo/releases/latest",
+                Some(" secret "),
+            ),
+            Some("token secret".to_string())
+        );
+        assert!(
+            github_authorization_header("https://github.com/owner/repo", Some("secret")).is_some()
+        );
+        assert!(github_authorization_header(
+            "https://objects.githubusercontent.com/releases/pkg.zip",
+            Some("secret")
+        )
+        .is_some());
+        assert!(github_authorization_header(
+            "http://api.github.com/repos/owner/repo",
+            Some("secret")
+        )
+        .is_none());
+        assert!(github_authorization_header(
+            "https://mirror.example.com/api.github.com",
+            Some("secret")
+        )
+        .is_none());
+        assert!(github_authorization_header(
+            "https://api.github.com.evil.example/repos",
+            Some("secret")
+        )
+        .is_none());
+        assert!(
+            github_authorization_header("https://user@evil.example/repos", Some("secret"))
+                .is_none()
+        );
+        assert!(github_authorization_header("https://api.github.com/repos", None).is_none());
+        assert!(github_authorization_header("https://api.github.com/repos", Some("   ")).is_none());
     }
 
     #[test]

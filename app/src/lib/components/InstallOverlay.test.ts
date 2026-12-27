@@ -91,6 +91,16 @@ describe("InstallOverlay", () => {
     expect(screen.getByRole("button", { name: "重试" })).toBeTruthy();
   });
 
+  it("shows retry undo button when undo failed", () => {
+    render(InstallOverlay, {
+      props: baseProps({
+        jobs: [job({ stage: "error", message: "撤销安装失败：deploy busy", undoFailed: true })],
+      }),
+    });
+    expect(screen.getByText("撤销安装失败：deploy busy")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "重试撤销" })).toBeTruthy();
+  });
+
   it("pick-category stage shows the five fixed types", () => {
     render(
       InstallOverlay,

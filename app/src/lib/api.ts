@@ -459,7 +459,7 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
       }
       case "reassign_mod": {
         const m = mockMods.find((x) => x.id === Number(args?.id));
-        const c = String(args?.target_character ?? "").trim();
+        const c = String(args?.targetCharacter ?? "").trim();
         if (!c) throw "角色名称不合法";
         if (m) (m as any).character = c;
         return undefined as T;

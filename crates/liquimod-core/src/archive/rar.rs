@@ -5,6 +5,7 @@ use unrar::{
     Archive,
 };
 
+use super::ExtractBudget;
 use crate::error::{LiquiModError, Result};
 
 fn archive_err(
@@ -34,6 +35,45 @@ fn normalize_archive_path(archive_path: &Path) -> PathBuf {
         .to_path_buf()
 }
 
+/// 估算归档压缩字节量：`unrar` 0.5.8 不暴露单条目压缩后大小，因此以归档总大小
+/// 作为条目压缩字节的上界（多卷 `.partN.rar` 累加后续分卷），供压缩比配额校验。
+fn archive_compressed_bytes(archive_path: &Path, normalized: &Path) -> Result<u64> {
+    let metadata = std::fs::metadata(normalized).map_err(|e| archive_err(archive_path, e))?;
+    let mut total = metadata.len();
+    let Some(name) = normalized.file_name().and_then(|value| value.to_str()) else {
+        return Ok(total);
+    };
+    let lower = name.to_ascii_lowercase();
+    let Some(marker) = lower.find(".part") else {
+        return Ok(total);
+    };
+    if !lower.ends_with(".rar") {
+        return Ok(total);
+    }
+    let digits = &lower[marker + ".part".len()..lower.len() - ".rar".len()];
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Ok(total);
+    }
+    let Ok(parsed) = digits.parse::<u32>() else {
+        return Ok(total);
+    };
+    let width = digits.len();
+    let prefix = &name[..marker];
+    let mut index = parsed.saturating_add(1);
+    loop {
+        let next_name = format!("{prefix}.part{index:0>width$}.rar");
+        let next_path = normalized.with_file_name(next_name);
+        match std::fs::metadata(&next_path) {
+            Ok(meta) if meta.is_file() => {
+                total = total.saturating_add(meta.len());
+                index = index.saturating_add(1);
+            }
+            _ => break,
+        }
+    }
+    Ok(total)
+}
+
 fn is_safe_entry(path: &Path) -> bool {
     !path.is_absolute()
         && path.components().all(|component| {
@@ -54,26 +94,52 @@ fn is_safe_entry(path: &Path) -> bool {
 /// - `unrar` 0.5.8 的 Unix 后端会将原始条目路径拼接到目标目录且不执行安全连接检查；Windows 原生后端会
 ///   通过 `ConvertPath` 清理路径组件。本实现仍保留 Rust 层防护以保持跨平台安全语义。
 pub fn extract_rar(archive_path: &Path, dest: &Path, password: Option<&str>) -> Result<()> {
+    let mut budget = ExtractBudget::new();
+    extract_rar_with_budget(archive_path, dest, password, &mut budget)
+}
+
+pub(crate) fn extract_rar_with_budget(
+    archive_path: &Path,
+    dest: &Path,
+    password: Option<&str>,
+    budget: &mut ExtractBudget,
+) -> Result<()> {
     let normalized_archive_path = normalize_archive_path(archive_path);
     let mut archive = match password {
         Some(pw) => Archive::with_password(&normalized_archive_path, pw).open_for_processing(),
         None => Archive::new(&normalized_archive_path).open_for_processing(),
     }
     .map_err(|error| map_err(archive_path, None, error))?;
+    let compressed_bound = archive_compressed_bytes(archive_path, &normalized_archive_path)?;
 
     while let Some(header) = archive
         .read_header()
         .map_err(|error| map_err(archive_path, None, error))?
     {
         let encrypted = header.entry().is_encrypted();
-        archive = if !is_safe_entry(&header.entry().filename) {
+        let entry = header.entry();
+        let unpacked_size = entry.unpacked_size;
+        budget.count_entry(archive_path)?;
+        budget.check_metadata(archive_path, unpacked_size, Some(compressed_bound))?;
+        let safe_entry = is_safe_entry(&entry.filename);
+        let is_file = entry.is_file();
+        let filename = entry.filename.clone();
+        archive = if !safe_entry {
             header
                 .skip()
                 .map_err(|error| map_err(archive_path, Some(encrypted), error))?
-        } else if header.entry().is_file() {
-            header
+        } else if is_file {
+            let next = header
                 .extract_with_base(dest)
-                .map_err(|error| map_err(archive_path, Some(encrypted), error))?
+                .map_err(|error| map_err(archive_path, Some(encrypted), error))?;
+            let written = std::fs::symlink_metadata(dest.join(&filename))
+                .ok()
+                .filter(|metadata| metadata.file_type().is_file())
+                .map(|metadata| metadata.len())
+                .unwrap_or(unpacked_size);
+            budget.check_metadata(archive_path, written, Some(compressed_bound))?;
+            budget.commit_written(archive_path, written)?;
+            next
         } else {
             header
                 .skip()
@@ -86,7 +152,9 @@ pub fn extract_rar(archive_path: &Path, dest: &Path, password: Option<&str>) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::{extract_rar, is_safe_entry, map_err, normalize_archive_path};
+    use super::{
+        archive_compressed_bytes, extract_rar, is_safe_entry, map_err, normalize_archive_path,
+    };
     use crate::error::LiquiModError;
     use std::path::{Path, PathBuf};
     use unrar::error::{Code, UnrarError, When};
@@ -180,6 +248,29 @@ mod tests {
         for path in ["textures/a.dds", "dir/./file.txt"] {
             assert!(is_safe_entry(Path::new(path)), "{path}");
         }
+    }
+
+    #[test]
+    fn compressed_size_bound_sums_multipart_volumes() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = dir.path().join("mod.part1.rar");
+        std::fs::write(&first, vec![0u8; 100]).unwrap();
+        std::fs::write(dir.path().join("mod.part2.rar"), vec![0u8; 200]).unwrap();
+        std::fs::write(dir.path().join("mod.part3.rar"), vec![0u8; 300]).unwrap();
+        std::fs::write(dir.path().join("mod.part5.rar"), vec![0u8; 999]).unwrap();
+        std::fs::write(dir.path().join("unrelated.bin"), vec![0u8; 4096]).unwrap();
+
+        assert_eq!(archive_compressed_bytes(&first, &first).unwrap(), 600);
+    }
+
+    #[test]
+    fn rejects_high_ratio_entry_metadata() {
+        let budget =
+            crate::archive::ExtractBudget::with_limits(10, 200 * 1024 * 1024, 512 * 1024 * 1024);
+        let error = budget
+            .check_metadata(Path::new("bomb.rar"), 100 * 1024 * 1024, Some(64 * 1024))
+            .unwrap_err();
+        assert!(error.to_string().contains("compression ratio"));
     }
 
     #[test]

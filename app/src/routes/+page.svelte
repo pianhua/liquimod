@@ -520,7 +520,15 @@
     return null;
   });
 
+  function isExternalOffline(m: Pick<ModDto, "storage_kind" | "source_available">): boolean {
+    return m.storage_kind === "external" && m.source_available === false;
+  }
+
   async function toggleViewMod(m: ModDto, next: boolean) {
+    if (isExternalOffline(m)) {
+      toastError("外部源离线，无法启用或禁用此 Mod");
+      return;
+    }
     try {
       await api.setModEnabled(m.id, next);
       m.enabled = next;
@@ -530,6 +538,10 @@
   }
 
   async function renameViewMod(m: ModDto, name: string): Promise<boolean> {
+    if (gameRunning) {
+      toastError("游戏运行中，退出后可重命名 Mod");
+      return false;
+    }
     try {
       await api.renameMod(m.id, name);
       m.name = name;
@@ -547,6 +559,10 @@
   let viewUninstallOpen = $state(false);
 
   function requestViewRename(mod: ModDto) {
+    if (gameRunning) {
+      toastError("游戏运行中，退出后可重命名 Mod");
+      return;
+    }
     viewRenameTarget = mod;
     viewRenameKey += 1;
     viewRenameOpen = true;
@@ -561,11 +577,27 @@
   }
 
   function requestViewUninstall(mod: ModDto) {
+    if (gameRunning) {
+      toastError(
+        mod.storage_kind === "external"
+          ? "游戏运行中，退出后可断开外部连接"
+          : "游戏运行中，退出后可卸载 Mod",
+      );
+      return;
+    }
     viewUninstallTarget = mod;
     viewUninstallOpen = true;
   }
 
   async function uninstallViewMod(m: ModDto) {
+    if (gameRunning) {
+      toastError(
+        m.storage_kind === "external"
+          ? "游戏运行中，退出后可断开外部连接"
+          : "游戏运行中，退出后可卸载 Mod",
+      );
+      return;
+    }
     try {
       await api.uninstallMod(m.id);
       await refresh();
@@ -575,6 +607,10 @@
   }
 
   async function openViewMod(m: ModDto) {
+    if (isExternalOffline(m)) {
+      toastError("外部 Mod 源目录当前不可访问");
+      return;
+    }
     try {
       await api.openModFolder(m.id);
     } catch (e) {
@@ -592,6 +628,10 @@
   }
 
   async function setWorkMode(mode: "play" | "dev") {
+    if (gameRunning) {
+      toastError("游戏运行中，退出后可切换工作模式");
+      return;
+    }
     if ((config?.work_mode ?? "play") === mode) return;
     try {
       config = await api.setWorkMode(mode);
@@ -602,6 +642,10 @@
   }
 
   async function toggleWorkMode() {
+    if (gameRunning) {
+      toastError("游戏运行中，退出后可切换工作模式");
+      return;
+    }
     await setWorkMode((config?.work_mode ?? "play") === "play" ? "dev" : "play");
   }
 
@@ -951,18 +995,30 @@
   }
 
   function handleViewModContextMenu(e: MouseEvent, mod: ModDto) {
+    const offline = isExternalOffline(mod);
     const categoryItems: MenuItem[] = [
-      {
-        id: "cat-char",
-        label: "角色 (默认)",
-        action: () => moveViewMod(mod, null),
-      },
-      ...categories.map((c) => ({
-        id: `cat-${c.id}`,
-        label: c.name,
-        action: () => moveViewMod(mod, c.id),
-      })),
+      ...(mod.category_id !== null
+        ? [
+            {
+              id: "cat-char",
+              label: "角色 (默认)",
+              action: () => moveViewMod(mod, null),
+            },
+          ]
+        : []),
+      ...categories
+        .filter((c) => c.id !== mod.category_id)
+        .map((c) => ({
+          id: `cat-${c.id}`,
+          label: c.name,
+          action: () => moveViewMod(mod, c.id),
+        })),
     ];
+    const renameLockedReason = "游戏运行中，暂不支持重命名 Mod";
+    const uninstallLockedReason =
+      mod.storage_kind === "external"
+        ? "游戏运行中，暂不支持断开外部连接"
+        : "游戏运行中，暂不支持卸载 Mod";
 
     contextMenu = {
       x: e.clientX,
@@ -973,33 +1029,43 @@
           label: mod.enabled ? "禁用此 Mod" : "启用此 Mod",
           icon: mod.enabled ? "disable" : "enable",
           shortcut: "Space",
+          disabled: offline,
+          reason: offline ? "外部源离线" : undefined,
           action: () => toggleViewMod(mod, !mod.enabled),
         },
         {
           id: "open",
           label: "在资源管理器中定位",
           icon: "open",
+          disabled: offline,
+          reason: offline ? "外部源目录当前不可访问" : undefined,
           action: () => openViewMod(mod),
         },
         {
           id: "move",
           label: "移动到分类…",
           icon: "tag",
+          disabled: categoryItems.length === 0,
+          reason: categoryItems.length === 0 ? "当前没有其他分类可移动" : undefined,
           children: categoryItems,
         },
         {
           id: "rename",
           label: "重命名…",
           icon: "rename",
+          disabled: gameRunning,
+          reason: gameRunning ? renameLockedReason : undefined,
           action: () => requestViewRename(mod),
         },
         { id: "d1", label: "", divider: true },
         {
           id: "uninstall",
-          label: "卸载此 Mod",
+          label: mod.storage_kind === "external" ? "断开外部连接" : "卸载此 Mod",
           icon: "uninstall",
           danger: true,
           shortcut: "Del",
+          disabled: gameRunning,
+          reason: gameRunning ? uninstallLockedReason : undefined,
           action: () => requestViewUninstall(mod),
         },
       ],
@@ -1028,6 +1094,14 @@
     searchOpen = true;
     if (modIndexRevision !== libraryRevision && !modIndexLoading) void loadModIndex();
   }
+
+  $effect(() => {
+    // 搜索窗口打开期间库发生变化时刷新 Mod 索引，避免展示过期搜索结果
+    void libraryRevision;
+    if (searchOpen && modIndexRevision !== libraryRevision && !modIndexLoading) {
+      void loadModIndex();
+    }
+  });
 
   function handleKeydown(e: KeyboardEvent) {
     const mod = e.ctrlKey || e.metaKey;
@@ -1407,6 +1481,7 @@
           {query}
           bind:enabledFilter
           {catLabelOf}
+          {gameRunning}
           ontoggle={toggleViewMod}
           onrename={renameViewMod}
           onuninstall={uninstallViewMod}

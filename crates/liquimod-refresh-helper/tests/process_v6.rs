@@ -185,6 +185,18 @@ fn real_helper_validates_pins_and_accepts_same_user_pipe_with_spaces() {
     {
         let mut pipe = connect_to_spawned_pipe(&mut child).expect("connect to real helper pipe");
 
+        // Authenticate the connection with the helper handshake before sending commands.
+        let nonce = "0123456789abcdef0123456789abcdef";
+        let hello = format!("HELLO|{nonce}\n");
+        pipe.write_all(hello.as_bytes()).expect("write handshake");
+        pipe.flush().expect("flush handshake");
+        let reply = read_line(&mut pipe).expect("read handshake reply");
+        let reply = String::from_utf8(reply).expect("handshake reply must be UTF-8");
+        assert!(
+            reply.starts_with("H|") && reply.ends_with(&format!("|{sid}|{nonce}\n")),
+            "unexpected handshake reply: {reply}"
+        );
+
         // The test process and helper have the same SID. A nonexistent window
         // produces a negative F10 acknowledgement while proving authenticated IPC.
         pipe.write_all(b"pLiquiModNoVisibleWindow.exe\0")

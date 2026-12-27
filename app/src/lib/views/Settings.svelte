@@ -9,6 +9,8 @@
     type StorageInfoDto,
     type CorePackageStatusDto,
     type GameInfoDto,
+    type ModDto,
+    type RepairDeploymentResultDto,
   } from "$lib/api";
   import { applyTheme } from "$lib/theme";
   import { toast, toastError } from "$lib/toast.svelte";
@@ -144,59 +146,92 @@
   let sourceBusy = $state(false);
   let migrateTarget = $state<string | null>(null);
   let migrateConfirmOpen = $state(false);
+  let migrateWarning = $state<string | null>(null);
   let cleanupConfirmOpen = $state(false);
+  let removeSourceTarget = $state<string | null>(null);
+  let removeSourceConfirmOpen = $state(false);
+  let removeSourceAffected = $state<number | null>(null);
+  let removeSourceCounting = $state(false);
+  let repairConfirmOpen = $state(false);
+  let repairResult = $state<RepairDeploymentResultDto | null>(null);
+  let migrateOldFailure = $state<{ failed: number; errors: string[] } | null>(null);
+  let disposed = false;
+  let syncProgressTimer: ReturnType<typeof setTimeout> | undefined;
 
   onMount(() => {
     let unlistenProgress: (() => void) | undefined;
 
     (async () => {
       try {
-        passwords = await api.listPasswords();
+        const list = await api.listPasswords();
+        if (disposed) return;
+        passwords = list;
       } catch (e) {
-        toastError(String(e));
+        if (!disposed) toastError(String(e));
       }
       try {
         const list = await api.listGames();
+        if (disposed) return;
         games = Array.isArray(list) ? list : [];
       } catch {
-        games = [];
+        if (!disposed) games = [];
       }
       try {
-        logText = await api.readLog();
+        const text = await api.readLog();
+        if (disposed) return;
+        logText = text;
       } catch {
-        logText = "";
+        if (!disposed) logText = "";
       }
       try {
-        diagStatus = await api.getDiagnosticStatus();
+        const status = await api.getDiagnosticStatus();
+        if (disposed) return;
+        diagStatus = status;
       } catch {
-        diagStatus = null;
+        if (!disposed) diagStatus = null;
       }
       try {
-        localAssetVersion = await api.getLocalAssetVersion();
+        const version = await api.getLocalAssetVersion();
+        if (disposed) return;
+        localAssetVersion = version;
       } catch {
-        localAssetVersion = null;
+        if (!disposed) localAssetVersion = null;
       }
       try {
-        storageInfo = await api.getStorageInfo();
+        const info = await api.getStorageInfo();
+        if (disposed) return;
+        storageInfo = info;
       } catch {
-        storageInfo = null;
+        if (!disposed) storageInfo = null;
       }
       try {
-        coreStatuses = await api.getCorePackageStatus();
+        const statuses = await api.getCorePackageStatus();
+        if (disposed) return;
+        coreStatuses = statuses;
       } catch {
-        coreStatuses = [];
+        if (!disposed) coreStatuses = [];
       }
 
-      if (isTauri()) {
-        const { listen } = await import("@tauri-apps/api/event");
-        unlistenProgress = await listen<AssetSyncProgressDto>("asset-sync-progress", (e) => {
-          syncProgress = e.payload;
-        });
+      if (isTauri() && !disposed) {
+        try {
+          const { listen } = await import("@tauri-apps/api/event");
+          if (disposed) return;
+          const unlisten = await listen<AssetSyncProgressDto>("asset-sync-progress", (e) => {
+            if (!disposed) syncProgress = e.payload;
+          });
+          if (disposed) unlisten();
+          else unlistenProgress = unlisten;
+        } catch {
+          // 事件监听失败不影响设置页其余数据加载
+        }
       }
     })();
 
     return () => {
+      disposed = true;
       unlistenProgress?.();
+      unlistenProgress = undefined;
+      clearSyncProgressTimer();
     };
   });
 
@@ -213,9 +248,15 @@
   });
 
   let catNameDraft = $state("");
+  let syncedCatName = $state<string | null>(null);
 
   $effect(() => {
-    if (config && !catNameDraft) catNameDraft = config.character_category_name;
+    const external = config?.character_category_name;
+    if (external == null) return;
+    if (external !== syncedCatName) {
+      syncedCatName = external;
+      catNameDraft = external;
+    }
   });
 
   async function pickTheme(t: string) {
@@ -305,11 +346,52 @@
     }
   }
 
-  async function removeModSource(path: string) {
+  function normalizeSourcePath(path: string): string {
+    return path
+      .replace(/^\\\\\?\\/, "")
+      .replace(/\\/g, "/")
+      .replace(/\/+$/, "")
+      .toLowerCase();
+  }
+
+  function isModUnderSource(mod: ModDto, source: string): boolean {
+    if (mod.storage_kind !== "external") return false;
+    const modPath = normalizeSourcePath(mod.path ?? "");
+    const sourcePath = normalizeSourcePath(source);
+    if (!modPath || !sourcePath) return false;
+    return modPath === sourcePath || modPath.startsWith(`${sourcePath}/`);
+  }
+
+  function requestRemoveModSource(source: string) {
     if (sourceBusy) return;
+    removeSourceTarget = source;
+    removeSourceAffected = null;
+    removeSourceCounting = true;
+    removeSourceConfirmOpen = true;
+    void api
+      .listAllMods()
+      .then((mods) => {
+        if (removeSourceTarget !== source) return;
+        removeSourceAffected = Array.isArray(mods)
+          ? mods.filter((mod) => isModUnderSource(mod, source)).length
+          : 0;
+      })
+      .catch(() => {
+        if (removeSourceTarget === source) removeSourceAffected = null;
+      })
+      .finally(() => {
+        if (removeSourceTarget === source) removeSourceCounting = false;
+      });
+  }
+
+  async function confirmRemoveModSource() {
+    const source = removeSourceTarget;
+    removeSourceTarget = null;
+    removeSourceCounting = false;
+    if (!source || sourceBusy) return;
     sourceBusy = true;
     try {
-      await api.removeModSource(path);
+      await api.removeModSource(source);
       toast("已解除外部 Mod 源连接，源文件未删除");
       onchanged();
     } catch (e) {
@@ -368,10 +450,18 @@
     migrateTarget = null;
     if (!path || storageBusy) return;
     storageBusy = true;
+    migrateWarning = null;
     try {
       const result = await api.migrateStorage(path);
-      toast(`存储迁移完成：已复制 ${result.copied_files} 个文件（${formatBytes(result.copied_bytes)}）`);
+      const warning = result.deployment_warning ?? null;
+      migrateWarning = warning;
+      if (warning) {
+        toastError(`存储迁移已完成，但部署未完全迁移：${warning}`);
+      } else {
+        toast(`存储迁移完成：已复制 ${result.copied_files} 个文件（${formatBytes(result.copied_bytes)}）`);
+      }
       await loadStorageInfo();
+      diagStatus = await api.getDiagnosticStatus().catch(() => null);
       onchanged();
     } catch (e) {
       toastError(`存储迁移失败：${e}`);
@@ -453,16 +543,30 @@
     }
   }
 
+  function requestRepairDeployment() {
+    if (busy || gameRunning || !diagStatus?.mods_dir_configured) return;
+    repairConfirmOpen = true;
+  }
+
   async function handleRepairDeployment() {
-    if (busy) return;
+    if (busy || gameRunning) return;
+    repairConfirmOpen = false;
     busy = true;
+    repairResult = null;
     try {
-      await api.repairDeployment();
+      const result = await api.repairDeployment();
+      repairResult = result;
+      if (result.remaining_attention === 0 && result.pending_operations === 0) {
+        toast(`Mod 部署已重新对账：已处理 ${result.repaired_mods} 个 Mod`);
+      } else {
+        toastError(
+          `已检查 ${result.attempted_mods} 个 Mod，修复 ${result.repaired_mods} 个；仍有 ${result.remaining_attention} 个需处理${result.pending_operations > 0 ? `，${result.pending_operations} 个待处理操作` : ""}`,
+        );
+      }
       diagStatus = await api.getDiagnosticStatus().catch(() => null);
-      toast("Mod 部署已重新对账");
       onchanged();
     } catch (e) {
-      toastError(String(e));
+      toastError(`Mod 部署修复失败：${e}`);
     } finally {
       busy = false;
     }
@@ -522,8 +626,16 @@
     }
   }
 
+  function clearSyncProgressTimer() {
+    if (syncProgressTimer !== undefined) {
+      clearTimeout(syncProgressTimer);
+      syncProgressTimer = undefined;
+    }
+  }
+
   async function handleSyncAssets() {
     if (syncing || busy) return;
+    clearSyncProgressTimer();
     syncing = true;
     syncProgress = {
       stage: "checking",
@@ -542,9 +654,13 @@
       toastError(`数据同步失败：${e}`);
     } finally {
       syncing = false;
-      setTimeout(() => {
-        syncProgress = null;
-      }, 4000);
+      clearSyncProgressTimer();
+      if (!disposed) {
+        syncProgressTimer = setTimeout(() => {
+          syncProgressTimer = undefined;
+          syncProgress = null;
+        }, 4000);
+      }
     }
   }
 
@@ -586,6 +702,10 @@
   }
 
   async function handleInitMigoto() {
+    if (gameRunning) {
+      toastError("游戏运行中，退出后可初始化或修复入口");
+      return;
+    }
     try {
       await api.switchToManagedMigoto();
       toast("✨ 已初始化 LiquiMod 本地 3DMigoto 运行入口！");
@@ -706,6 +826,10 @@
   }
 
   async function handleMigrateOldMigoto() {
+    if (gameRunning) {
+      toastError("游戏运行中，退出后可迁移旧版 Mod");
+      return;
+    }
     if (!isTauri()) {
       toastError("浏览器预览不支持原生目录选择，请在桌面版操作");
       return;
@@ -716,8 +840,18 @@
         title: "选择包含 Mods 的旧 3DMigoto / SSMI 工作区目录",
       });
       if (typeof oldDir === "string") {
+        migrateOldFailure = null;
         const res = await api.migrateModsFromOldMigoto(oldDir);
-        toast(`✨ 迁移完成！扫描发现 ${res.total_found} 个 Mod，成功迁移导入 ${res.migrated_count} 个`);
+        if (res.failed_count > 0) {
+          const errors = Array.isArray(res.errors) ? res.errors : [];
+          migrateOldFailure = { failed: res.failed_count, errors };
+          const preview = errors.slice(0, 3).join("；");
+          toastError(
+            `迁移完成：成功 ${res.migrated_count}/${res.total_found} 个，失败 ${res.failed_count} 个${preview ? `（${preview}${errors.length > 3 ? ` 等 ${errors.length} 条` : ""}）` : ""}`,
+          );
+        } else {
+          toast(`✨ 迁移完成！扫描发现 ${res.total_found} 个 Mod，成功迁移导入 ${res.migrated_count} 个`);
+        }
         onchanged();
       }
     } catch (e) {
@@ -1152,11 +1286,34 @@
               <button
                 type="button"
                 class="lm-outline"
-                disabled={busy || !diagStatus?.mods_dir_configured}
-                onclick={handleRepairDeployment}
+                disabled={busy || gameRunning || !diagStatus?.mods_dir_configured}
+                title={gameRunning ? "游戏运行中，退出后可修复 Mod 部署" : undefined}
+                onclick={requestRepairDeployment}
               >修复 Mod 部署</button>
             </div>
           </div>
+
+          {#if repairResult}
+            <div class="lm-setting">
+              <div>
+                <b
+                  class={repairResult.remaining_attention === 0 && repairResult.pending_operations === 0
+                    ? "lm-enabled"
+                    : "lm-warning"}
+                >
+                  {repairResult.remaining_attention === 0 && repairResult.pending_operations === 0
+                    ? "部署对账完成"
+                    : "部署仍有待处理项"}
+                </b>
+                <p>
+                  已检查 {repairResult.attempted_mods} 个 Mod · 已修复 {repairResult.repaired_mods} 个 · 仍需关注 {repairResult.remaining_attention} 个 · 待处理操作 {repairResult.pending_operations} 个
+                </p>
+                {#if repairResult.remaining_attention > 0 || repairResult.pending_operations > 0}
+                  <p>请检查具体 Mod 状态后重试修复。</p>
+                {/if}
+              </div>
+            </div>
+          {/if}
 
           <div class="lm-setting">
             <div>
@@ -1197,6 +1354,19 @@
             </div>
           </div>
 
+          {#if migrateWarning}
+            <div class="lm-setting">
+              <div>
+                <b class="lm-warning">迁移后部署提醒</b>
+                <p>{migrateWarning}</p>
+                <p>请检查“游戏与核心”中的 3Dmigoto 关联与 Mod 部署修复。</p>
+              </div>
+              <div>
+                <small class="lm-warning">需处理</small>
+              </div>
+            </div>
+          {/if}
+
           {#if storageInfo?.previous_library_root}
             <div class="lm-setting">
               <div>
@@ -1235,7 +1405,13 @@
               <small class={config?.mods_dir ? "lm-enabled" : "lm-warning"}>
                 {config?.mods_dir ? "LiquiMod 托管" : "尚未初始化"}
               </small>
-              <button type="button" class="lm-outline" onclick={handleInitMigoto}>
+              <button
+                type="button"
+                class="lm-outline"
+                disabled={gameRunning}
+                title={gameRunning ? "游戏运行中，退出后可初始化或修复入口" : undefined}
+                onclick={handleInitMigoto}
+              >
                 {config?.mods_dir ? "修复入口" : "初始化"}
               </button>
             </div>
@@ -1266,7 +1442,7 @@
                     class="lm-outline lm-danger"
                     aria-label={`解除外部 Mod 源 ${source}`}
                     disabled={sourceBusy}
-                    onclick={() => removeModSource(source)}
+                    onclick={() => requestRemoveModSource(source)}
                   >解除</button>
                 </div>
               </div>
@@ -1295,9 +1471,20 @@
             <div>
               <b>迁移旧版 Mod</b>
               <p>从旧 3DMigoto / SSMI 工作区目录扫描并迁移已发现的 Mod。</p>
+              {#if migrateOldFailure}
+                <p class="lm-warning">
+                  上次迁移有 {migrateOldFailure.failed} 个 Mod 未导入{#if migrateOldFailure.errors.length > 0}：{migrateOldFailure.errors.slice(0, 3).join("；")}{migrateOldFailure.errors.length > 3 ? ` 等 ${migrateOldFailure.errors.length} 条` : ""}{/if}
+                </p>
+              {/if}
             </div>
             <div>
-              <button type="button" class="lm-outline" onclick={handleMigrateOldMigoto}>迁移旧版 Mod</button>
+              <button
+                type="button"
+                class="lm-outline"
+                disabled={gameRunning}
+                title={gameRunning ? "游戏运行中，退出后可迁移旧版 Mod" : undefined}
+                onclick={handleMigrateOldMigoto}
+              >迁移旧版 Mod</button>
             </div>
           </div>
         {:else if activeTab === "更新与网络"}
@@ -1417,6 +1604,44 @@
     </div>
   </div>
 </div>
+
+<Dialog
+  bind:open={removeSourceConfirmOpen}
+  title="解除外部 Mod 源"
+  confirmLabel="解除连接"
+  danger
+  onconfirm={confirmRemoveModSource}
+>
+  {#if removeSourceTarget}
+    <p>将断开以下外部 Mod 源：</p>
+    <p class="lm-code" style="margin-top: 8px">{removeSourceTarget}</p>
+    {#if removeSourceCounting}
+      <p style="margin-top: 10px">正在统计受影响的 Mod…</p>
+    {:else if removeSourceAffected != null && removeSourceAffected > 0}
+      <p style="margin-top: 10px">该源下有 {removeSourceAffected} 个外部 Mod 将受影响。</p>
+    {:else if removeSourceAffected === 0}
+      <p style="margin-top: 10px">当前索引中没有该源下的外部 Mod。</p>
+    {:else}
+      <p style="margin-top: 10px">无法统计受影响的 Mod 数量。</p>
+    {/if}
+    <p style="margin-top: 10px">
+      确认解除后，源文件不会删除，但该源下外部 Mod 的索引、分类与备注将被移除。
+    </p>
+    <p style="margin-top: 10px">之后可重新添加该目录。</p>
+  {/if}
+</Dialog>
+
+<Dialog
+  bind:open={repairConfirmOpen}
+  title="修复 Mod 部署"
+  confirmLabel="确认修复"
+  onconfirm={handleRepairDeployment}
+>
+  <p>将按数据库中的启用状态重新对账 3DMigoto Mods 目录的 Junction 入口。</p>
+  <p style="margin-top: 10px">
+    未知目录、未知 Junction 和外部源文件不会被删除或接管；游戏运行期间不可执行。
+  </p>
+</Dialog>
 
 <Dialog bind:open={migrateConfirmOpen} title="迁移数据仓库" confirmLabel="开始迁移" onconfirm={confirmMigrateStorage}>
   {#if migrateTarget}

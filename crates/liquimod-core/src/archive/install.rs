@@ -209,17 +209,24 @@ fn commit_install_to_library(
     }
     let op = db.op_begin("install", &format!("mods/{character}/{name}"))?;
     let marker = destination.join(crate::library::INSTALLING_MARKER);
-    std::fs::create_dir_all(&destination)?;
-    std::fs::File::create(&marker)?;
+    let setup = (|| -> Result<()> {
+        std::fs::create_dir_all(&destination)?;
+        std::fs::File::create(&marker)?;
+        Ok(())
+    })();
+    if let Err(error) = setup {
+        rollback_install(db, op, &destination, None);
+        return Err(error);
+    }
     let entry = match library.add_folder(content_root, &character, name) {
         Ok(entry) => entry,
         Err(error) => {
-            let _ = std::fs::remove_dir_all(&destination);
+            rollback_install(db, op, &destination, None);
             return Err(error);
         }
     };
     if let Err(error) = db.op_finish(op) {
-        let _ = library.db.remove_mod(entry.id);
+        rollback_install(db, op, &destination, Some(entry.id));
         return Err(error);
     }
     let _ = std::fs::remove_file(&marker);
@@ -229,6 +236,22 @@ fn commit_install_to_library(
         character,
         warnings,
     })
+}
+
+/// 安装失败时清理本次创建的目录并移除对应 Mod 元数据；
+/// 只有在目录已清理（或本来不存在）时才结束 pending op，否则留待启动恢复处理。
+fn rollback_install(db: &Database, op: i64, destination: &Path, mod_id: Option<i64>) {
+    if let Some(id) = mod_id {
+        let _ = db.remove_mod(id);
+    }
+    let cleaned = match std::fs::remove_dir_all(destination) {
+        Ok(()) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
+        Err(_) => false,
+    };
+    if cleaned {
+        let _ = db.op_finish(op);
+    }
 }
 
 fn add_candidate(candidates: &mut Vec<Option<String>>, candidate: Option<String>) {

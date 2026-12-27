@@ -1,6 +1,6 @@
 //! 游戏安装路径与执行体智能嗅探模块（支持崩坏：星穹铁道、原神，涵盖国服、国际服与 HoYoPlay）
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::games;
 
@@ -217,8 +217,7 @@ pub fn find_launcher_from_game_exe(game_exe: &Path) -> Option<PathBuf> {
     }
 
     // 常见结构 2: 游戏所在盘符下的启动器目录 (如 D:\miHoYo Launcher\launcher.exe)
-    if let Some(root) = game_dir.components().next() {
-        let root_path = PathBuf::from(root.as_os_str());
+    if let Some(root_path) = volume_root(game_dir) {
         for rel in &[
             r"miHoYo Launcher\launcher.exe",
             r"miHoYo Launcher\HYP.exe",
@@ -235,6 +234,23 @@ pub fn find_launcher_from_game_exe(game_exe: &Path) -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// 取路径的卷根（如 `D:\` 或 UNC 共享根），丢弃相对路径，避免生成盘符相对路径。
+fn volume_root(path: &Path) -> Option<PathBuf> {
+    let mut root = PathBuf::new();
+    let mut has_root = false;
+    for component in path.components() {
+        match component {
+            Component::Prefix(_) => root.push(component.as_os_str()),
+            Component::RootDir => {
+                root.push(component.as_os_str());
+                has_root = true;
+            }
+            _ => break,
+        }
+    }
+    has_root.then_some(root)
 }
 
 /// 尝试全自动探测系统中的崩铁官方启动器
@@ -577,5 +593,23 @@ mod tests {
         assert!(is_valid_game_exe_for(&yuan, "genshin"));
         assert!(!is_valid_game_exe_for(&launcher, "hsr"));
         assert!(!is_valid_game_exe_for(&launcher, "genshin"));
+    }
+
+    #[test]
+    fn volume_root_discards_relative_paths() {
+        assert!(volume_root(&Path::new("Games").join("StarRail.exe")).is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn volume_root_keeps_drive_and_unc_roots() {
+        assert_eq!(
+            volume_root(Path::new(r"D:\Games\Star Rail\StarRail.exe")),
+            Some(PathBuf::from(r"D:\"))
+        );
+        assert_eq!(
+            volume_root(Path::new(r"\\server\share\Games\StarRail.exe")),
+            Some(PathBuf::from(r"\\server\share\"))
+        );
     }
 }

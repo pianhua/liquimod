@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 const PIPE: &str = r"\\.\pipe\liquimod-refresh-v6";
 const MAX_COMMAND_BYTES: usize = 32 * 1024;
+const MAX_HANDSHAKE_BYTES: usize = 128;
 const USER_SID_ARG_PREFIX: &str = "--user-sid=";
 const GAME_EXE_ARG_PREFIX: &str = "--game-exe=";
 const DATA_ROOT_ARG_PREFIX: &str = "--data-root=";
@@ -106,6 +107,51 @@ fn write_frame(mut write: impl Write, frame: &str) -> std::io::Result<()> {
     // WriteFile 已将数据交给管道缓冲区；不要调用 FlushFileBuffers。
     // 后者会等待对端读走数据，使恶意/断开的同用户客户端能够永久占住单实例管道。
     write.write_all(frame.as_bytes())
+}
+
+fn read_handshake_line(reader: &mut impl Read) -> Option<String> {
+    let mut line = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        match reader.read(&mut byte) {
+            Ok(0) | Err(_) => return None,
+            Ok(_) => {
+                if byte[0] == b'\n' {
+                    break;
+                }
+                if line.len() >= MAX_HANDSHAKE_BYTES {
+                    return None;
+                }
+                if byte[0] != b'\r' {
+                    line.push(byte[0]);
+                }
+            }
+        }
+    }
+    String::from_utf8(line).ok()
+}
+
+fn handshake_nonce(line: &str) -> Option<&str> {
+    let nonce = line.strip_prefix("HELLO|")?;
+    ((16..=64).contains(&nonce.len()) && nonce.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+        .then_some(nonce)
+}
+
+/// 回显客户端 nonce 与本进程 PID/SID，供客户端校验管道服务端身份。
+fn perform_server_handshake(
+    read: &mut impl Read,
+    write: &mut impl Write,
+    pid: u32,
+    user_sid: &str,
+) -> bool {
+    let Some(line) = read_handshake_line(read) else {
+        return false;
+    };
+    let Some(nonce) = handshake_nonce(&line) else {
+        return false;
+    };
+    let frame = format!("H|{pid}|{user_sid}|{nonce}\n");
+    write.write_all(frame.as_bytes()).is_ok()
 }
 
 fn launch_reply_frame(result: &LaunchResult) -> String {
@@ -530,13 +576,17 @@ fn serve_authenticated(pin: &LaunchPin, handle: windows::Win32::Foundation::HAND
         return;
     }
 
-    let write = match file.try_clone() {
+    let mut write = match file.try_clone() {
         Ok(write) => write,
         Err(error) => {
             log_event(format!("clone refresh pipe failed: {error}"));
             return;
         }
     };
+    if !perform_server_handshake(&mut file, &mut write, std::process::id(), &pin.user_sid) {
+        log_event("refresh pipe handshake rejected");
+        return;
+    }
     let pinned_game = pin.game_exe.clone();
     let pinned_root = pin.data_root.clone();
     serve_with_launch(file, write, send_f10, move |request, stage| {
@@ -713,6 +763,32 @@ mod tests {
         );
         assert_eq!(received, "Game1.exe");
         assert_eq!(output, b"1");
+    }
+
+    #[test]
+    fn server_handshake_echoes_nonce_with_pid_and_sid() {
+        let mut output = Vec::new();
+        let mut input = std::io::Cursor::new(b"HELLO|0123456789abcdef0123456789abcdef\n".to_vec());
+        assert!(perform_server_handshake(
+            &mut input,
+            &mut output,
+            4242,
+            "S-1-5-21-1-2-3-4"
+        ));
+        assert_eq!(
+            output,
+            b"H|4242|S-1-5-21-1-2-3-4|0123456789abcdef0123456789abcdef\n"
+        );
+
+        let mut output = Vec::new();
+        let mut input = std::io::Cursor::new(b"HELLO|bad\n".to_vec());
+        assert!(!perform_server_handshake(
+            &mut input,
+            &mut output,
+            1,
+            "S-1-5-21-1-2-3-4"
+        ));
+        assert!(output.is_empty());
     }
 
     #[test]

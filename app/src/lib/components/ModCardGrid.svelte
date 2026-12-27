@@ -17,6 +17,8 @@
     query,
     enabledFilter = $bindable("all"),
     catLabelOf,
+    gameRunning = false,
+    mutationLocked = false,
     ontoggle,
     onrename,
     onuninstall,
@@ -30,6 +32,8 @@
     query: string;
     enabledFilter: EnabledFilter;
     catLabelOf: (m: ModDto) => string;
+    gameRunning?: boolean;
+    mutationLocked?: boolean;
     ontoggle: (m: ModDto, next: boolean) => void;
     onrename: (m: ModDto, name: string) => Promise<boolean>;
     onuninstall: (m: ModDto) => Promise<void>;
@@ -39,6 +43,7 @@
   } = $props();
 
   let shown = $derived(sortMods(filterMods(mods, query, enabledFilter), sort));
+  let locked = $derived(gameRunning || mutationLocked);
   let offlineCount = $derived(
     mods.filter((m) => m.storage_kind === "external" && m.source_available === false).length,
   );
@@ -84,6 +89,7 @@
             mod={m}
             {categories}
             catLabel={catLabelOf(m)}
+            mutationLocked={locked}
             ontoggle={(next) => ontoggle(m, next)}
             onrename={(name) => onrename(m, name)}
             onuninstall={() => onuninstall(m)}

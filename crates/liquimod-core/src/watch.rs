@@ -36,7 +36,10 @@ fn is_self_write(library_root: &std::path::Path, p: &std::path::Path) -> bool {
         return false;
     };
     let first = first.to_string_lossy();
-    first == "thumbs" || first == "tmp" || first.starts_with("liquimod.db")
+    first == "thumbs"
+        || first == "tmp"
+        || first == ".liquimod-runtime"
+        || first.starts_with("liquimod.db")
 }
 
 /// 监听 `library_root`，以及 `mods_dir`（若已配置且存在）。
@@ -179,6 +182,14 @@ mod tests {
             std::path::Path::new("C:/lib/thumbs/1.jpg")
         ));
         assert!(is_self_write(root, std::path::Path::new("C:/lib/tmp/x")));
+        assert!(is_self_write(
+            root,
+            std::path::Path::new("C:/lib/.liquimod-runtime/1/mod.ini")
+        ));
+        assert!(is_self_write(
+            root,
+            std::path::Path::new("C:/lib/.liquimod-runtime/1.stamp")
+        ));
         assert!(!is_self_write(
             root,
             std::path::Path::new("C:/lib/mods/A/m1")

@@ -38,9 +38,16 @@ fn collect_images(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
 /// 否则 preview stem 优先，再次字典序第一张。
 pub fn find_preview_image(mod_dir: &Path, custom_cover: Option<&str>) -> Option<PathBuf> {
     if let Some(rel) = custom_cover {
-        let custom_path = mod_dir.join(rel);
-        if custom_path.is_file() {
-            return Some(custom_path);
+        let custom_path = crate::safe_path::sanitize_relative_path(Path::new(rel))
+            .ok()
+            .map(|clean| mod_dir.join(clean));
+        if let Some(custom_path) = custom_path {
+            if matches!(
+                std::fs::symlink_metadata(&custom_path),
+                Ok(metadata) if metadata.file_type().is_file()
+            ) {
+                return Some(custom_path);
+            }
         }
     }
 
@@ -181,6 +188,20 @@ mod tests {
         img.save(dir.path().join("Preview.PNG")).unwrap();
         let found = find_preview_image(dir.path(), None).unwrap();
         assert_eq!(found.file_stem().unwrap().to_string_lossy(), "Preview");
+    }
+
+    #[test]
+    fn rejects_custom_cover_outside_mod_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let img = image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 0, 0, 255]));
+        img.save(outside.path().join("secret.png")).unwrap();
+        let relative = format!(
+            "../{}/secret.png",
+            outside.path().file_name().unwrap().to_string_lossy()
+        );
+        assert!(find_preview_image(dir.path(), Some(&relative)).is_none());
+        assert!(find_preview_image(dir.path(), Some("file.png:ads")).is_none());
     }
 
     #[test]

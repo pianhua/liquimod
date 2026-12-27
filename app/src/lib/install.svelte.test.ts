@@ -110,6 +110,35 @@ describe("install queue", () => {
     expect(onInstalled).toHaveBeenCalledTimes(2);
   });
 
+  it("undo failure keeps job and allows retry", async () => {
+    vi.mocked(api.installMod).mockResolvedValue({
+      status: "installed",
+      mod_id: 12,
+      name: "Y",
+      character: "Bailu",
+      warnings: [],
+    });
+    vi.mocked(api.uninstallMod)
+      .mockRejectedValueOnce(new Error("deploy busy"))
+      .mockResolvedValueOnce(undefined);
+    const onInstalled = vi.fn();
+
+    enqueueInstalls(["C:/dl/Y.zip"], "Bailu", onInstalled);
+    await flush(); await flush();
+
+    await undoInstall(installJobs[0], onInstalled);
+    expect(api.uninstallMod).toHaveBeenCalledWith(12);
+    expect(installJobs).toHaveLength(1);
+    expect(installJobs[0].stage).toBe("error");
+    expect(installJobs[0].undoFailed).toBe(true);
+    expect(installJobs[0].message).toContain("撤销安装失败");
+    expect(onInstalled).toHaveBeenCalledTimes(1);
+
+    await undoInstall(installJobs[0], onInstalled);
+    expect(installJobs).toHaveLength(0);
+    expect(onInstalled).toHaveBeenCalledTimes(2);
+  });
+
   it("ignores concurrent submit while busy", async () => {
     let resolveSecond: ((v: any) => void) | undefined;
     vi.mocked(api.installMod)

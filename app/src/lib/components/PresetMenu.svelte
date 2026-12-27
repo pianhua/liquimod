@@ -3,6 +3,7 @@
   import { toast, toastError } from "$lib/toast.svelte";
   import { pushEscHandler, registerPopover, notifyPopoverOpened } from "$lib/esc";
   import { IconBookmark, IconClose } from "$lib/components/icons";
+  import Dialog from "./Dialog.svelte";
 
   let {
     onapplied,
@@ -18,6 +19,8 @@
   let presets = $state<PresetDto[]>([]);
   let newName = $state("");
   let busy = $state(false);
+  let deleteTarget = $state<PresetDto | null>(null);
+  let deleteConfirmOpen = $state(false);
 
   const closeSelf = () => {
     open = false;
@@ -80,6 +83,12 @@
     }
   }
 
+  function requestRemove(p: PresetDto) {
+    if (busy) return;
+    deleteTarget = p;
+    deleteConfirmOpen = true;
+  }
+
   async function remove(p: PresetDto) {
     if (busy) return;
     busy = true;
@@ -90,13 +99,14 @@
       toastError(String(e));
     } finally {
       busy = false;
+      deleteTarget = null;
     }
   }
 </script>
 
 <svelte:window
   onkeydown={(e) => {
-    if (e.key === "Escape" && open) {
+    if (e.key === "Escape" && open && !deleteConfirmOpen) {
       e.stopPropagation();
       open = false;
     }
@@ -150,7 +160,7 @@
               disabled={busy}
               onclick={(e) => {
                 e.stopPropagation();
-                remove(p);
+                requestRemove(p);
               }}
             >
               <IconClose size={13} />
@@ -183,6 +193,21 @@
     </div>
   {/if}
 </div>
+
+<Dialog
+  bind:open={deleteConfirmOpen}
+  title="删除预设"
+  confirmLabel="删除预设"
+  danger
+  onconfirm={() => {
+    if (deleteTarget) void remove(deleteTarget);
+  }}
+>
+  {#if deleteTarget}
+    <p>确定删除预设「{deleteTarget.name}」吗？</p>
+    <p style="margin-top: 10px">删除后不会影响当前已启用的 Mod，但该预设无法恢复。</p>
+  {/if}
+</Dialog>
 
 <style>
   .lm-preset {

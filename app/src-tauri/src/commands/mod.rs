@@ -186,6 +186,37 @@ fn ensure_game_stopped(state: &AppState, operation: &str) -> Result<(), String> 
     }
     Ok(())
 }
+
+/// 原子占用启动互斥标志并在 Drop 时释放，避免“检查后到使用前”的并发窗口。
+#[derive(Debug)]
+struct LaunchExclusiveGuard {
+    flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl LaunchExclusiveGuard {
+    fn acquire(state: &AppState, operation: &str) -> Result<Self, String> {
+        Self::try_acquire(
+            state,
+            format!("已有启动或切换任务正在进行，已阻止{operation}；请稍候重试"),
+        )
+    }
+
+    fn try_acquire(state: &AppState, busy_message: impl Into<String>) -> Result<Self, String> {
+        state
+            .launch_in_progress
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| busy_message.into())?;
+        Ok(Self {
+            flag: std::sync::Arc::clone(&state.launch_in_progress),
+        })
+    }
+}
+
+impl Drop for LaunchExclusiveGuard {
+    fn drop(&mut self) {
+        self.flag.store(false, Ordering::Release);
+    }
+}
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct CategoryDto {
     pub id: i64,
@@ -213,6 +244,7 @@ pub struct CharacterSummary {
     pub internal_name: String,
     pub display_name: String,
     pub image: Option<String>,
+    pub keys: Vec<String>,
     pub total: usize,
     pub enabled: usize,
     pub element: Option<String>,
@@ -420,6 +452,7 @@ pub fn character_summaries(
                 internal_name: "others".to_string(),
                 display_name: "未归属角色 / 通用".to_string(),
                 image: None,
+                keys: Vec::new(),
                 total: other_mods.len(),
                 enabled: other_mods.iter().filter(|m| m.enabled).count(),
                 element: None,
@@ -437,6 +470,7 @@ fn summary(c: &CharacterInfo, total: usize, enabled: usize, is_favorite: bool) -
         internal_name: c.internal_name.clone(),
         display_name: c.display_name.clone(),
         image: Some(c.image.clone()),
+        keys: c.keys.clone(),
         total,
         enabled,
         element: c.element.clone(),
@@ -1064,6 +1098,7 @@ mod tests {
             active_game: "hsr".into(),
             game_profiles: std::collections::BTreeMap::new(),
             previous_library_root: None,
+            storage_migrated: false,
             mods_dir: Some(temp.path().join("Mods")),
             mod_sources: Vec::new(),
             auto_enable: false,
@@ -1143,6 +1178,35 @@ mod tests {
 
         assert!(error.contains("游戏正在运行中"));
         assert!(error.contains("安装 Mod"));
+    }
+
+    #[test]
+    fn launch_exclusive_guard_reserves_and_releases_launch_flag() {
+        let (_temp, state) = app_state_for_game_guard();
+        let guard = LaunchExclusiveGuard::acquire(&state, "添加外部 Mod 源").unwrap();
+        assert!(state.launch_in_progress.load(Ordering::Acquire));
+
+        let error = LaunchExclusiveGuard::acquire(&state, "移除外部 Mod 源").unwrap_err();
+        assert!(error.contains("已有启动或切换任务正在进行"));
+        assert!(error.contains("移除外部 Mod 源"));
+        assert!(
+            state.launch_in_progress.load(Ordering::Acquire),
+            "second acquire failure must not clear the existing holder"
+        );
+
+        drop(guard);
+        assert!(!state.launch_in_progress.load(Ordering::Acquire));
+        assert!(LaunchExclusiveGuard::acquire(&state, "添加外部 Mod 源").is_ok());
+    }
+
+    #[test]
+    fn launch_exclusive_guard_reports_custom_busy_message() {
+        let (_temp, state) = app_state_for_game_guard();
+        state.launch_in_progress.store(true, Ordering::Release);
+        let error = LaunchExclusiveGuard::try_acquire(&state, "已有模组启动任务正在进行，请稍候")
+            .unwrap_err();
+        assert_eq!(error, "已有模组启动任务正在进行，请稍候");
+        assert!(state.launch_in_progress.load(Ordering::Acquire));
     }
 
     #[test]
@@ -1257,6 +1321,7 @@ mod tests {
             active_game: "hsr".into(),
             game_profiles: std::collections::BTreeMap::new(),
             previous_library_root: None,
+            storage_migrated: false,
             mods_dir: None,
             mod_sources: Vec::new(),
             auto_enable: false,
@@ -1473,6 +1538,25 @@ mod tests {
     }
 
     #[test]
+    fn character_summary_exposes_search_keys() {
+        let info = CharacterInfo {
+            internal_name: "Acheron".into(),
+            display_name: "黄泉".into(),
+            image: "acheron.png".into(),
+            keys: vec!["huangquan".into(), "acheron".into()],
+            element: Some("Lightning".into()),
+            rarity: Some(5),
+        };
+        let dto = summary(&info, 2, 1, false);
+        assert_eq!(
+            dto.keys,
+            vec!["huangquan".to_string(), "acheron".to_string()]
+        );
+        let json = serde_json::to_value(&dto).unwrap();
+        assert_eq!(json["keys"][0], "huangquan");
+    }
+
+    #[test]
     fn rename_entry_disabled_mod() {
         let tmp = tempfile::tempdir().unwrap();
         let lib = Library::init(tmp.path()).unwrap();
@@ -1585,6 +1669,7 @@ mod tests {
             active_game: "hsr".into(),
             game_profiles: std::collections::BTreeMap::new(),
             previous_library_root: None,
+            storage_migrated: false,
             mods_dir: Some(mods.path().to_path_buf()),
             mod_sources: Vec::new(),
             auto_enable: false,

@@ -663,193 +663,291 @@ pub async fn list_uncategorized_mods(
 }
 
 #[tauri::command]
-pub fn get_mod_keys(
-    state: tauri::State<AppState>,
+pub async fn get_mod_keys(
+    state: tauri::State<'_, AppState>,
     id: i64,
 ) -> Result<Vec<ModKeyBindingDto>, String> {
-    let lib = lock_mutex(&state.library, "library")?;
-    let row = lib.db.get_mod(id).map_err(|e| e.to_string())?;
-    let mod_dir = lib.entry_source_dir(&row).map_err(|e| e.to_string())?;
-    let keys = liquimod_core::d3d::scan_mod_keys(&mod_dir);
-    Ok(keys
-        .into_iter()
-        .map(|k| ModKeyBindingDto {
-            section: k.section,
-            key: k.key,
-            formatted_key: k.formatted_key,
-            back: k.back,
-            formatted_back: k.formatted_back,
-            key_type: k.key_type,
-            variable: k.variable,
-            steps: k.steps,
-            comment: k.comment,
-        })
-        .collect())
+    let library = std::sync::Arc::clone(&state.library);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mod_dir = {
+            let lib = lock_mutex(&library, "library")?;
+            let row = lib.db.get_mod(id).map_err(|e| e.to_string())?;
+            lib.entry_source_dir(&row).map_err(|e| e.to_string())?
+        };
+        let keys = liquimod_core::d3d::scan_mod_keys(&mod_dir);
+        Ok(keys
+            .into_iter()
+            .map(|k| ModKeyBindingDto {
+                section: k.section,
+                key: k.key,
+                formatted_key: k.formatted_key,
+                back: k.back,
+                formatted_back: k.formatted_back,
+                key_type: k.key_type,
+                variable: k.variable,
+                steps: k.steps,
+                comment: k.comment,
+            })
+            .collect())
+    })
+    .await
+    .map_err(|e| format!("读取 Mod 按键任务失败：{e}"))?
 }
 
 #[tauri::command]
-pub fn set_mod_custom_cover(
-    state: tauri::State<AppState>,
+pub async fn set_mod_custom_cover(
+    state: tauri::State<'_, AppState>,
     id: i64,
     image_path: String,
 ) -> Result<Option<String>, String> {
-    let src = PathBuf::from(image_path);
-    if !src.is_file() {
-        return Err("选择的图片文件不存在".to_string());
-    }
-    let lib = lock_mutex(&state.library, "library")?;
-    let row = lib.db.get_mod(id).map_err(|e| e.to_string())?;
-    if row.storage_kind == ModStorageKind::External {
-        return Err("外部连接 Mod 保持源目录只读，请从其现有图片中选择封面".to_string());
-    }
-    let mod_dir = lib.entry_source_dir(&row).map_err(|e| e.to_string())?;
+    let library = std::sync::Arc::clone(&state.library);
+    tauri::async_runtime::spawn_blocking(move || {
+        let src = PathBuf::from(image_path);
+        if !src.is_file() {
+            return Err("选择的图片文件不存在".to_string());
+        }
+        let (mod_dir, library_root) = {
+            let lib = lock_mutex(&library, "library")?;
+            let row = lib.db.get_mod(id).map_err(|e| e.to_string())?;
+            if row.storage_kind == ModStorageKind::External {
+                return Err("外部连接 Mod 保持源目录只读，请从其现有图片中选择封面".to_string());
+            }
+            let mod_dir = lib.entry_source_dir(&row).map_err(|e| e.to_string())?;
+            (mod_dir, lib.layout.root.clone())
+        };
 
-    let ext = src
-        .extension()
-        .map(|e| e.to_string_lossy().to_string())
-        .unwrap_or_else(|| "png".to_string());
-    let dest_name = format!("custom_cover_{}.{}", uuid::Uuid::new_v4(), ext);
-    let dest = mod_dir.join(&dest_name);
-    std::fs::copy(&src, &dest).map_err(|e| format!("保存外部封面失败：{e}"))?;
+        let ext = src
+            .extension()
+            .map(|e| e.to_string_lossy().to_string())
+            .unwrap_or_else(|| "png".to_string());
+        let dest_name = format!("custom_cover_{}.{}", uuid::Uuid::new_v4(), ext);
+        let dest = mod_dir.join(&dest_name);
+        std::fs::copy(&src, &dest).map_err(|e| format!("保存外部封面失败：{e}"))?;
 
-    lib.db
-        .set_mod_cover_image(id, Some(&dest_name))
-        .map_err(|e| e.to_string())?;
+        let update = {
+            let lib = lock_mutex(&library, "library")?;
+            lib.db.set_mod_cover_image(id, Some(&dest_name))
+        };
+        if let Err(error) = update {
+            let _ = std::fs::remove_file(&dest);
+            return Err(error.to_string());
+        }
 
-    // 清除并重新生成缩略图
-    liquimod_core::thumbs::remove_thumbnail(&lib.layout.root, id);
-    let new_thumb = thumb_data_url(&lib.layout.root, &mod_dir, id, Some(&dest_name));
-    Ok(new_thumb)
+        // 清除并重新生成缩略图
+        liquimod_core::thumbs::remove_thumbnail(&library_root, id);
+        let new_thumb = thumb_data_url(&library_root, &mod_dir, id, Some(&dest_name));
+        Ok(new_thumb)
+    })
+    .await
+    .map_err(|e| format!("保存自定义封面任务失败：{e}"))?
 }
 
 #[tauri::command]
-pub fn set_mod_cover_from_internal(
-    state: tauri::State<AppState>,
+pub async fn set_mod_cover_from_internal(
+    state: tauri::State<'_, AppState>,
     id: i64,
     relative_path: String,
 ) -> Result<String, String> {
-    let lib = lock_mutex(&state.library, "library")?;
-    let row = lib.db.get_mod(id).map_err(|e| e.to_string())?;
-    let mod_dir = lib.entry_source_dir(&row).map_err(|e| e.to_string())?;
+    let library = std::sync::Arc::clone(&state.library);
+    tauri::async_runtime::spawn_blocking(move || {
+        let (mod_dir, library_root) = {
+            let lib = lock_mutex(&library, "library")?;
+            let row = lib.db.get_mod(id).map_err(|e| e.to_string())?;
+            let mod_dir = lib.entry_source_dir(&row).map_err(|e| e.to_string())?;
+            (mod_dir, lib.layout.root.clone())
+        };
 
-    // 安全防御 (LM-P1-004): 严禁利用 .. 越界逃出 Mod 文件夹
-    let safe_rel = liquimod_core::safe_path::sanitize_relative_path(Path::new(&relative_path))
-        .map_err(|e| format!("非法图片路径: {e}"))?;
-    let src = liquimod_core::safe_path::ensure_contained(&mod_dir, &safe_rel)
-        .map_err(|e| format!("图片路径越界: {e}"))?;
+        // 安全防御 (LM-P1-004): 严禁利用 .. 越界逃出 Mod 文件夹
+        let safe_rel = liquimod_core::safe_path::sanitize_relative_path(Path::new(&relative_path))
+            .map_err(|e| format!("非法图片路径: {e}"))?;
+        let src = liquimod_core::safe_path::ensure_contained(&mod_dir, &safe_rel)
+            .map_err(|e| format!("图片路径越界: {e}"))?;
 
-    if !src.is_file() {
-        return Err("所选图片不存在".to_string());
-    }
+        if !src.is_file() {
+            return Err("所选图片不存在".to_string());
+        }
 
-    let rel_str = safe_rel.to_string_lossy().replace('\\', "/");
+        let rel_str = safe_rel.to_string_lossy().replace('\\', "/");
 
-    // 绝不拷贝覆盖磁盘原文件！直接将经过净化的规范相对路径写入 DB 持久化记录
-    lib.db
-        .set_mod_cover_image(id, Some(&rel_str))
-        .map_err(|e| e.to_string())?;
+        // 绝不拷贝覆盖磁盘原文件！直接将经过净化的规范相对路径写入 DB 持久化记录
+        {
+            let lib = lock_mutex(&library, "library")?;
+            lib.db
+                .set_mod_cover_image(id, Some(&rel_str))
+                .map_err(|e| e.to_string())?;
+        }
 
-    liquimod_core::thumbs::remove_thumbnail(&lib.layout.root, id);
-    let new_thumb = thumb_data_url(&lib.layout.root, &mod_dir, id, Some(&rel_str));
-    new_thumb.ok_or_else(|| "生成缩略图失败".to_string())
+        liquimod_core::thumbs::remove_thumbnail(&library_root, id);
+        let new_thumb = thumb_data_url(&library_root, &mod_dir, id, Some(&rel_str));
+        new_thumb.ok_or_else(|| "生成缩略图失败".to_string())
+    })
+    .await
+    .map_err(|e| format!("设置 Mod 封面任务失败：{e}"))?
 }
 
 #[tauri::command]
-pub fn reset_mod_cover(state: tauri::State<AppState>, id: i64) -> Result<Option<String>, String> {
-    let lib = lock_mutex(&state.library, "library")?;
-    let row = lib.db.get_mod(id).map_err(|e| e.to_string())?;
-    let mod_dir = lib.entry_source_dir(&row).map_err(|e| e.to_string())?;
-
-    lib.db
-        .set_mod_cover_image(id, None)
-        .map_err(|e| e.to_string())?;
-
-    liquimod_core::thumbs::remove_thumbnail(&lib.layout.root, id);
-    let new_thumb = thumb_data_url(&lib.layout.root, &mod_dir, id, None);
-    Ok(new_thumb)
-}
-
-#[tauri::command]
-pub fn get_mod_cover_image(
-    state: tauri::State<AppState>,
+pub async fn reset_mod_cover(
+    state: tauri::State<'_, AppState>,
     id: i64,
 ) -> Result<Option<String>, String> {
-    let lib = lock_mutex(&state.library, "library")?;
-    let row = lib.db.get_mod(id).map_err(|e| e.to_string())?;
-    let mod_dir = lib.entry_source_dir(&row).map_err(|e| e.to_string())?;
+    let library = std::sync::Arc::clone(&state.library);
+    tauri::async_runtime::spawn_blocking(move || {
+        let (mod_dir, library_root) = {
+            let lib = lock_mutex(&library, "library")?;
+            let row = lib.db.get_mod(id).map_err(|e| e.to_string())?;
+            let mod_dir = lib.entry_source_dir(&row).map_err(|e| e.to_string())?;
+            lib.db
+                .set_mod_cover_image(id, None)
+                .map_err(|e| e.to_string())?;
+            (mod_dir, lib.layout.root.clone())
+        };
 
-    let Some(src) = liquimod_core::thumbs::find_preview_image(&mod_dir, row.cover_image.as_deref())
-    else {
-        return Ok(None);
-    };
-
-    let bytes = std::fs::read(&src).map_err(|e| e.to_string())?;
-    let lower = src.to_string_lossy().to_lowercase();
-    let mime = if lower.ends_with(".png") {
-        "image/png"
-    } else if lower.ends_with(".webp") {
-        "image/webp"
-    } else if lower.ends_with(".gif") {
-        "image/gif"
-    } else if lower.ends_with(".bmp") {
-        "image/bmp"
-    } else if lower.ends_with(".avif") {
-        "image/avif"
-    } else {
-        "image/jpeg"
-    };
-
-    use base64::Engine;
-    let b64 = base64::prelude::BASE64_STANDARD.encode(&bytes);
-    Ok(Some(format!("data:{mime};base64,{b64}")))
+        liquimod_core::thumbs::remove_thumbnail(&library_root, id);
+        let new_thumb = thumb_data_url(&library_root, &mod_dir, id, None);
+        Ok(new_thumb)
+    })
+    .await
+    .map_err(|e| format!("重置 Mod 封面任务失败：{e}"))?
 }
 
 #[tauri::command]
-pub fn get_active_conflicts(
-    state: tauri::State<AppState>,
+pub async fn get_mod_cover_image(
+    state: tauri::State<'_, AppState>,
+    id: i64,
+) -> Result<Option<String>, String> {
+    let library = std::sync::Arc::clone(&state.library);
+    tauri::async_runtime::spawn_blocking(move || {
+        let (mod_dir, cover_image) = {
+            let lib = lock_mutex(&library, "library")?;
+            let row = lib.db.get_mod(id).map_err(|e| e.to_string())?;
+            let mod_dir = lib.entry_source_dir(&row).map_err(|e| e.to_string())?;
+            (mod_dir, row.cover_image)
+        };
+
+        let Some(src) = liquimod_core::thumbs::find_preview_image(&mod_dir, cover_image.as_deref())
+        else {
+            return Ok(None);
+        };
+
+        let bytes = std::fs::read(&src).map_err(|e| e.to_string())?;
+        let lower = src.to_string_lossy().to_lowercase();
+        let mime = if lower.ends_with(".png") {
+            "image/png"
+        } else if lower.ends_with(".webp") {
+            "image/webp"
+        } else if lower.ends_with(".gif") {
+            "image/gif"
+        } else if lower.ends_with(".bmp") {
+            "image/bmp"
+        } else if lower.ends_with(".avif") {
+            "image/avif"
+        } else {
+            "image/jpeg"
+        };
+
+        use base64::Engine;
+        let b64 = base64::prelude::BASE64_STANDARD.encode(&bytes);
+        Ok(Some(format!("data:{mime};base64,{b64}")))
+    })
+    .await
+    .map_err(|e| format!("读取 Mod 封面任务失败：{e}"))?
+}
+
+#[tauri::command]
+pub async fn get_active_conflicts(
+    state: tauri::State<'_, AppState>,
 ) -> Result<Vec<ConflictReportDto>, String> {
-    let lib = lock_mutex(&state.library, "library")?;
-    let conflicts = liquimod_core::d3d::detect_conflicts(&lib).map_err(|e| e.to_string())?;
-    Ok(conflicts
-        .into_iter()
-        .map(|c| ConflictReportDto {
-            hash: c.hash,
-            section: c.section,
-            conflicting_mods: c
-                .conflicting_mods
-                .into_iter()
-                .map(|m| ConflictModInfoDto {
-                    id: m.id,
-                    character: m.character,
-                    name: m.name,
+    let library = std::sync::Arc::clone(&state.library);
+    tauri::async_runtime::spawn_blocking(move || {
+        let snapshot = {
+            let lib = lock_mutex(&library, "library")?;
+            let mods = lib.db.list_mods().map_err(|e| e.to_string())?;
+            mods.into_iter()
+                .filter(|m| m.enabled)
+                .filter_map(|m| {
+                    let dir = lib.entry_source_dir(&m).ok()?;
+                    Some((
+                        liquimod_core::d3d::ConflictModInfo {
+                            id: m.id,
+                            character: m.character,
+                            name: m.name,
+                        },
+                        dir,
+                    ))
                 })
-                .collect(),
-        })
-        .collect())
+                .collect::<Vec<_>>()
+        };
+        if snapshot.len() <= 1 {
+            return Ok(Vec::new());
+        }
+        let conflicts = liquimod_core::d3d::detect_conflicts_for_mods(&snapshot);
+        Ok(conflicts
+            .into_iter()
+            .map(|c| ConflictReportDto {
+                hash: c.hash,
+                section: c.section,
+                conflicting_mods: c
+                    .conflicting_mods
+                    .into_iter()
+                    .map(|m| ConflictModInfoDto {
+                        id: m.id,
+                        character: m.character,
+                        name: m.name,
+                    })
+                    .collect(),
+            })
+            .collect())
+    })
+    .await
+    .map_err(|e| format!("检测 Hash 冲突任务失败：{e}"))?
 }
 
 #[tauri::command]
-pub fn get_active_variable_conflicts(
-    state: tauri::State<AppState>,
+pub async fn get_active_variable_conflicts(
+    state: tauri::State<'_, AppState>,
 ) -> Result<Vec<VariableConflictDto>, String> {
-    let lib = lock_mutex(&state.library, "library")?;
-    let conflicts =
-        liquimod_core::d3d::detect_variable_conflicts(&lib).map_err(|e| e.to_string())?;
-    Ok(conflicts
-        .into_iter()
-        .map(|c| VariableConflictDto {
-            variable: c.variable,
-            conflicting_mods: c
-                .conflicting_mods
-                .into_iter()
-                .map(|m| ConflictModInfoDto {
-                    id: m.id,
-                    character: m.character,
-                    name: m.name,
+    let library = std::sync::Arc::clone(&state.library);
+    tauri::async_runtime::spawn_blocking(move || {
+        let snapshot = {
+            let lib = lock_mutex(&library, "library")?;
+            let mods = lib.db.list_mods().map_err(|e| e.to_string())?;
+            mods.into_iter()
+                .filter(|m| m.enabled)
+                .filter_map(|m| {
+                    let dir = lib.entry_source_dir(&m).ok()?;
+                    Some((
+                        liquimod_core::d3d::ConflictModInfo {
+                            id: m.id,
+                            character: m.character,
+                            name: m.name,
+                        },
+                        dir,
+                    ))
                 })
-                .collect(),
-        })
-        .collect())
+                .collect::<Vec<_>>()
+        };
+        if snapshot.is_empty() {
+            return Ok(Vec::new());
+        }
+        let conflicts = liquimod_core::d3d::detect_variable_conflicts_for_mods(&snapshot);
+        Ok(conflicts
+            .into_iter()
+            .map(|c| VariableConflictDto {
+                variable: c.variable,
+                conflicting_mods: c
+                    .conflicting_mods
+                    .into_iter()
+                    .map(|m| ConflictModInfoDto {
+                        id: m.id,
+                        character: m.character,
+                        name: m.name,
+                    })
+                    .collect(),
+            })
+            .collect())
+    })
+    .await
+    .map_err(|e| format!("检测变量冲突任务失败：{e}"))?
 }
 
 pub(crate) fn resolve_existing_explorer_path(path: &Path) -> Result<PathBuf, String> {
@@ -890,113 +988,128 @@ pub(crate) fn open_in_explorer(path: &Path) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn get_mod_images(state: tauri::State<AppState>, id: i64) -> Result<Vec<ModImageDto>, String> {
-    let lib = lock_mutex(&state.library, "library")?;
-    let row = lib.db.get_mod(id).map_err(|e| e.to_string())?;
-    let mod_dir = match lib.entry_source_dir(&row) {
-        Ok(path) => path,
-        Err(_) => return Ok(Vec::new()),
-    };
-    if !mod_dir.is_dir() {
-        return Ok(Vec::new());
-    }
-
-    let active_cover =
-        liquimod_core::thumbs::find_preview_image(&mod_dir, row.cover_image.as_deref());
-
-    const MAX_IMAGES_COUNT: usize = 60;
-    const MAX_IMAGE_BYTES: u64 = 15 * 1024 * 1024; // 15 MB
-
-    let mut images = Vec::new();
-    fn scan_imgs(
-        dir: &Path,
-        base: &Path,
-        depth: usize,
-        active_cover: Option<&PathBuf>,
-        out: &mut Vec<ModImageDto>,
-    ) {
-        if depth > 6 || out.len() >= MAX_IMAGES_COUNT {
-            return;
+pub async fn get_mod_images(
+    state: tauri::State<'_, AppState>,
+    id: i64,
+) -> Result<Vec<ModImageDto>, String> {
+    let library = std::sync::Arc::clone(&state.library);
+    tauri::async_runtime::spawn_blocking(move || {
+        let (mod_dir, cover_image) = {
+            let lib = lock_mutex(&library, "library")?;
+            let row = lib.db.get_mod(id).map_err(|e| e.to_string())?;
+            let mod_dir = match lib.entry_source_dir(&row) {
+                Ok(path) => path,
+                Err(_) => return Ok(Vec::new()),
+            };
+            (mod_dir, row.cover_image)
+        };
+        if !mod_dir.is_dir() {
+            return Ok(Vec::new());
         }
-        if let Ok(entries) = std::fs::read_dir(dir) {
-            for entry in entries.flatten() {
-                if out.len() >= MAX_IMAGES_COUNT {
-                    break;
-                }
-                let p = entry.path();
-                if p.is_file() {
-                    let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                    let lower = fname.to_lowercase();
-                    if lower.ends_with(".png")
-                        || lower.ends_with(".jpg")
-                        || lower.ends_with(".jpeg")
-                        || lower.ends_with(".webp")
-                        || lower.ends_with(".bmp")
-                        || lower.ends_with(".gif")
-                        || lower.ends_with(".avif")
-                    {
-                        if let Ok(meta) = p.metadata() {
-                            if meta.len() > MAX_IMAGE_BYTES {
-                                continue;
-                            }
-                            let rel = p
-                                .strip_prefix(base)
-                                .map(|r| r.to_string_lossy().replace('\\', "/"))
-                                .unwrap_or_else(|_| fname.to_string());
 
-                            if let Ok(bytes) = std::fs::read(&p) {
-                                let mime = if lower.ends_with(".png") {
-                                    "image/png"
-                                } else if lower.ends_with(".webp") {
-                                    "image/webp"
-                                } else if lower.ends_with(".gif") {
-                                    "image/gif"
-                                } else if lower.ends_with(".bmp") {
-                                    "image/bmp"
-                                } else if lower.ends_with(".avif") {
-                                    "image/avif"
-                                } else {
-                                    "image/jpeg"
-                                };
-                                use base64::Engine;
-                                let b64 = base64::prelude::BASE64_STANDARD.encode(&bytes);
+        let active_cover =
+            liquimod_core::thumbs::find_preview_image(&mod_dir, cover_image.as_deref());
 
-                                let (w, h) = match image::image_dimensions(&p) {
-                                    Ok((w, h)) => (Some(w), Some(h)),
-                                    Err(_) => (None, None),
-                                };
+        const MAX_IMAGES_COUNT: usize = 60;
+        const MAX_IMAGE_BYTES: u64 = 15 * 1024 * 1024; // 15 MB
 
-                                let is_cover = active_cover.map(|c| c == &p).unwrap_or(false);
+        let mut images = Vec::new();
+        fn scan_imgs(
+            dir: &Path,
+            base: &Path,
+            depth: usize,
+            active_cover: Option<&PathBuf>,
+            out: &mut Vec<ModImageDto>,
+        ) {
+            if depth > 6 || out.len() >= MAX_IMAGES_COUNT {
+                return;
+            }
+            if let Ok(entries) = std::fs::read_dir(dir) {
+                for entry in entries.flatten() {
+                    if out.len() >= MAX_IMAGES_COUNT {
+                        break;
+                    }
+                    let Ok(file_type) = entry.file_type() else {
+                        continue;
+                    };
+                    if file_type.is_symlink() {
+                        continue;
+                    }
+                    let p = entry.path();
+                    if file_type.is_file() {
+                        let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                        let lower = fname.to_lowercase();
+                        if lower.ends_with(".png")
+                            || lower.ends_with(".jpg")
+                            || lower.ends_with(".jpeg")
+                            || lower.ends_with(".webp")
+                            || lower.ends_with(".bmp")
+                            || lower.ends_with(".gif")
+                            || lower.ends_with(".avif")
+                        {
+                            if let Ok(meta) = entry.metadata() {
+                                if meta.len() > MAX_IMAGE_BYTES {
+                                    continue;
+                                }
+                                let rel = p
+                                    .strip_prefix(base)
+                                    .map(|r| r.to_string_lossy().replace('\\', "/"))
+                                    .unwrap_or_else(|_| fname.to_string());
 
-                                out.push(ModImageDto {
-                                    relative_path: rel,
-                                    filename: fname.to_string(),
-                                    size_bytes: meta.len(),
-                                    data_url: format!("data:{mime};base64,{b64}"),
-                                    is_cover,
-                                    width: w,
-                                    height: h,
-                                });
+                                if let Ok(bytes) = std::fs::read(&p) {
+                                    let mime = if lower.ends_with(".png") {
+                                        "image/png"
+                                    } else if lower.ends_with(".webp") {
+                                        "image/webp"
+                                    } else if lower.ends_with(".gif") {
+                                        "image/gif"
+                                    } else if lower.ends_with(".bmp") {
+                                        "image/bmp"
+                                    } else if lower.ends_with(".avif") {
+                                        "image/avif"
+                                    } else {
+                                        "image/jpeg"
+                                    };
+                                    use base64::Engine;
+                                    let b64 = base64::prelude::BASE64_STANDARD.encode(&bytes);
+
+                                    let (w, h) = match image::image_dimensions(&p) {
+                                        Ok((w, h)) => (Some(w), Some(h)),
+                                        Err(_) => (None, None),
+                                    };
+
+                                    let is_cover = active_cover.map(|c| c == &p).unwrap_or(false);
+
+                                    out.push(ModImageDto {
+                                        relative_path: rel,
+                                        filename: fname.to_string(),
+                                        size_bytes: meta.len(),
+                                        data_url: format!("data:{mime};base64,{b64}"),
+                                        is_cover,
+                                        width: w,
+                                        height: h,
+                                    });
+                                }
                             }
                         }
+                    } else if file_type.is_dir() {
+                        scan_imgs(&p, base, depth + 1, active_cover, out);
                     }
-                } else if p.is_dir()
-                    && !entry.file_type().map(|ft| ft.is_symlink()).unwrap_or(false)
-                {
-                    scan_imgs(&p, base, depth + 1, active_cover, out);
                 }
             }
         }
-    }
 
-    scan_imgs(&mod_dir, &mod_dir, 0, active_cover.as_ref(), &mut images);
-    images.sort_by(|a, b| match (a.is_cover, b.is_cover) {
-        (true, false) => std::cmp::Ordering::Less,
-        (false, true) => std::cmp::Ordering::Greater,
-        _ => a.relative_path.cmp(&b.relative_path),
-    });
+        scan_imgs(&mod_dir, &mod_dir, 0, active_cover.as_ref(), &mut images);
+        images.sort_by(|a, b| match (a.is_cover, b.is_cover) {
+            (true, false) => std::cmp::Ordering::Less,
+            (false, true) => std::cmp::Ordering::Greater,
+            _ => a.relative_path.cmp(&b.relative_path),
+        });
 
-    Ok(images)
+        Ok(images)
+    })
+    .await
+    .map_err(|e| format!("读取 Mod 图片任务失败：{e}"))?
 }
 
 #[derive(Debug, serde::Serialize)]

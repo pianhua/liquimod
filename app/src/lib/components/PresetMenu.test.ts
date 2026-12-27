@@ -78,12 +78,19 @@ describe("PresetMenu", () => {
     await waitFor(() => expect(onapplied).toHaveBeenCalled());
   });
 
-  it("删除预设", async () => {
+  it("删除预设需确认，取消不调用 API", async () => {
     render(PresetMenu, { props: { onapplied: () => {} } });
     await fireEvent.click(screen.getByRole("button", { name: "预设" }));
     await waitFor(() => screen.getByText("日常出战"));
     await fireEvent.click(screen.getByLabelText("删除预设 日常出战"));
-    expect(api.deletePreset).toHaveBeenCalledWith(1);
+    expect(api.deletePreset).not.toHaveBeenCalled();
+    expect(screen.getByText("确定删除预设「日常出战」吗？")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    expect(api.deletePreset).not.toHaveBeenCalled();
+
+    await fireEvent.click(screen.getByLabelText("删除预设 日常出战"));
+    await fireEvent.click(screen.getByRole("button", { name: "删除预设" }));
+    await waitFor(() => expect(api.deletePreset).toHaveBeenCalledWith(1));
   });
 
   it("按 Escape 关闭弹层", async () => {

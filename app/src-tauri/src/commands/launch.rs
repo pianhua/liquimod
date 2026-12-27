@@ -25,28 +25,15 @@ pub async fn launch_game(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<liquimod_core::launcher::LaunchResult, String> {
-    if state
-        .launch_in_progress
-        .swap(true, std::sync::atomic::Ordering::AcqRel)
-    {
-        return Err("已有模组启动任务正在进行，请稍候".to_string());
-    }
+    let _launch_guard =
+        LaunchExclusiveGuard::try_acquire(state.inner(), "已有模组启动任务正在进行，请稍候")?;
     let refresh = std::sync::Arc::clone(&state.refresh);
     let (game_path, work_mode, delay_ms, data_root, game_id) = {
         let config = lock_mutex(&state.config, "config")?;
         let game_path = config
             .game_exe
             .clone()
-            .ok_or_else(|| "未配置游戏主程序路径，请在设置中配置或点击自动探测".to_string());
-        let game_path = match game_path {
-            Ok(path) => path,
-            Err(error) => {
-                state
-                    .launch_in_progress
-                    .store(false, std::sync::atomic::Ordering::Release);
-                return Err(error);
-            }
-        };
+            .ok_or_else(|| "未配置游戏主程序路径，请在设置中配置或点击自动探测".to_string())?;
         let work_mode = match config.work_mode.as_str() {
             "dev" => liquimod_core::d3d::MigotoWorkMode::Dev,
             _ => liquimod_core::d3d::MigotoWorkMode::Play,
@@ -59,20 +46,8 @@ pub async fn launch_game(
             config.active_game.clone(),
         )
     };
-    let pin =
-        match lock_mutex(&state.config, "config").and_then(|config| current_launch_pin(&config)) {
-            Ok(pin) => pin,
-            Err(error) => {
-                state
-                    .launch_in_progress
-                    .store(false, std::sync::atomic::Ordering::Release);
-                return Err(error);
-            }
-        };
+    let pin = lock_mutex(&state.config, "config").and_then(|config| current_launch_pin(&config))?;
     let Some(helper) = refresh_helper_path() else {
-        state
-            .launch_in_progress
-            .store(false, std::sync::atomic::Ordering::Release);
         return Err("未找到刷新 helper，无法启动注入游戏".to_string());
     };
 
@@ -118,11 +93,8 @@ pub async fn launch_game(
         result.map_err(|error| error.to_string())
     })
     .await;
-    // 无论阻塞任务返回业务错误还是 JoinError，都必须释放忙状态；否则一次
-    // worker panic 会让本次应用生命周期内的启动/F10 永久停在 busy 状态。
-    state
-        .launch_in_progress
-        .store(false, std::sync::atomic::Ordering::Release);
+    // 互斥守卫在函数返回（含业务错误、JoinError 与 panic 展开）时自动释放，
+    // 避免 worker 异常让本次应用生命周期内的启动/F10 永久停在 busy 状态。
     let result = task_result.map_err(|error| format!("模组启动任务异常：{error}"))?;
     if result.is_err() {
         *lock_mutex(&state.refresh, "refresh")? = None;

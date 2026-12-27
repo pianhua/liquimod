@@ -7,6 +7,7 @@
     mod,
     categories,
     catLabel,
+    mutationLocked = false,
     ontoggle,
     onrename,
     onuninstall,
@@ -17,6 +18,7 @@
     mod: ModDto;
     categories: CategoryDto[];
     catLabel: string;
+    mutationLocked?: boolean;
     ontoggle: (next: boolean) => void;
     onrename: (name: string) => Promise<boolean>;
     onuninstall: () => Promise<void>;
@@ -48,6 +50,7 @@
   }
 
   function startRename() {
+    if (mutationLocked) return;
     draft = mod.name;
     renaming = true;
   }
@@ -55,6 +58,10 @@
   async function commitRename() {
     if (cancelled) {
       cancelled = false;
+      return;
+    }
+    if (mutationLocked) {
+      renaming = false;
       return;
     }
     const v = draft.trim();
@@ -72,7 +79,10 @@
   }
 
   async function confirmUninstall() {
-    if (busy) return;
+    if (busy || mutationLocked) {
+      if (mutationLocked) confirming = false;
+      return;
+    }
     busy = true;
     try {
       await onuninstall();
@@ -111,11 +121,19 @@
 >
   {#if confirming}
     <div class="lm-modcard-confirm">
-      <p>确认卸载 <b>{mod.name}</b>？<br />文件将被删除</p>
+      <p>
+        {isExternal ? "确认断开" : "确认卸载"} <b>{mod.name}</b>？<br />
+        {isExternal ? "仅移除 LiquiMod 索引与部署，源文件不会被删除" : "文件将被删除"}
+      </p>
       <div class="lm-modcard-confirm-actions">
         <button type="button" class="lm-outline" onclick={() => (confirming = false)}>取消</button>
-        <button type="button" class="lm-solid" disabled={busy} onclick={confirmUninstall}>
-          {busy ? "处理中…" : "确认卸载"}
+        <button
+          type="button"
+          class="lm-solid"
+          disabled={busy || mutationLocked}
+          onclick={confirmUninstall}
+        >
+          {busy ? "处理中…" : isExternal ? "确认断开" : "确认卸载"}
         </button>
       </div>
     </div>
@@ -186,7 +204,8 @@
           type="button"
           class="lm-card-action"
           aria-label={`打开目录 ${mod.name}`}
-          title="打开目录"
+          title={sourceOffline ? "外部源目录当前不可访问" : "打开目录"}
+          disabled={sourceOffline}
           onclick={onopen}
         >
           <IconFolderOpen size={15} />
@@ -195,7 +214,8 @@
           type="button"
           class="lm-card-action"
           aria-label={`重命名 ${mod.name}`}
-          title="重命名"
+          title={mutationLocked ? "游戏运行期间暂不支持重命名" : "重命名"}
+          disabled={mutationLocked}
           onclick={startRename}
         >
           <IconPencil size={15} />
@@ -209,9 +229,15 @@
         <button
           type="button"
           class="lm-card-action lm-card-action-danger"
-          aria-label={`卸载 ${mod.name}`}
-          title="卸载"
-          onclick={() => (confirming = true)}
+          aria-label={`${isExternal ? "断开连接" : "卸载"} ${mod.name}`}
+          title={mutationLocked
+            ? `游戏运行期间暂不支持${isExternal ? "断开连接" : "卸载"}`
+            : (isExternal ? "断开连接（不删除源文件）" : "卸载")}
+          disabled={mutationLocked}
+          onclick={() => {
+            if (mutationLocked) return;
+            confirming = true;
+          }}
         >
           <IconTrash size={15} />
         </button>

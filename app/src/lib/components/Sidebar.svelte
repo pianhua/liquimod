@@ -114,13 +114,17 @@
         id: "mode-play",
         label: "游玩模式",
         chosen: workMode === "play",
-        action: () => workMode !== "play" && ontoggleworkmode?.(),
+        disabled: gameRunning,
+        reason: gameRunning ? "游戏运行中，退出后可切换工作模式" : undefined,
+        action: () => !gameRunning && workMode !== "play" && ontoggleworkmode?.(),
       },
       {
         id: "mode-dev",
         label: "抓取模式",
         chosen: workMode === "dev",
-        action: () => workMode !== "dev" && ontoggleworkmode?.(),
+        disabled: gameRunning,
+        reason: gameRunning ? "游戏运行中，退出后可切换工作模式" : undefined,
+        action: () => !gameRunning && workMode !== "dev" && ontoggleworkmode?.(),
       },
     ];
   });
