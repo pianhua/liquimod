@@ -1,50 +1,30 @@
 param(
-    [switch]$SkipFrontend = $false,
+    [switch]$SkipFrontend,
     [string]$OutputRoot = ""
 )
 
 $ErrorActionPreference = "Stop"
-
-Write-Host "==========================================" -ForegroundColor Cyan
-Write-Host "  LiquiMod Local Packaging Pipeline" -ForegroundColor Cyan
-Write-Host "==========================================" -ForegroundColor Cyan
-
 $rootDir = Split-Path -Parent $PSScriptRoot
-Set-Location $rootDir
-
-# 1. Frontend Build
-if (-not $SkipFrontend) {
-    Write-Host "`n[1/4] Building frontend assets..." -ForegroundColor Yellow
-    Set-Location "$rootDir\app"
-    npm run build
-    Set-Location $rootDir
-} else {
-    Write-Host "`n[1/4] Skipping frontend build (using existing build dir)" -ForegroundColor DarkGray
+$appDir = Join-Path $rootDir "app"
+$tauriConfig = Get-Content -LiteralPath (Join-Path $appDir "src-tauri\tauri.conf.json") -Raw | ConvertFrom-Json
+$version = $tauriConfig.version
+$package = Get-Content -LiteralPath (Join-Path $appDir "package.json") -Raw | ConvertFrom-Json
+$lockPath = Join-Path $appDir "package-lock.json"
+$lockedVersion = & node -p "const lock = require(process.argv[1]); lock.version === lock.packages[''].version ? lock.version : ''" $lockPath
+if ($LASTEXITCODE -ne 0) { throw "Failed to read the npm lockfile." }
+if ($version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$' -or
+    $version -cne $package.version -or $version -cne $lockedVersion) {
+    throw "Tauri, npm and the npm lockfile must declare the same release version."
+}
+if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -cne "v$version") {
+    throw "Release tag $env:GITHUB_REF_NAME does not match v$version."
 }
 
-# 2. Build Helper
-Write-Host "`n[2/4] Compiling F10 refresh helper (liquimod-refresh-helper)..." -ForegroundColor Yellow
-cargo build --release -p liquimod-refresh-helper
-
-# 3. Build Main App
-Write-Host "`n[3/4] Compiling LiquiMod App (with embedded frontend)..." -ForegroundColor Yellow
-cargo build --release --features tauri/custom-protocol --manifest-path app/src-tauri/Cargo.toml
-
-Write-Host "`n[3.5/4] Building NSIS installer..." -ForegroundColor Yellow
-Set-Location "$rootDir\app"
-npx --no-install tauri build --bundles nsis
-Set-Location $rootDir
-
-# 4. Assemble Dist Package
-Write-Host "`n[4/4] Assembling release package..." -ForegroundColor Yellow
 $liveDistRoot = [IO.Path]::GetFullPath((Join-Path $rootDir "dist")).TrimEnd('\', '/')
 if ([string]::IsNullOrWhiteSpace($OutputRoot)) {
-    $runId = [guid]::NewGuid().ToString("N")
-    $distRoot = Join-Path $rootDir "dist-staging\run-$runId"
-} else {
-    $distRoot = [IO.Path]::GetFullPath($OutputRoot).TrimEnd('\', '/')
+    $OutputRoot = Join-Path $rootDir "dist-staging\run-$([guid]::NewGuid().ToString('N'))"
 }
-
+$distRoot = [IO.Path]::GetFullPath($OutputRoot).TrimEnd('\', '/')
 if ($distRoot.Equals($liveDistRoot, [StringComparison]::OrdinalIgnoreCase) -or
     $distRoot.StartsWith("$liveDistRoot\", [StringComparison]::OrdinalIgnoreCase)) {
     throw "OutputRoot must not be the live dist directory: $distRoot"
@@ -53,61 +33,100 @@ if (Test-Path -LiteralPath $distRoot) {
     throw "OutputRoot already exists; choose a fresh staging directory: $distRoot"
 }
 
-$distDir = Join-Path $distRoot "LiquiMod-Windows-x64"
-New-Item -ItemType Directory -Force -Path $distDir | Out-Null
-
-$mainBinary = "$rootDir\target\release\XXMI Launcher.exe"
-$helperBinary = "$rootDir\target\release\liquimod-refresh-helper.exe"
-if (-not (Test-Path $mainBinary)) {
-    throw "Main application binary was not produced: $mainBinary"
-}
-if (-not (Test-Path $helperBinary)) {
-    throw "Refresh helper binary was not produced: $helperBinary"
-}
-Copy-Item $mainBinary -Destination "$distDir\XXMI Launcher.exe"
-Copy-Item $helperBinary -Destination $distDir
-Copy-Item "$rootDir\LICENSE" -Destination $distDir
-Copy-Item "$rootDir\README.md" -Destination $distDir
-
-$builtinPackages = "$rootDir\assets\builtin-core\Packages"
-if (-not (Test-Path $builtinPackages)) {
-    throw "Bundled SRMI/XXMI/GIMI packages are missing: $builtinPackages"
-}
-foreach ($requiredPackageFile in @(
-    "SRMI\Manifest.json",
-    "SRMI\d3dx.ini",
-    "XXMI\Manifest.json",
-    "XXMI\3dmloader.dll",
-    "XXMI\d3d11.dll",
-    "GIMI\Manifest.json",
-    "GIMI\d3dx.ini",
-    "GIMI\Core\GIMI\main.ini"
-)) {
-    if (-not (Test-Path (Join-Path $builtinPackages $requiredPackageFile))) {
-        throw "Required bundled runtime file is missing: $requiredPackageFile"
+function Get-Sha256([string]$Path) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $file = [IO.File]::OpenRead($Path)
+        try {
+            return [BitConverter]::ToString($sha.ComputeHash($file)).Replace("-", "")
+        } finally {
+            $file.Dispose()
+        }
+    } finally {
+        $sha.Dispose()
     }
 }
-Copy-Item $builtinPackages -Destination "$distDir\Packages" -Recurse -Force
 
-$zipPath = "$distRoot\LiquiMod-Windows-x64.zip"
-Compress-Archive -Path "$distDir\*" -DestinationPath $zipPath -Force
+$releaseDir = Join-Path $rootDir "target\release"
+$lockText = Get-Content -LiteralPath (Join-Path $rootDir "Cargo.lock") -Raw
+foreach ($crate in @("liquimod-app", "liquimod-cli", "liquimod-core", "liquimod-refresh-helper")) {
+    $entryPattern = '(?m)^name = "' + $crate + '"\r?\nversion = "' + [regex]::Escape($version) + '"\r?$'
+    if ($lockText -cnotmatch $entryPattern) {
+        throw "Cargo.lock version for $crate does not match $version."
+    }
+}
+$changelog = Join-Path $rootDir "CHANGELOG.md"
+if ((Get-Content -LiteralPath $changelog -Raw) -cnotmatch ('(?m)^## \[' + [regex]::Escape($version) + '\]')) {
+    throw "CHANGELOG.md is missing the entry for $version."
+}
 
-$hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash
-"$hash  LiquiMod-Windows-x64.zip" | Out-File "$distRoot\SHA256SUMS.txt" -Encoding utf8
+$builtinPackages = Join-Path $rootDir "assets\builtin-core\Packages"
+foreach ($relativePath in @(
+    "SRMI\Manifest.json", "SRMI\d3dx.ini",
+    "XXMI\Manifest.json", "XXMI\3dmloader.dll", "XXMI\d3d11.dll",
+    "GIMI\Manifest.json", "GIMI\d3dx.ini", "GIMI\Core\GIMI\main.ini"
+)) {
+    if (-not (Test-Path -LiteralPath (Join-Path $builtinPackages $relativePath) -PathType Leaf)) {
+        throw "Required bundled runtime file is missing: $relativePath"
+    }
+}
 
-$installer = Get-ChildItem -Path "$rootDir\target", "$rootDir\app\src-tauri\target" -Filter "*-setup.exe" -File -Recurse -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-if (-not $installer) { throw "NSIS installer was not produced" }
-$installerPath = "$distRoot\LiquiMod-Windows-x64-setup.exe"
-Copy-Item $installer.FullName -Destination $installerPath -Force
-$installerHash = (Get-FileHash -Path $installerPath -Algorithm SHA256).Hash
-Add-Content "$distRoot\SHA256SUMS.txt" "$installerHash  LiquiMod-Windows-x64-setup.exe"
+Push-Location $rootDir
+try {
+    cargo build --locked --release -p liquimod-refresh-helper
+    if ($LASTEXITCODE -ne 0) { throw "Refresh helper build failed with exit code $LASTEXITCODE." }
+} finally {
+    Pop-Location
+}
 
-$zipSizeMB = [math]::Round((Get-Item $zipPath).Length / 1MB, 2)
+$installerName = "$($tauriConfig.productName)_${version}_x64-setup.exe"
+$installer = Join-Path $releaseDir "bundle\nsis\$installerName"
+$bundleArgs = @("tauri", "build", "--bundles", "nsis", "--ci")
+$overridePath = $null
+Push-Location $appDir
+try {
+    if ($SkipFrontend) {
+        if (-not (Test-Path -LiteralPath "build\index.html" -PathType Leaf)) {
+            throw "SkipFrontend requires built frontend assets in app/build."
+        }
+        $overridePath = Join-Path $env:TEMP "liquimod-tauri-$([guid]::NewGuid().ToString('N')).json"
+        '{"build":{"beforeBuildCommand":null}}' | Set-Content -LiteralPath $overridePath -Encoding ascii
+        $bundleArgs += @("--config", $overridePath)
+    }
+    $buildStarted = [DateTime]::UtcNow
+    & npx.cmd --no-install @bundleArgs -- --locked
+    if ($LASTEXITCODE -ne 0) { throw "Tauri NSIS build failed with exit code $LASTEXITCODE." }
+} finally {
+    Pop-Location
+    if ($overridePath) { Remove-Item -LiteralPath $overridePath -ErrorAction SilentlyContinue }
+}
+if (-not (Test-Path -LiteralPath $installer -PathType Leaf) -or
+    (Get-Item -LiteralPath $installer).LastWriteTimeUtc -lt $buildStarted) {
+    throw "The current build did not produce the expected installer: $installer"
+}
 
-Write-Host "`n==========================================" -ForegroundColor Green
-Write-Host "  Packaging completed successfully!" -ForegroundColor Green
-Write-Host "  Package folder: $distDir" -ForegroundColor Green
-Write-Host "  Zip archive   : $zipPath ($zipSizeMB MB)" -ForegroundColor Green
-Write-Host "  SHA256        : $hash" -ForegroundColor Green
-Write-Host "  Installer     : $installerPath" -ForegroundColor Green
-Write-Host "==========================================" -ForegroundColor Green
+$packageName = "LiquiMod-Windows-x64"
+$distDir = Join-Path $distRoot $packageName
+New-Item -ItemType Directory -Path $distDir | Out-Null
+foreach ($source in @(
+    (Join-Path $releaseDir "$($tauriConfig.mainBinaryName).exe"),
+    (Join-Path $releaseDir "liquimod-refresh-helper.exe"),
+    (Join-Path $rootDir "LICENSE"),
+    (Join-Path $rootDir "README.md"),
+    $changelog
+)) {
+    Copy-Item -LiteralPath $source -Destination $distDir
+}
+Copy-Item -LiteralPath $builtinPackages -Destination (Join-Path $distDir "Packages") -Recurse
+
+$zipPath = Join-Path $distRoot "$packageName.zip"
+Compress-Archive -Path (Join-Path $distDir "*") -DestinationPath $zipPath
+$installerPath = Join-Path $distRoot "$packageName-setup.exe"
+Copy-Item -LiteralPath $installer -Destination $installerPath
+$sums = foreach ($artifact in @($zipPath, $installerPath)) {
+    $record = "$(Get-Sha256 $artifact)  $([IO.Path]::GetFileName($artifact))"
+    Set-Content -LiteralPath "$artifact.sha256" -Value $record -Encoding ascii
+    $record
+}
+Set-Content -LiteralPath (Join-Path $distRoot "SHA256SUMS.txt") -Value $sums -Encoding ascii
+Write-Host "LiquiMod v$version packages staged in $distRoot"
