@@ -13,8 +13,20 @@
   } from "$lib/api";
   import { IconClose, IconSearch, IconCheckCircle } from "$lib/components/icons";
 
+  interface ReassignFailure {
+    id: number;
+    name: string;
+    error: string;
+  }
+
+  interface ReassignBatchResult {
+    succeeded: number[];
+    failed: ReassignFailure[];
+  }
+
   let {
     mod,
+    mods = undefined,
     currentCharacter,
     characters,
     game = "hsr",
@@ -24,13 +36,15 @@
     onReassigned,
   }: {
     mod: ModDto;
+    /** 批量迁移目标（包含 mod 本身）；省略时仅迁移 mod 单条。 */
+    mods?: ModDto[];
     currentCharacter: string;
     characters: CharacterSummary[];
     game?: "hsr" | "genshin";
     assetKind?: AssetKind;
     entityLabel?: string;
     onClose: () => void;
-    onReassigned: (newCharacter: string) => void;
+    onReassigned: (newCharacter: string, result?: ReassignBatchResult) => void;
   } = $props();
 
   let search = $state("");
@@ -38,6 +52,14 @@
   let isSubmitting = $state(false);
   let inputEl = $state<HTMLInputElement | null>(null);
   let failedImages = $state<Record<string, string>>({});
+  let batchFailures = $state<ReassignFailure[]>([]);
+  let retryTargets = $state<ModDto[] | null>(null);
+
+  let batchTargets = $derived(mods && mods.length > 0 ? mods : [mod]);
+  let activeTargets = $derived(retryTargets ?? batchTargets);
+  let batchCount = $derived(batchTargets.length);
+  let pendingCount = $derived(activeTargets.length);
+  let isBatch = $derived((mods != null && mods.length > 1) || retryTargets !== null);
 
   // 过滤后的角色列表
   let filteredCharacters = $derived(
@@ -62,6 +84,18 @@
     );
   });
 
+  // 搜索/过滤变化后，若已选目标不再可见则清除，避免迁移到界面不可见的旧角色
+  $effect(() => {
+    const target = selectedTarget;
+    if (!target) return;
+    const q = search.trim();
+    const visibleExisting = filteredCharacters.some(
+      (c) => c.internal_name === target && c.internal_name !== currentCharacter,
+    );
+    const visibleNew = isNewCharacter() && target === q;
+    if (!visibleExisting && !visibleNew) selectedTarget = null;
+  });
+
   onMount(() => {
     inputEl?.focus();
     const popEsc = pushEscHandler(() => {
@@ -79,21 +113,73 @@
     );
   }
 
+  function resolveTarget(): string | null {
+    const q = search.trim();
+    if (selectedTarget) {
+      const visibleExisting = filteredCharacters.some(
+        (c) => c.internal_name === selectedTarget && c.internal_name !== currentCharacter,
+      );
+      const visibleNew = isNewCharacter() && selectedTarget === q;
+      if (!visibleExisting && !visibleNew) {
+        selectedTarget = null;
+        return null;
+      }
+      return selectedTarget;
+    }
+    if (isNewCharacter()) return q;
+    return null;
+  }
+
   async function handleConfirm() {
-    const target = selectedTarget ?? (isNewCharacter() ? search.trim() : null);
+    if (isSubmitting) return;
+    const target = resolveTarget();
     if (!target) return;
     if (target === currentCharacter) {
       onClose();
       return;
     }
     isSubmitting = true;
+    batchFailures = [];
     try {
-      await api.reassignMod(mod.id, target);
-      toast(`已成功将「${mod.name}」移动到${entityLabel}【${target}】`);
-      onReassigned(target);
-      onClose();
-    } catch (e) {
-      toastError(String(e));
+      if (!isBatch) {
+        try {
+          await api.reassignMod(mod.id, target);
+          toast(`已成功将「${mod.name}」移动到${entityLabel}【${target}】`);
+          onReassigned(target);
+          onClose();
+        } catch (e) {
+          toastError(String(e));
+        }
+        return;
+      }
+
+      const targets = activeTargets;
+      const succeeded: number[] = [];
+      const failed: ReassignFailure[] = [];
+      for (const item of targets) {
+        try {
+          await api.reassignMod(item.id, target);
+          succeeded.push(item.id);
+        } catch (e) {
+          failed.push({ id: item.id, name: item.name, error: String(e) });
+        }
+      }
+      if (succeeded.length > 0) {
+        onReassigned(target, { succeeded, failed });
+      }
+      if (failed.length === 0) {
+        toast(`已成功将 ${succeeded.length} 个 Mod 移动到${entityLabel}【${target}】`);
+        retryTargets = null;
+        onClose();
+      } else {
+        batchFailures = failed;
+        retryTargets = targets.filter((item) => failed.some((f) => f.id === item.id));
+        toastError(
+          succeeded.length > 0
+            ? `已迁移 ${succeeded.length} 个 Mod，${failed.length} 个失败：${failed[0]?.error ?? ""}`
+            : `迁移失败（${failed.length} 项）：${failed[0]?.error ?? ""}`,
+        );
+      }
     } finally {
       isSubmitting = false;
     }
@@ -111,9 +197,15 @@
     <header>
       <div class="min-w-0">
         <h2 id="reassign-modal-title">重新分配{entityLabel}</h2>
-        <p class="reassign-desc">
-          将「{mod.name}」从当前{entityLabel}【{currentCharacter}】迁移至新{entityLabel}
-        </p>
+        {#if isBatch}
+          <p class="reassign-desc">
+            将批量迁移 {batchCount} 项（主对象「{mod.name}」）从当前{entityLabel}【{currentCharacter}】迁移至新{entityLabel}
+          </p>
+        {:else}
+          <p class="reassign-desc">
+            将「{mod.name}」从当前{entityLabel}【{currentCharacter}】迁移至新{entityLabel}
+          </p>
+        {/if}
       </div>
       <button
         type="button"
@@ -136,9 +228,10 @@
         aria-label={`搜索${entityLabel}`}
         bind:value={search}
         onkeydown={(e) => {
-          if (e.key === "Enter") {
-            handleConfirm();
-          }
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          if (isSubmitting || (!selectedTarget && !isNewCharacter())) return;
+          void handleConfirm();
         }}
       />
     </div>
@@ -206,6 +299,17 @@
         <div class="reassign-empty">未找到匹配{entityLabel}</div>
       {/if}
     </div>
+
+    {#if batchFailures.length > 0}
+      <div class="reassign-errors" role="alert">
+        <b>
+          以下 {batchFailures.length} 项迁移失败{#if retryTargets && pendingCount < batchCount}（剩余待重试 {pendingCount} 项）{/if}：
+        </b>
+        {#each batchFailures as failure (failure.id)}
+          <p>「{failure.name}」：{failure.error}</p>
+        {/each}
+      </div>
+    {/if}
 
     <footer>
       <button type="button" class="lm-outline" onclick={onClose}>取消</button>
@@ -338,6 +442,24 @@
     text-align: center;
     font-size: 13px;
     color: var(--lm-sub);
+  }
+  .reassign-errors {
+    flex: none;
+    max-height: 120px;
+    overflow-y: auto;
+    padding: 8px 10px;
+    border: 1px solid color-mix(in srgb, var(--lm-bad) 45%, transparent);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--lm-bad) 8%, transparent);
+    font-size: 12px;
+    color: var(--lm-bad);
+  }
+  .reassign-errors b {
+    font-weight: 600;
+  }
+  .reassign-errors p {
+    margin-top: 4px;
+    overflow-wrap: anywhere;
   }
   .reassign-panel footer {
     flex: none;

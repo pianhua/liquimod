@@ -11,6 +11,8 @@
 
   let {
     selectedCount,
+    selectionKey = undefined,
+    externalCount = 0,
     categories,
     destructiveLocked = false,
     onEnableAll,
@@ -21,6 +23,9 @@
     onClearSelection,
   }: {
     selectedCount: number;
+    /** 选择集合变化标识：即使数量不变，集合变化也重置卸载确认态。 */
+    selectionKey?: string | number;
+    externalCount?: number;
     categories: CategoryDto[];
     destructiveLocked?: boolean;
     onEnableAll: () => void;
@@ -33,6 +38,18 @@
 
   let showCategoryMenu = $state(false);
   let isConfirmingDelete = $state(false);
+  let selectedExternalCount = $derived(
+    Math.min(selectedCount, Math.max(0, externalCount)),
+  );
+  let selectedManagedCount = $derived(selectedCount - selectedExternalCount);
+
+  $effect(() => {
+    // 选择集合或数量变化、清空、运行态锁定变化时，退出旧确认态
+    void selectedCount;
+    void selectionKey;
+    void destructiveLocked;
+    isConfirmingDelete = false;
+  });
 </script>
 
 {#if selectedCount > 0}
@@ -123,11 +140,21 @@
 
     {#if isConfirmingDelete}
       <div class="lm-batch-confirm">
-        <span>确认卸载{selectedCount}项？</span>
+        <span>
+          {#if selectedExternalCount > 0 && selectedManagedCount > 0}
+            确认卸载 {selectedManagedCount} 项并断开 {selectedExternalCount} 项外部连接？
+          {:else if selectedExternalCount > 0}
+            确认断开 {selectedExternalCount} 项外部连接？
+          {:else}
+            确认卸载{selectedCount}项？
+          {/if}
+        </span>
         <button
           type="button"
           class="lm-solid lm-batch-small"
+          disabled={destructiveLocked}
           onclick={() => {
+            if (destructiveLocked) return;
             isConfirmingDelete = false;
             onUninstallAll();
           }}

@@ -207,8 +207,11 @@
                 type="button"
                 class="lm-outline lm-install-btn"
                 disabled={gameRunning}
-                onclick={() => retryInstall(job, onInstalled)}
-              >重试</button>
+                onclick={() => {
+                  if (job.undoFailed) void undoInstall(job, onInstalled);
+                  else retryInstall(job, onInstalled);
+                }}
+              >{job.undoFailed ? "重试撤销" : "重试"}</button>
               <button
                 type="button"
                 class="lm-outline lm-install-btn"

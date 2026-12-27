@@ -27,6 +27,9 @@ vi.mock("$lib/api", async (importOriginal) => {
       listGames: vi.fn(),
       switchGame: vi.fn(),
       installGimiUpdate: vi.fn(),
+      listAllMods: vi.fn(),
+      removeModSource: vi.fn(),
+      repairDeployment: vi.fn(),
     },
     isTauri: () => false,
   };
@@ -119,6 +122,14 @@ describe("Settings", () => {
     vi.mocked(api.readLog).mockClear();
     vi.mocked(api.setAutoEnable).mockClear();
     vi.mocked(api.setWarnMultipleMods).mockClear();
+    vi.mocked(api.listAllMods).mockReset().mockResolvedValue([]);
+    vi.mocked(api.removeModSource).mockReset().mockResolvedValue(testConfig);
+    vi.mocked(api.repairDeployment).mockReset().mockResolvedValue({
+      attempted_mods: 0,
+      repaired_mods: 0,
+      remaining_attention: 0,
+      pending_operations: 0,
+    });
   });
 
   it("包含设计中的真实标签页且不含预览选项", () => {
@@ -331,6 +342,120 @@ describe("Settings", () => {
     const btn = screen.getByRole("button", { name: "原神" }) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
     expect(btn.getAttribute("title")).toContain("游戏运行中");
+  });
+
+  it("解除外部 Mod 源前确认并统计受影响数量", async () => {
+    vi.mocked(api.listAllMods).mockResolvedValue([
+      {
+        id: 1,
+        name: "Ext A",
+        enabled: false,
+        installed_at: 1,
+        thumb: null,
+        size_bytes: 0,
+        file_count: 0,
+        path: "D:/External/ExtA",
+        category_id: null,
+        note: null,
+        cover_image: null,
+        storage_kind: "external",
+      },
+      {
+        id: 2,
+        name: "Ext B",
+        enabled: false,
+        installed_at: 1,
+        thumb: null,
+        size_bytes: 0,
+        file_count: 0,
+        path: "\\\\?\\D:\\External\\ExtB",
+        category_id: null,
+        note: null,
+        cover_image: null,
+        storage_kind: "external",
+      },
+      {
+        id: 3,
+        name: "Ext Other",
+        enabled: false,
+        installed_at: 1,
+        thumb: null,
+        size_bytes: 0,
+        file_count: 0,
+        path: "E:/Other/ExtC",
+        category_id: null,
+        note: null,
+        cover_image: null,
+        storage_kind: "external",
+      },
+      {
+        id: 4,
+        name: "Managed",
+        enabled: false,
+        installed_at: 1,
+        thumb: null,
+        size_bytes: 0,
+        file_count: 0,
+        path: "D:/External/Managed",
+        category_id: null,
+        note: null,
+        cover_image: null,
+        storage_kind: "managed",
+      },
+    ]);
+    render(Settings, {
+      props: {
+        config: { ...config, mod_sources: ["D:/External"] },
+        onback: vi.fn(),
+        onchanged: vi.fn(),
+      },
+    });
+    await openTab("存储与外部源");
+    await fireEvent.click(await screen.findByRole("button", { name: "解除外部 Mod 源 D:/External" }));
+    expect(api.removeModSource).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByText(/该源下有 2 个外部 Mod 将受影响/)).toBeTruthy());
+    expect(screen.getByText(/源文件不会删除，但该源下外部 Mod 的索引、分类与备注将被移除/)).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "解除连接" }));
+    await waitFor(() => expect(api.removeModSource).toHaveBeenCalledWith("D:/External"));
+  });
+
+  it("游戏运行中禁用初始化/修复入口与迁移旧版 Mod", async () => {
+    render(Settings, {
+      props: { config, onback: vi.fn(), onchanged: vi.fn(), gameRunning: true },
+    });
+    await openTab("存储与外部源");
+    const entry = screen.getByRole("button", { name: "修复入口" }) as HTMLButtonElement;
+    expect(entry.disabled).toBe(true);
+    expect(entry.getAttribute("title")).toContain("游戏运行中");
+    const migrate = screen.getByRole("button", { name: "迁移旧版 Mod" }) as HTMLButtonElement;
+    expect(migrate.disabled).toBe(true);
+    expect(migrate.getAttribute("title")).toContain("游戏运行中");
+    await fireEvent.click(entry);
+    await fireEvent.click(migrate);
+    expect(api.migrateModsFromOldMigoto).not.toHaveBeenCalled();
+  });
+
+  it("修复 Mod 部署前确认并按结果分级展示", async () => {
+    vi.mocked(api.repairDeployment).mockResolvedValue({
+      attempted_mods: 3,
+      repaired_mods: 1,
+      remaining_attention: 2,
+      pending_operations: 1,
+    });
+    const onchanged = vi.fn();
+    render(Settings, { props: { config, onback: vi.fn(), onchanged } });
+    await openTab("游戏与核心");
+    const repairBtn = screen.getByRole("button", { name: "修复 Mod 部署" }) as HTMLButtonElement;
+    await waitFor(() => expect(repairBtn.disabled).toBe(false));
+    await fireEvent.click(repairBtn);
+    expect(api.repairDeployment).not.toHaveBeenCalled();
+    expect(screen.getByText(/将按数据库中的启用状态重新对账/)).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "确认修复" }));
+    await waitFor(() => expect(api.repairDeployment).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("部署仍有待处理项")).toBeTruthy();
+    expect(screen.getByText(/仍需关注 2 个/)).toBeTruthy();
+    expect(screen.getByText(/待处理操作 1 个/)).toBeTruthy();
+    expect(onchanged).toHaveBeenCalled();
   });
 
   it("原神配置展示 GIMI 与同步原神数据入口", async () => {

@@ -279,7 +279,7 @@
 
   let mods = $state<ModDto[]>([]);
   let allCharacters = $state<CharacterSummary[]>([]);
-  let reassignTargetMod = $state<ModDto | null>(null);
+  let reassignMods = $state<ModDto[] | null>(null);
   let checkedModIds = $state<Set<number>>(new Set());
   let lastAnchorId = $state<number | null>(null);
   let error = $state("");
@@ -313,6 +313,11 @@
   let offlineCount = $derived(
     mods.filter((mod) => mod.storage_kind === "external" && mod.source_available === false).length,
   );
+  let checkedModList = $derived(mods.filter((m) => checkedModIds.has(m.id)));
+  let checkedExternalCount = $derived(
+    checkedModList.filter((m) => m.storage_kind === "external").length,
+  );
+  let checkedManagedCount = $derived(checkedModList.length - checkedExternalCount);
   let selectedMod = $derived(
     shown.find((m) => m.id === selectedModId) ?? (shown.length > 0 ? shown[0] : null)
   );
@@ -513,22 +518,37 @@
   }
 
   async function batchUninstall() {
+    if (gameRunning) {
+      toastError("游戏运行中，退出后可卸载 Mod");
+      return;
+    }
     const targets = mods.filter((m) => checkedModIds.has(m.id));
     if (targets.length === 0) return;
-    let success = 0;
+    let managedSuccess = 0;
+    let externalSuccess = 0;
     let failed = 0;
+    let firstError = "";
     for (const m of targets) {
       try {
         await api.uninstallMod(m.id);
-        success++;
-      } catch {
+        if (m.storage_kind === "external") externalSuccess++;
+        else managedSuccess++;
+      } catch (e) {
         failed++;
+        if (!firstError) firstError = String(e);
       }
     }
+    const successParts: string[] = [];
+    if (managedSuccess > 0) successParts.push(`已卸载 ${managedSuccess} 个托管 Mod`);
+    if (externalSuccess > 0)
+      successParts.push(`已断开 ${externalSuccess} 个外部 Mod 连接，源文件保持不变`);
+    const successText = successParts.join("，");
     if (failed === 0) {
-      toast(`已成功卸载 ${success} 个 Mod`);
+      toast(successText || "没有需要处理的 Mod");
     } else {
-      toastError(`已卸载 ${success} 个 Mod，${failed} 个失败`);
+      toastError(
+        `${successText ? `${successText}，` : ""}${failed} 个失败${firstError ? `：${firstError}` : ""}`,
+      );
     }
     clearSelection();
     await refreshMods();
@@ -711,16 +731,18 @@
     }
   }
 
-  function updateSelectedMod(patch: Partial<ModDto>) {
-    if (selectedModId == null) return;
-    mods = mods.map((m) => (m.id === selectedModId ? { ...m, ...patch } : m));
+  function updateSelectedMod(id: number, patch: Partial<ModDto>) {
+    if (selectedModId == null || id !== selectedModId) return;
+    mods = mods.map((m) => (m.id === id ? { ...m, ...patch } : m));
   }
 
-  async function moveCategory(mod: ModDto, categoryId: number | null) {
+  async function moveCategory(mod: ModDto, targetCategoryId: number | null) {
     error = "";
     try {
-      await api.setModCategory(mod.id, categoryId);
-      if (categoryId !== null) {
+      await api.setModCategory(mod.id, targetCategoryId);
+      mod.category_id = targetCategoryId;
+      // 仅当目标分类与当前分类视图不同，才把该 Mod 从本地列表移除
+      if (targetCategoryId !== categoryId) {
         mods = mods.filter((m) => m.id !== mod.id);
         if (selectedModId === mod.id) {
           const remaining = filterMods(mods, "", enabledFilter);
@@ -750,17 +772,28 @@
     // 多选状态下的批量右键菜单
     if (checkedModIds.has(mod.id) && checkedModIds.size > 1) {
       const count = checkedModIds.size;
+      const checked = mods.filter((m) => checkedModIds.has(m.id));
+      const commonCategoryId =
+        checked.length > 0 && checked.every((m) => m.category_id === checked[0].category_id)
+          ? checked[0].category_id
+          : undefined;
       const batchCategoryItems: MenuItem[] = [
-        {
-          id: "batch-cat-char",
-          label: "角色 (默认)",
-          action: () => batchMoveCategory(null),
-        },
-        ...categories.map((c) => ({
-          id: `batch-cat-${c.id}`,
-          label: c.name,
-          action: () => batchMoveCategory(c.id),
-        })),
+        ...(commonCategoryId !== null
+          ? [
+              {
+                id: "batch-cat-char",
+                label: "角色 (默认)",
+                action: () => batchMoveCategory(null),
+              },
+            ]
+          : []),
+        ...categories
+          .filter((c) => c.id !== commonCategoryId)
+          .map((c) => ({
+            id: `batch-cat-${c.id}`,
+            label: c.name,
+            action: () => batchMoveCategory(c.id),
+          })),
       ];
 
       contextMenu = {
@@ -806,16 +839,22 @@
     }
 
     const categoryItems: MenuItem[] = [
-      {
-        id: "cat-char",
-        label: "角色 (默认)",
-        action: () => moveCategory(mod, null),
-      },
-      ...categories.map((c) => ({
-        id: `cat-${c.id}`,
-        label: c.name,
-        action: () => moveCategory(mod, c.id),
-      })),
+      ...(mod.category_id !== null
+        ? [
+            {
+              id: "cat-char",
+              label: "角色 (默认)",
+              action: () => moveCategory(mod, null),
+            },
+          ]
+        : []),
+      ...categories
+        .filter((c) => c.id !== mod.category_id)
+        .map((c) => ({
+          id: `cat-${c.id}`,
+          label: c.name,
+          action: () => moveCategory(mod, c.id),
+        })),
     ];
 
     contextMenu = {
@@ -848,7 +887,7 @@
           icon: "detail",
           disabled: gameRunning,
           action: () => {
-            reassignTargetMod = mod;
+            reassignMods = [mod];
           },
         },
         {
@@ -1462,13 +1501,17 @@
 
       <BatchActionBar
         selectedCount={checkedModIds.size}
+        selectionKey={[...checkedModIds].sort((a, b) => a - b).join(",")}
+        externalCount={checkedExternalCount}
         {categories}
         destructiveLocked={gameRunning}
         onEnableAll={batchEnable}
         onDisableAll={batchDisable}
         onMoveCategory={batchMoveCategory}
         onReassignCharacter={() => {
-          if (selectedMod) reassignTargetMod = selectedMod;
+          if (checkedModIds.size === 0) return;
+          const targets = mods.filter((m) => checkedModIds.has(m.id));
+          if (targets.length > 0) reassignMods = targets;
         }}
         onUninstallAll={batchUninstall}
         onClearSelection={clearSelection}
@@ -1595,12 +1638,27 @@
 
   <Dialog
     bind:open={batchUninstallOpen}
-    title="批量卸载 Mod"
-    confirmLabel="全部卸载"
+    title={checkedExternalCount > 0 && checkedManagedCount === 0 ? "批量断开外部连接" : "批量卸载 Mod"}
+    confirmLabel={checkedExternalCount > 0 && checkedManagedCount === 0
+      ? "全部断开"
+      : checkedExternalCount > 0
+        ? "全部处理"
+        : "全部卸载"}
     danger
     onconfirm={() => void batchUninstall()}
   >
-    <p>确定要批量卸载选中的 {checkedModIds.size} 个 Mod 吗？此操作会物理删除这些 Mod 的文件。</p>
+    {#if checkedManagedCount === 0 && checkedExternalCount > 0}
+      <p>
+        确定要批量断开选中的 {checkedExternalCount} 个外部 Mod 吗？仅移除 LiquiMod 索引与部署，源文件不会被删除。
+      </p>
+    {:else if checkedExternalCount > 0}
+      <p>
+        确定要批量处理选中的 {checkedModIds.size} 个 Mod 吗？其中 {checkedManagedCount} 个托管 Mod
+        的文件将被物理删除，{checkedExternalCount} 个外部 Mod 仅断开连接，源文件不会被删除。
+      </p>
+    {:else}
+      <p>确定要批量卸载选中的 {checkedModIds.size} 个 Mod 吗？此操作会物理删除这些 Mod 的文件。</p>
+    {/if}
   </Dialog>
 
   {#if warnDialogOpen}
@@ -1611,27 +1669,34 @@
     </Dialog>
   {/if}
 
-  {#if reassignTargetMod}
+  {#if reassignMods && reassignMods.length > 0}
     <ReassignCharacterModal
-      mod={reassignTargetMod}
+      mod={reassignMods[0]}
+      mods={reassignMods}
       currentCharacter={character.internal_name}
       characters={allCharacters}
       {game}
       {assetKind}
       entityLabel={assetKind === "weapon" ? "武器" : "角色"}
-      onClose={() => (reassignTargetMod = null)}
-      onReassigned={async (target) => {
-        // 如果批量选中，将选中的其余项也一起迁移
-        if (checkedModIds.size > 1) {
-          const others = mods.filter((m) => checkedModIds.has(m.id) && m.id !== reassignTargetMod?.id);
-          for (const m of others) {
-            try {
-              await api.reassignMod(m.id, target);
-            } catch {}
+      onClose={() => (reassignMods = null)}
+      onReassigned={(target, result) => {
+        const succeededIds = result ? result.succeeded : (reassignMods?.map((m) => m.id) ?? []);
+        if (succeededIds.length > 0) {
+          const succeeded = new Set(succeededIds);
+          mods = mods.filter((m) => !succeeded.has(m.id));
+          if (selectedModId != null && succeeded.has(selectedModId)) {
+            const remaining = filterMods(mods, "", enabledFilter);
+            selectedModId = remaining.length > 0 ? remaining[0].id : null;
+            if (mods.length === 0) detailPaneOpen = false;
           }
         }
-        clearSelection();
-        await refreshMods();
+        if (result && result.failed.length > 0) {
+          const failedIds = new Set(result.failed.map((f) => f.id));
+          checkedModIds = new Set([...checkedModIds].filter((id) => failedIds.has(id)));
+        } else {
+          clearSelection();
+        }
+        void refreshMods();
       }}
     />
   {/if}

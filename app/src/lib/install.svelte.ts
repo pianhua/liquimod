@@ -1,4 +1,5 @@
 import { api } from "$lib/api";
+import { toastError } from "$lib/toast.svelte";
 
 export type InstallStage = "installing" | "needs-password" | "done" | "error" | "pick-category";
 
@@ -16,6 +17,8 @@ export interface InstallJob {
   message: string | null;
   warnings: string[];
   busy: boolean;
+  /** 撤销安装失败：保留任务条目并允许重试撤销 */
+  undoFailed?: boolean;
 }
 
 let nextId = 1;
@@ -64,6 +67,7 @@ async function runInstall(
   job.busy = true;
   job.stage = "installing";
   job.message = null;
+  job.undoFailed = false;
   try {
     const result = await api.installMod(job.path, job.character, password);
     if (result.status === "needs_password") {
@@ -99,15 +103,27 @@ export async function undoInstall(
   job: InstallJob,
   onInstalled: () => void,
 ): Promise<void> {
-  if (job.modId != null) {
-    try {
-      await api.uninstallMod(job.modId);
-    } catch {
-      // 撤销失败也移除任务条目；错误属于非阻断提示，主流程永远可用
-    }
+  if (job.busy) return;
+  if (job.modId == null) {
+    job.undoFailed = false;
+    dismissInstall(job);
+    onInstalled();
+    return;
   }
-  dismissInstall(job);
-  onInstalled();
+  job.busy = true;
+  try {
+    await api.uninstallMod(job.modId);
+    job.undoFailed = false;
+    dismissInstall(job);
+    onInstalled();
+  } catch (e) {
+    job.undoFailed = true;
+    job.stage = "error";
+    job.message = `撤销安装失败：${e instanceof Error ? e.message : String(e)}`;
+    toastError(job.message);
+  } finally {
+    job.busy = false;
+  }
 }
 
 export function dismissInstall(job: InstallJob): void {

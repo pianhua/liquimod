@@ -68,7 +68,7 @@
     onopen: () => void | Promise<void>;
     onmove: (categoryId: number | null) => void;
     onvariantchange?: (variant: string | null) => Promise<void>;
-    onmodchange?: (patch: Partial<ModDto>) => void;
+    onmodchange?: (id: number, patch: Partial<ModDto>) => void;
     onclose?: () => void;
   } = $props();
 
@@ -107,13 +107,15 @@
       toastError("外部 Mod 为只读来源，不能在库内改写文件变体");
       return;
     }
+    const targetId = mod.id;
     busy = true;
     try {
       await onvariantchange?.(value);
-      onmodchange?.({ active_variant: value });
+      if (mod?.id !== targetId) return;
+      onmodchange?.(targetId, { active_variant: value });
       toast(`已切换变体：${value || "默认资源"}`);
     } catch (e) {
-      toastError(String(e));
+      if (mod?.id === targetId) toastError(String(e));
     } finally {
       busy = false;
     }
@@ -223,6 +225,11 @@
       cancelled = false;
       return;
     }
+    if (mutationLocked) {
+      renaming = false;
+      return;
+    }
+    const targetId = mod.id;
     const v = draft.trim();
     if (!v || v === mod.name || busy) {
       renaming = false;
@@ -231,7 +238,7 @@
     busy = true;
     try {
       const ok = await onrename(v);
-      if (ok) renaming = false;
+      if (ok && mod?.id === targetId) renaming = false;
     } finally {
       busy = false;
     }
@@ -256,10 +263,11 @@
 
   async function confirmUninstall() {
     if (!mod || busy || mutationLocked) return;
+    const targetId = mod.id;
     busy = true;
     try {
       await onuninstall();
-      confirming = false;
+      if (mod?.id === targetId) confirming = false;
     } finally {
       busy = false;
     }
@@ -284,22 +292,24 @@
       toastError("外部 Mod 为只读来源，不能写入自定义封面");
       return;
     }
+    const targetId = mod.id;
     try {
       const selected = await open({
         multiple: false,
         filters: [{ name: "图片文件", extensions: ["png", "jpg", "jpeg", "webp", "bmp", "gif", "avif"] }],
         title: "选择 Mod 封面图",
       });
-      if (typeof selected === "string") {
-        busy = true;
-        const newThumb = await api.setModCustomCover(mod.id, selected);
-        if (newThumb) onmodchange?.({ thumb: newThumb });
-        const updatedImgs = await api.getModImages(mod.id);
-        images = updatedImgs;
-        toast("已更换 Mod 封面");
-      }
+      if (typeof selected !== "string" || mod?.id !== targetId) return;
+      busy = true;
+      const newThumb = await api.setModCustomCover(targetId, selected);
+      if (mod?.id !== targetId) return;
+      if (newThumb) onmodchange?.(targetId, { thumb: newThumb });
+      const updatedImgs = await api.getModImages(targetId);
+      if (mod?.id !== targetId) return;
+      images = updatedImgs;
+      toast("已更换 Mod 封面");
     } catch (e) {
-      toastError(String(e));
+      if (mod?.id === targetId) toastError(String(e));
     } finally {
       busy = false;
     }
@@ -311,15 +321,18 @@
       toastError("外部 Mod 为只读来源，不能写入封面");
       return;
     }
+    const targetId = mod.id;
     busy = true;
     try {
-      const newThumb = await api.setModCoverFromInternal(mod.id, img.relative_path);
-      if (newThumb) onmodchange?.({ thumb: newThumb });
-      const updatedImgs = await api.getModImages(mod.id);
+      const newThumb = await api.setModCoverFromInternal(targetId, img.relative_path);
+      if (mod?.id !== targetId) return;
+      if (newThumb) onmodchange?.(targetId, { thumb: newThumb });
+      const updatedImgs = await api.getModImages(targetId);
+      if (mod?.id !== targetId) return;
       images = updatedImgs;
       toast(`已将「${img.filename}」设为 Mod 封面`);
     } catch (e) {
-      toastError(String(e));
+      if (mod?.id === targetId) toastError(String(e));
     } finally {
       busy = false;
     }
@@ -331,15 +344,18 @@
       toastError("外部 Mod 为只读来源，不能修改封面");
       return;
     }
+    const targetId = mod.id;
     busy = true;
     try {
-      const newThumb = await api.resetModCover(mod.id);
-      onmodchange?.({ thumb: newThumb });
-      const updatedImgs = await api.getModImages(mod.id);
+      const newThumb = await api.resetModCover(targetId);
+      if (mod?.id !== targetId) return;
+      onmodchange?.(targetId, { thumb: newThumb });
+      const updatedImgs = await api.getModImages(targetId);
+      if (mod?.id !== targetId) return;
       images = updatedImgs;
       toast("已恢复 Mod 默认封面");
     } catch (e) {
-      toastError(String(e));
+      if (mod?.id === targetId) toastError(String(e));
     } finally {
       busy = false;
     }
@@ -347,6 +363,7 @@
 
   async function openCoverLightbox() {
     if (!mod) return;
+    const targetId = mod.id;
     zoom = 1;
     pan = { x: 0, y: 0 };
     if (images.length > 0) {
@@ -354,15 +371,17 @@
       activeImageIndex = coverIdx >= 0 ? coverIdx : 0;
       activeFallbackImage = null;
       lightboxOpen = true;
-    } else {
-      try {
-        const hdCover = await api.getModCoverImage(mod.id);
-        activeFallbackImage = hdCover || mod.thumb;
-      } catch {
-        activeFallbackImage = mod.thumb;
-      }
-      lightboxOpen = true;
+      return;
     }
+    try {
+      const hdCover = await api.getModCoverImage(targetId);
+      if (mod?.id !== targetId) return;
+      activeFallbackImage = hdCover || mod.thumb || null;
+    } catch {
+      if (mod?.id !== targetId) return;
+      activeFallbackImage = mod?.thumb ?? null;
+    }
+    if (mod?.id === targetId) lightboxOpen = true;
   }
 
   function openLightboxByIndex(idx: number) {
@@ -494,15 +513,17 @@
   }
 
   async function saveNote() {
-    if (!mod) return;
+    if (!mod || savingNote) return;
+    const targetId = mod.id;
     const v = noteDraft.trim();
     if (v === (mod.note || "")) return;
     savingNote = true;
     try {
-      await api.setModNote(mod.id, v || null);
-      onmodchange?.({ note: v || null });
-    } catch {
-      // 容错
+      await api.setModNote(targetId, v || null);
+      if (mod?.id !== targetId) return;
+      onmodchange?.(targetId, { note: v || null });
+    } catch (e) {
+      if (mod?.id === targetId) toastError(`保存备注失败：${e}`);
     } finally {
       savingNote = false;
     }
