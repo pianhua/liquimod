@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { api, type LibraryIdentity, type ModIndexDto } from "$lib/api";
-  import { IconClose, IconTrash, IconLayers, IconGrid } from "$lib/components/icons";
+  import { IconClose, IconTrash, IconLayers, IconGrid, IconBroom, IconBookmark } from "$lib/components/icons";
   import { tools, type ManagementStore, type Section } from "./store.svelte";
   import Recycle from "./Recycle.svelte";
+  import Tidy from "./Tidy.svelte";
+  import Plans from "./Plans.svelte";
   import Groups from "./Groups.svelte";
   import "./tools.css";
 
@@ -16,15 +18,17 @@
   let dialog: HTMLDialogElement;
   let groups = $state<Groups>();
   let recycle = $state<Recycle>();
+  let tidy = $state<Tidy>();
+  let plans = $state<Plans>();
   let mods = $state.raw<ModIndexDto[]>([]);
   let error = $state("");
   let loading = $state(true);
   let serial = 0;
   const current = $derived(tools.find((t) => t.id === store.section) ?? tools[0]);
 
-  async function load() {
+  async function load(background = false) {
     const seq = ++serial;
-    loading = true;
+    if (!background) loading = true;
     error = "";
     try {
       const rows = await api.listModIndex();
@@ -37,7 +41,7 @@
   }
 
   async function changed() {
-    await Promise.all([load(), onchanged()]);
+    await Promise.all([load(true), onchanged()]);
   }
 
   function close() {
@@ -46,7 +50,7 @@
 
   function cancel(e: Event) {
     e.preventDefault();
-    if (store.busy || recycle?.cancel() || groups?.cancel()) return;
+    if (store.busy || recycle?.cancel() || groups?.cancel() || tidy?.cancel() || plans?.cancel()) return;
     close();
   }
 
@@ -77,6 +81,8 @@
         disabled={store.busy} onclick={() => switchTo(tool.id)}>
         {#if tool.id === "bin"}<IconTrash size={16} />
         {:else if tool.id === "outfits"}<IconGrid size={16}/>
+        {:else if tool.id === "tidy"}<IconBroom size={16}/>
+        {:else if tool.id === "plans"}<IconBookmark size={16}/>
         {:else}<IconLayers size={16}/>{/if}
         {tool.label}
       </button>
@@ -92,10 +98,14 @@
     {#key current.id}
       {#if current.id === "bin"}
         <Recycle {store} {scope} {gameRunning} {names} onchanged={changed} bind:this={recycle}/>
+      {:else if current.id === "tidy"}
+        <Tidy {store} {scope} {names} {gameRunning} onchanged={changed} bind:this={tidy}/>
       {:else if error}
-        <p role="alert">{error} <button type="button" class="lm-plain" onclick={load}>重试</button></p>
+        <p role="alert">{error} <button type="button" class="lm-plain" onclick={() => load()}>重试</button></p>
       {:else if loading}
         <p class="mg-empty">正在读取 Mod 索引…</p>
+      {:else if current.id === "plans"}
+        <Plans {store} {scope} {names} {gameRunning} {mods} onchanged={changed} bind:this={plans}/>
       {:else}
         <Groups {store} {scope} {names} {mods} outfits={current.id === "outfits"} {onlocate} bind:this={groups}/>
       {/if}

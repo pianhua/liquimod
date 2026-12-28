@@ -43,6 +43,7 @@
     onclick={toggleVisible}>{all ? "取消全选" : "全选结果"} · {selectable.length}</button>
 </div>
 <div class="mg-scroll" bind:this={list}>
+  <div class="mg-head choice"><span>Mod 名称</span><span>所属角色</span><span>状态</span></div>
   {#each visible.slice(0, limit) as m (m.id)}
     {@const other = occupied?.get(m.id)}
     <label class="mg-row choice" class:chosen={ids.has(m.id)} class:occupied={!!other}>
@@ -65,6 +66,9 @@
 <style>
   .choice { display: grid; grid-template-columns: 16px 1fr minmax(86px, 18%) minmax(80px, 16%); align-items: center; gap: 12px; cursor: pointer; }
   .choice.chosen { background: var(--lm-selected); }
+  .choice.mg-head { cursor: default; }
+  .choice.mg-head span:first-child { grid-column: 2; }
+  .choice.mg-head span:last-child { text-align: right; }
   .choice.occupied { color: var(--lm-sub); cursor: default; }
   .choice:focus-within { outline: 1px solid var(--lm-accent); outline-offset: -1px; }
   .choice input { width: 15px; height: 15px; accent-color: var(--lm-accent); }

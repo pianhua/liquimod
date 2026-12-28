@@ -1,4 +1,4 @@
-import type { BinItem, ConfigDto, GroupEdit, LibraryIdentity, ModDto, ModGroup } from "../api";
+import type { BinItem, ConfigDto, GroupEdit, LibraryIdentity, ModDto, ModGroup, Placement } from "../api";
 
 type Sample = ModDto & { character?: string };
 type BinRecord = { item: BinItem; mod: Sample; groups: number[] };
@@ -11,6 +11,22 @@ export function mockManagement(cmd: string, args: Record<string, unknown>, cfg: 
   const key = JSON.stringify([cfg.active_game, cfg.library_root]);
   if (!catalogs.has(key)) catalogs.set(key, { groups: [], bin: [] });
   const { groups, bin } = catalogs.get(key)!;
+  if (cmd === "review_library") {
+    const suggestions = mods.filter((m) => m.id === 2 && !m.character).map((m) => ({
+      change: { entry: { id: m.id, name: m.name, character: "Firefly", installed_at: m.installed_at },
+        destination: "Bailu", stamp: "browser", category_id: null },
+      keyword: "Bailu", blocked: m.enabled ? "请先停用该 Mod" : null,
+    }));
+    return { reviewed: mods.length, external: 0, suggestions, omitted: 0,
+      notices: [{ path: "mods/readme.txt", reason: "散落文件，需手动核对" }] };
+  }
+  if (cmd === "apply_placement") {
+    const change = args.change as Placement;
+    const mod = mods.find((m) => m.id === change.entry.id);
+    if (!mod || mod.enabled) throw "请重新扫描";
+    mod.character = change.destination;
+    return;
+  }
   if (cmd === "uninstall_mod") {
     const index = mods.findIndex((m) => m.id === args.id);
     if (index === -1) return;

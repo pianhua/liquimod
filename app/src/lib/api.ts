@@ -163,6 +163,14 @@ export interface ModTag {
 export type ModRef = Pick<ModIndexDto, "id" | "name" | "character"> & { installed_at: number };
 export interface RemoveTarget { library_root: string; entry: ModRef; storage_kind: string }
 export type ModGroup = ModTag & { character: string };
+export interface Placement { entry: ModRef; destination: string; stamp: string; category_id: number | null }
+export interface TidyReport {
+  reviewed: number;
+  external: number;
+  suggestions: { change: Placement; keyword: string; blocked: string | null }[];
+  notices: { path: string; reason: string }[];
+  omitted: number;
+}
 export type GroupEdit =
   | { kind: "save"; original: ModGroup | null; character: string; name: string; members: ModRef[] }
   | { kind: "delete"; original: ModGroup };
@@ -248,6 +256,17 @@ export interface PresetDto {
   name: string;
   created_at: number;
 }
+
+export type Plan = Pick<PresetDto, "id" | "name"> & { note: string; mod_ids: number[] };
+export interface PlanEdit {
+  original: Plan | null;
+  name: string;
+  note: string;
+  members: ModRef[];
+  keep_missing: number[];
+}
+export type PlanAction = { kind: "apply"; plan: Plan; members: ModRef[] }
+  | { kind: "disable_all"; backup: string | null };
 
 export interface PresetMod {
   name: string;
@@ -375,6 +394,7 @@ const mockPresets: PresetDto[] = [
   { id: 2, name: "截图模式", created_at: 1755100000 },
 ];
 const mockPresetMembers = new Map<number, number[]>([[1, [1]], [2, [2, 3]]]);
+const mockPresetNotes = new Map<number, string>();
 
 const mockPasswords: string[] = ["1234"];
 const mockCoreVersions = new Map<string, string>();
@@ -576,6 +596,8 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
       case "purge_recycled":
       case "list_mod_groups":
       case "edit_mod_group":
+      case "review_library":
+      case "apply_placement":
         return mockManagement(cmd, args ?? {}, mockConfig, mockMods) as T;
       case "set_mod_enabled": {
         const m = mockMods.find((x) => x.id === Number(args?.id));
@@ -587,6 +609,33 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         const m = mockMods.find((x) => x.id === Number(args?.id));
         if (m) m.active_variant = args?.variant == null ? null : String(args.variant);
         return undefined as T;
+      }
+      case "list_plans":
+      case "save_plan": {
+        const edit = args?.edit as PlanEdit | undefined;
+        if (edit) {
+          const id = edit.original?.id ?? Math.max(0, ...mockPresets.map((p) => p.id)) + 1;
+          const p = { id, name: edit.name, created_at: Math.floor(Date.now() / 1000) };
+          const index = mockPresets.findIndex((x) => x.id === id);
+          if (index >= 0) mockPresets.splice(index, 1);
+          mockPresets.unshift(p);
+          mockPresetNotes.set(id, edit.note);
+          mockPresetMembers.set(id, [...edit.members.map((m) => m.id), ...edit.keep_missing].sort((a, b) => a - b));
+        }
+        return structuredClone(mockPresets.map((p) => ({ id: p.id, name: p.name, note: mockPresetNotes.get(p.id) ?? "",
+          mod_ids: mockPresetMembers.get(p.id) ?? [] }))) as T;
+      }
+      case "apply_plan": {
+        const action = args?.action as PlanAction;
+        if (action.kind === "disable_all" && action.backup) await call("save_preset", { name: action.backup });
+        const ids = new Set(action.kind === "apply" ? action.plan.mod_ids : []);
+        let enabled = 0, disabled = 0;
+        for (const m of mockMods) {
+          const next = ids.has(m.id);
+          if (m.enabled !== next) { if (next) enabled++; else disabled++; }
+          m.enabled = next;
+        }
+        return { enabled, disabled } as T;
       }
       case "list_presets":
         return structuredClone(mockPresets) as T;
@@ -614,6 +663,7 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         const i = mockPresets.findIndex((x) => x.id === Number(args?.id));
         if (i >= 0) mockPresets.splice(i, 1);
         mockPresetMembers.delete(Number(args?.id));
+        mockPresetNotes.delete(Number(args?.id));
         return undefined as T;
       }
       case "list_passwords":
@@ -1078,7 +1128,14 @@ export const api = {
     call<void>("purge_recycled", { context, token, name }),
   listGroups: (context: LibraryIdentity) => call<ModGroup[]>("list_mod_groups", { context }),
   editGroup: (context: LibraryIdentity, edit: GroupEdit) => call<ModGroup[]>("edit_mod_group", { context, edit }),
+  reviewLibrary: (context: LibraryIdentity) => call<TidyReport>("review_library", { context }),
+  applyPlacement: (context: LibraryIdentity, change: Placement) => call<void>("apply_placement", { context, change }),
   listPresets: () => call<PresetDto[]>("list_presets"),
+  listPlans: (context: LibraryIdentity) => call<Plan[]>("list_plans", { context }),
+  savePlan: (context: LibraryIdentity, edit: PlanEdit) => call<Plan[]>("save_plan", { context, edit }),
+  exportPlan: (context: LibraryIdentity, plan: Plan) => call<boolean>("export_plan", { context, plan }),
+  applyPlan: (context: LibraryIdentity, action: PlanAction, enabled: ModRef[]) =>
+    call<ApplyResultDto>("apply_plan", { context, action, enabled }),
   previewPreset: (id: number, name: string) =>
     call<PresetPreviewDto>("preview_preset", { id, name }),
   savePreset: (name: string) => call<PresetDto>("save_preset", { name }),

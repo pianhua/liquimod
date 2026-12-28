@@ -22,7 +22,7 @@
 .lm-management .mg-hint { margin-top: -10px; line-height: 20px; margin-bottom: 3px; }
 .lm-management .mg-toolbar, .lm-management .mg-actions, .lm-management .mg-foot { display: flex; align-items: center; gap: 8px; }
 .lm-management .mg-toolbar { gap: 12px; }
-.lm-management .mg-toolbar .lm-field { margin: 0; flex: 1 1 0; min-width: 0; height: 36px; padding-inline: 12px; }
+.lm-management .mg-toolbar .lm-field { margin: 0; flex: 1 1 0; min-width: 0; height: var(--lm-control-height); padding-inline: 12px; }
 .lm-management .mg-toolbar .lm-icon { width: 32px; }
 .lm-management .mg-toolbar > small { font-size: 12px; white-space: nowrap; }
 .lm-management .mg-actions { gap: 6px; }

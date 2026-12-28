@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, type PresetDto } from "$lib/api";
   import { currentLibrary } from "$lib/libraryContext";
+  import { currentManagement } from "$lib/management/store.svelte";
   import { toast, toastError } from "$lib/toast.svelte";
   import { pushEscHandler, registerPopover, notifyPopoverOpened } from "$lib/esc";
   import { cardNavigation } from "$lib/gridNavigation";
@@ -20,6 +21,7 @@
 
   let open = $state(false);
   const library = currentLibrary();
+  const management = currentManagement();
   let openedFor = $state(library?.identity);
   let loadSeq = 0;
   let loading = $state(false);
@@ -185,6 +187,12 @@
   }}
 />
 
+{#snippet managePlans()}
+  {#if management}
+    <button type="button" class="manage-link" onclick={() => { closeAndFocus(); management.open("plans"); }}>预设管理</button>
+  {/if}
+{/snippet}
+
 <div class="lm-preset">
   <button
     bind:this={trigger}
@@ -208,7 +216,11 @@
     ></button>
     <div class="lm-popover lm-preset-pop" class:lm-preset-wide={searchable} class:lm-preset-pop-block={block}>
       <div class="lm-preset-head">
-        <span>Mod 预设</span>
+        {#if management && (!searchable || loadError)}
+          {@render managePlans()}
+        {:else}
+          <span>Mod 预设</span>
+        {/if}
         {#if !loading && !loadError}
           <small aria-live="polite" aria-atomic="true">
             {term ? `${matches.length} / ${presets.length}` : presets.length} 个
@@ -218,27 +230,30 @@
       <p class="lm-preset-hint">{applyDisabled ? "游戏运行中，可预览，退出后可应用" : "应用会同步整个仓库的启用状态"}</p>
 
       {#if searchable && !loadError}
-        <div class="lm-preset-search">
-          <IconSearch />
-          <input
-            class="lm-field"
-            type="search"
-            placeholder="按名称搜索预设"
-            aria-label="按名称搜索预设"
-            aria-describedby={searchHint}
-            autocomplete="off"
-            bind:this={search}
-            bind:value={query}
-            onkeydown={searchKeydown}
-          />
-          <span class="sr-only" id={searchHint}>按向下方向键移到首项的预览按钮</span>
-          {#if query}
-            <button type="button" class="lm-icon" aria-label="清除预设名称搜索" onclick={clearSearch}>
-              <IconClose />
-            </button>
-          {:else}
-            <kbd aria-hidden="true">↓ 预览</kbd>
-          {/if}
+        <div class="search-actions">
+          <div class="lm-preset-search">
+            <IconSearch />
+            <input
+              class="lm-field"
+              type="search"
+              placeholder="按名称搜索预设"
+              aria-label="按名称搜索预设"
+              aria-describedby={searchHint}
+              autocomplete="off"
+              bind:this={search}
+              bind:value={query}
+              onkeydown={searchKeydown}
+            />
+            <span class="sr-only" id={searchHint}>按向下方向键移到首项的预览按钮</span>
+            {#if query}
+              <button type="button" class="lm-icon" aria-label="清除预设名称搜索" onclick={clearSearch}>
+                <IconClose />
+              </button>
+            {:else}
+              <kbd aria-hidden="true">↓ 预览</kbd>
+            {/if}
+          </div>
+          {@render managePlans()}
         </div>
       {/if}
       <div
@@ -350,6 +365,8 @@
 </Dialog>
 
 <style>
+  .manage-link { font-size: 14px; font-weight: 600; color: var(--lm-accent); }
+  .manage-link:hover { text-decoration: underline; }
   .lm-preset {
     position: relative;
     display: inline-flex;
@@ -404,7 +421,11 @@
     font-size: 12px;
     color: var(--lm-sub);
   }
+  .search-actions { display: flex; align-items: center; gap: 10px; padding-right: 7px; }
+  .search-actions .manage-link { font-size: 12px; flex: none; }
   .lm-preset-search {
+    flex: 1;
+    min-width: 0;
     position: relative;
     display: flex;
     align-items: center;
