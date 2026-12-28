@@ -342,6 +342,7 @@ pub fn run() {
                 }
             };
             app.manage(app_state);
+            app.manage(commands::OnlineState::default());
             // 启动恢复：完成上次崩溃遗留的启停事务（op_log）
             let state = app.state::<AppState>();
             let (mods_dir, process_names, game_id) = match lock_mutex(&state.config, "config") {
@@ -462,6 +463,11 @@ pub fn run() {
             desktop::set_desktop_options,
             desktop::open_quick_window,
             desktop::show_main_window,
+            commands::check_app_update,
+            commands::load_online_catalog,
+            commands::download_online_file,
+            commands::cancel_online_download,
+            commands::verify_online_file,
             commands::get_config,
             commands::list_games,
             commands::switch_game,

@@ -23,11 +23,18 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 rayon = "1.10"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
-tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "fs", "io-util"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "fs", "io-util", "net"] }
 futures-util = "0.3"
 dirs = "6"
 fs2 = "0.4"
 p384 = { version = "0.14", features = ["ecdsa", "pem"] }
 sha2 = "0.10"
+semver = "1"
+tokio-util = { version = "0.7", features = ["io", "rt"] }
+same-file = "1"
 libloading = "0.8"
 tracing = "0.1"
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }

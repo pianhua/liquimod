@@ -6,6 +6,7 @@ mod keys;
 mod launch;
 mod library;
 mod management;
+mod online;
 mod plans;
 mod quick;
 mod tags;
@@ -29,7 +30,7 @@ use std::sync::{atomic::Ordering, Mutex};
 use tauri::Emitter;
 
 /// 所有跨异步边界的仓库操作按游戏和实际数据根一起校验。
-#[derive(serde::Deserialize)]
+#[derive(Clone, PartialEq, Eq, serde::Deserialize)]
 pub struct LibraryIdentity {
     game: String,
     library_root: String,
@@ -1109,6 +1110,7 @@ pub use launch::*;
 pub(crate) use library::open_in_explorer;
 pub use library::*;
 pub use management::*;
+pub use online::*;
 pub use plans::*;
 pub use quick::*;
 pub use tags::*;

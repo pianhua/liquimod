@@ -13,6 +13,7 @@ pub mod library;
 mod managed_path;
 pub mod migoto_sync;
 pub mod models;
+pub mod online;
 pub mod paths;
 pub mod preset;
 pub mod recycle;
