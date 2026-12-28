@@ -310,6 +310,11 @@ test("最小窗口连续多选不会打开抽屉，筛选后提示仍选中的�
   await expect(dialog).toContainText("1 项不在当前筛选结果中");
   await dialog.getByRole("button", { name: "取消" }).click();
   await expect(bar).toContainText("已选中 2 项");
+  // 先前勾选的第一项已被过滤，焦点回退到可见的卡片。
+  await bar.getByRole("button", { name: /取消选择/ }).click();
+  await expect(grid.getByRole("listitem")).toBeFocused();
+  await page.keyboard.press("Control+a");
+  await expect(bar).toContainText("已选中 1 项");
   await cards.first().click();
   await expect(button(page, "关闭详情")).toBeFocused();
   await page.keyboard.press("Escape");
@@ -361,6 +366,9 @@ test("最窄分栏仍可批量操作，菜单和确认弹窗逐层退出", async
   await page.keyboard.press("Escape");
   await expect(bar).toBeHidden();
   await expect(list.getByRole("listitem")).toHaveCount(2);
+  await expect(list.getByRole("listitem").last()).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(list.getByRole("listitem").first()).toBeFocused();
   await expect(page.locator(".lm-inspector")).toBeVisible();
 });
 

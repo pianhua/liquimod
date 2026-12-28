@@ -454,7 +454,15 @@
   }
 
   function clearSelection() {
+    const restore = document.activeElement?.closest(".lm-batch");
     checkedModIds = new Set();
+    // 工具栏即将移除，焦点随最后一次勾选回到列表。搜索框和其他控件保留原焦点。
+    if (!restore || !listContainerEl) return;
+    const target = shown.find((mod) => mod.id === lastAnchorId) ?? selectedMod;
+    const row = target && listContainerEl.querySelector<HTMLElement>(`[data-mod-id="${target.id}"]`);
+    if (row) selectedModId = target.id;
+    (row ?? listContainerEl).focus({ preventScroll: true });
+    row?.scrollIntoView?.({ block: "nearest" });
   }
 
   async function toggleGroup(items: ModDto[], enable: boolean) {
