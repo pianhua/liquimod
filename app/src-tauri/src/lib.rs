@@ -59,9 +59,9 @@ pub fn reconcile_and_diff_for_game(
         .iter()
         .map(key)
         .collect();
-    lib.scan_external_sources(external_sources, game)
-        .map_err(|e| format!("外部 Mod 源扫描失败：{e}"))?;
-    lib.scan().map_err(|e| e.to_string())?;
+    let scanned = lib
+        .scan_with_sources(external_sources, game)
+        .map_err(|e| format!("Mod 库扫描失败：{e}"))?;
     // 扫描后统一归类（仅对未分类 Mod 赋初始分类）
     commands::sync_mod_categories(lib, game).map_err(|e| format!("分类对齐失败：{e}"))?;
     if deploy {
@@ -71,12 +71,7 @@ pub fn reconcile_and_diff_for_game(
                 .map_err(|e| format!("部署状态对齐失败：{e}"))?;
         }
     }
-    let after: HashSet<_> = lib
-        .list()
-        .map_err(|e| e.to_string())?
-        .iter()
-        .map(key)
-        .collect();
+    let after: HashSet<_> = scanned.iter().map(key).collect();
     Ok((
         after.difference(&before).count(),
         before.difference(&after).count(),
@@ -554,6 +549,48 @@ mod tests {
         assert_eq!(after.difference(&before).count(), 1);
         assert_eq!(before.difference(&after).count(), 1);
         assert_eq!(before.len(), after.len());
+    }
+
+    #[test]
+    fn index_only_reconciliation_tracks_external_changes_without_deploying() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lib = liquimod_core::library::Library::init(tmp.path()).unwrap();
+        let sources = tempfile::tempdir().unwrap();
+        let mods = tempfile::tempdir().unwrap();
+        let external = sources.path().join("npc/Summer");
+        std::fs::create_dir_all(external.join("01_Default")).unwrap();
+        std::fs::write(external.join("mod.ini"), b"ext").unwrap();
+        std::fs::create_dir_all(lib.layout.mod_dir("npc", "Winter")).unwrap();
+        let roots = [sources.path().to_path_buf()];
+        let scan = || {
+            super::reconcile_and_diff_with_sources(&lib, Some(mods.path()), &roots, false).unwrap()
+        };
+        assert_eq!(scan(), (2, 0));
+        let entry = lib.db.find_mod("npc", "Summer").unwrap().unwrap();
+        assert_eq!(entry.active_variant.as_deref(), Some("01_Default"));
+        assert_eq!(
+            entry.category_id,
+            lib.db.category_id_by_kind("npc").unwrap()
+        );
+        let manual = lib.db.create_category("user").unwrap();
+        lib.db.set_mod_category(entry.id, Some(manual)).unwrap();
+        lib.db.set_enabled(entry.id, true).unwrap();
+        let revision = lib.db.migration_revision().unwrap();
+        assert_eq!(scan(), (0, 0));
+        assert_eq!(lib.db.migration_revision().unwrap(), revision);
+        std::fs::write(external.join("mod.ini"), b"updated").unwrap();
+        assert_eq!(scan(), (0, 0));
+        let updated = lib.db.get_mod(entry.id).unwrap();
+        assert_eq!(updated.size_bytes, 7);
+        assert_eq!(updated.category_id, Some(manual));
+        std::fs::rename(&external, sources.path().join("offline.tmp")).unwrap();
+        assert_eq!(
+            super::reconcile_and_diff_with_deploy(&lib, Some(mods.path()), false).unwrap(),
+            (0, 0)
+        );
+        assert_eq!(lib.db.get_mod(entry.id).unwrap(), updated);
+        assert_eq!(std::fs::read_dir(mods.path()).unwrap().count(), 0);
+        assert!(!lib.layout.runtime_root().exists());
     }
 
     #[test]

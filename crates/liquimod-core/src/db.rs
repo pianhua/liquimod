@@ -55,6 +55,21 @@ impl Database {
         Ok((self.conn.total_changes(), external_changes))
     }
 
+    /// 目录遍历不持有 SQLite 写锁。提交前在事务内检查快照，避免覆盖其他连接的变更。
+    pub(crate) fn apply_scan<T>(
+        &self,
+        revision: (u64, i64),
+        apply: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let tx = self.conn.unchecked_transaction()?;
+        if self.migration_revision()? != revision {
+            return Err(std::io::Error::other("扫描期间仓库已发生变化，请重新扫描").into());
+        }
+        let result = apply()?;
+        tx.commit()?;
+        Ok(result)
+    }
+
     pub(crate) fn verify_file(path: &Path) -> Result<()> {
         let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         Self { conn }.verify_integrity()
@@ -132,7 +147,11 @@ impl Database {
                 Err(e) => return Err(e.into()),
             }
         }
-        conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+        conn.execute_batch(
+            "PRAGMA foreign_keys = ON;
+             CREATE INDEX IF NOT EXISTS mods_external_source ON mods(source_path)
+             WHERE storage_kind = 'external';",
+        )?;
         let db = Self { conn };
         db.ensure_default_categories_for(categories)?;
         Ok(db)
@@ -190,7 +209,7 @@ impl Database {
     }
 
     pub fn find_external_source(&self, source_path: &str) -> Result<Option<ModEntry>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare_cached(
             "SELECT id, character, name, rel_path, enabled, installed_at, size_bytes, file_count, category_id, note, cover_image, is_favorite, sort_order, active_variant, storage_kind, source_path FROM mods WHERE storage_kind = 'external' AND source_path = ?1",
         )?;
         let mut rows = stmt.query([source_path])?;
@@ -206,7 +225,24 @@ impl Database {
         name: &str,
         source_path: &str,
     ) -> Result<i64> {
+        self.index_external_mod(character, name, source_path)
+            .map(|(id, _)| id)
+    }
+
+    /// 返回数据库编号和是否为新收录的源，避免扫描时重复按路径查询。
+    pub(crate) fn index_external_mod(
+        &self,
+        character: &str,
+        name: &str,
+        source_path: &str,
+    ) -> Result<(i64, bool)> {
         if let Some(existing) = self.find_external_source(source_path)? {
+            if existing.character == character
+                && existing.name == name
+                && existing.rel_path.is_empty()
+            {
+                return Ok((existing.id, false));
+            }
             if self.name_taken(character, name, existing.id)? {
                 return Err(LiquiModError::DestinationExists {
                     character: character.to_owned(),
@@ -217,7 +253,7 @@ impl Database {
                 "UPDATE mods SET character = ?1, name = ?2, rel_path = '', source_path = ?3 WHERE id = ?4",
                 rusqlite::params![character, name, source_path, existing.id],
             )?;
-            return Ok(existing.id);
+            return Ok((existing.id, false));
         }
         if self.name_taken(character, name, -1)? {
             return Err(LiquiModError::DestinationExists {
@@ -226,6 +262,7 @@ impl Database {
             });
         }
         self.insert_external_mod(character, name, source_path)
+            .map(|id| (id, true))
     }
 
     pub fn external_path_taken(&self, source_path: &str) -> Result<bool> {
@@ -284,10 +321,12 @@ impl Database {
     }
 
     pub fn update_stats(&self, id: i64, size_bytes: i64, file_count: i64) -> Result<()> {
-        self.conn.execute(
-            "UPDATE mods SET size_bytes = ?2, file_count = ?3 WHERE id = ?1",
-            rusqlite::params![id, size_bytes, file_count],
-        )?;
+        self.conn
+            .prepare_cached(
+                "UPDATE mods SET size_bytes = ?2, file_count = ?3
+             WHERE id = ?1 AND (size_bytes != ?2 OR file_count != ?3)",
+            )?
+            .execute(rusqlite::params![id, size_bytes, file_count])?;
         Ok(())
     }
 
@@ -768,6 +807,25 @@ impl Database {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scan_rejects_a_stale_snapshot_from_another_connection() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("library.db");
+        let db = Database::open(&path).unwrap();
+        let id = db.upsert_mod("A", "m", "mods/A/m").unwrap();
+        let other = Database::open(&path).unwrap();
+        let revision = db.migration_revision().unwrap();
+        other.set_mod_note(id, Some("new note")).unwrap();
+        let result = db.apply_scan(revision, || db.remove_mod(id));
+        assert!(result.is_err());
+        assert_eq!(db.get_mod(id).unwrap().note.as_deref(), Some("new note"));
+        db.apply_scan(db.migration_revision().unwrap(), || {
+            db.update_stats(id, 42, 1)
+        })
+        .unwrap();
+        assert_eq!(other.get_mod(id).unwrap().size_bytes, 42);
+    }
 
     #[test]
     fn upsert_list_and_remove() {

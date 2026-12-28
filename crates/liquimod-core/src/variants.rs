@@ -11,7 +11,7 @@ pub struct ModVariant {
 /// 识别 Mod 根目录下的互斥变体目录。
 /// 只识别明确的命名约定，避免把 textures、ShaderFixes 等普通资源目录误判为变体。
 pub fn detect_variants(root: &Path) -> Vec<ModVariant> {
-    let mut variants = std::fs::read_dir(root)
+    let names = std::fs::read_dir(root)
         .ok()
         .into_iter()
         .flatten()
@@ -21,20 +21,26 @@ pub fn detect_variants(root: &Path) -> Vec<ModVariant> {
             if !ft.is_dir() || ft.is_symlink() {
                 return None;
             }
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if is_variant_name(&name) {
-                Some(ModVariant { name })
-            } else {
-                None
-            }
-        })
+            Some(entry.file_name().to_string_lossy().into_owned())
+        });
+    variants_from_names(names)
+}
+
+pub(crate) fn variants_from_names(names: impl IntoIterator<Item = String>) -> Vec<ModVariant> {
+    let mut variants = names
+        .into_iter()
+        .filter(|name| is_variant_name(name))
+        .map(|name| ModVariant { name })
         .collect::<Vec<_>>();
     variants.sort_by(|a, b| natural_name_cmp(&a.name, &b.name));
     variants
 }
 
 pub fn active_variant_name(root: &Path, requested: Option<&str>) -> Option<String> {
-    let variants = detect_variants(root);
+    select_variant(&detect_variants(root), requested)
+}
+
+pub(crate) fn select_variant(variants: &[ModVariant], requested: Option<&str>) -> Option<String> {
     if variants.is_empty() {
         return None;
     }

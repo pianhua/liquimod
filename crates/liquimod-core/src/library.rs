@@ -3,6 +3,9 @@ use crate::error::Result;
 use crate::games::Game;
 use crate::models::{ModEntry, ModStorageKind};
 use crate::paths::{is_valid_segment, LibraryLayout};
+use crate::variants::{select_variant, variants_from_names, ModVariant};
+use rayon::prelude::*;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
@@ -12,6 +15,45 @@ pub(crate) static INSTALL_LOCK: Mutex<()> = Mutex::new(());
 pub struct Library {
     pub layout: LibraryLayout,
     pub db: Database,
+}
+
+/// 文件系统快照。遍历目录和检测变体均在写事务之外完成。
+struct ScannedMod {
+    stats: (i64, i64),
+    variants: Vec<ModVariant>,
+}
+
+impl ScannedMod {
+    fn read(path: &Path) -> Self {
+        let mut root_dirs = Vec::new();
+        let stats = collect_stats(path, &mut root_dirs).unwrap_or((-1, -1));
+        Self {
+            stats,
+            variants: variants_from_names(root_dirs),
+        }
+    }
+
+    fn sync(&self, db: &Database, id: i64, current: Option<&ModEntry>) -> Result<()> {
+        // 读取中断时不使用残缺的目录列表重置当前变体。
+        if self.stats == (-1, -1) {
+            return Ok(());
+        }
+        if current.map(|m| (m.size_bytes, m.file_count)) != Some(self.stats) {
+            db.update_stats(id, self.stats.0, self.stats.1)?;
+        }
+        let requested = current.and_then(|m| m.active_variant.as_deref());
+        let active = select_variant(&self.variants, requested);
+        if active.as_deref() != requested {
+            db.set_active_variant(id, active.as_deref())?;
+        }
+        Ok(())
+    }
+}
+
+struct ExternalSource {
+    character: String,
+    name: String,
+    path: String,
 }
 
 impl Library {
@@ -47,10 +89,70 @@ impl Library {
     }
 
     pub fn scan(&self) -> Result<Vec<ModEntry>> {
-        use rayon::prelude::*;
+        self.scan_all(&[])
+    }
 
+    /// 同一轮内对托管库和配置的外部源做一次统计、一次索引提交。
+    pub fn scan_with_sources(&self, roots: &[PathBuf], game: &dyn Game) -> Result<Vec<ModEntry>> {
+        let sources = self.discover_external_sources(roots, game)?;
+        self.scan_all(&sources)
+    }
+
+    fn scan_all(&self, sources: &[ExternalSource]) -> Result<Vec<ModEntry>> {
         recover_pending_installs(&self.layout, &self.db)?;
-        let mut seen: Vec<(String, String)> = Vec::new();
+        let revision = self.db.migration_revision()?;
+        let existing = self.db.list_mods()?;
+        let managed = self.scan_managed_dirs()?;
+        let external = scan_external_dirs(sources, &existing);
+        let result = self.db.apply_scan(revision, || {
+            // 保留原来的重名优先级：已收录的条目优先，随后是外部源、托管目录。
+            for source in sources {
+                self.index_source(source)?;
+            }
+            let refreshed;
+            let indexed = if sources.is_empty() {
+                &existing
+            } else {
+                refreshed = self.db.list_mods()?;
+                &refreshed
+            };
+            let mut by_name = HashMap::with_capacity(indexed.len());
+            for entry in indexed {
+                by_name.insert((entry.character.as_str(), entry.name.as_str()), entry);
+                if entry.storage_kind == ModStorageKind::External {
+                    if let Some(scan) = entry.source_path.as_deref().and_then(|p| external.get(p)) {
+                        scan.sync(&self.db, entry.id, Some(entry))?;
+                    }
+                }
+            }
+
+            for (character, name, scan) in &managed {
+                let current = by_name.remove(&(character.as_str(), name.as_str()));
+                if current.is_some_and(|m| m.storage_kind == ModStorageKind::External) {
+                    continue;
+                }
+                let rel = format!("mods/{character}/{name}");
+                let id = match current {
+                    Some(m) if m.rel_path == rel => m.id,
+                    _ => self.db.upsert_mod(character, name, &rel)?,
+                };
+                scan.sync(&self.db, id, current)?;
+            }
+            for missing in by_name.into_values() {
+                if missing.storage_kind == ModStorageKind::Managed {
+                    self.db.remove_mod(missing.id)?;
+                }
+            }
+            self.db.list_mods()
+        })?;
+
+        // 仅在提交成功后回收缓存，避免回滚后丢失原有缩略图。
+        let valid_ids = result.iter().map(|m| m.id).collect();
+        crate::thumbs::gc_thumbnails(&self.layout.root, &valid_ids);
+        Ok(result)
+    }
+
+    fn scan_managed_dirs(&self) -> Result<Vec<(String, String, ScannedMod)>> {
         let mods_root = self.layout.mods_root();
         if !mods_root.is_dir() {
             return Err(std::io::Error::new(
@@ -59,20 +161,6 @@ impl Library {
             )
             .into());
         }
-
-        struct ModCandidate {
-            character: String,
-            name: String,
-            path: PathBuf,
-        }
-
-        struct ModScanResult {
-            character: String,
-            name: String,
-            size: i64,
-            count: i64,
-        }
-
         let mut candidates = Vec::new();
         for char_entry in std::fs::read_dir(&mods_root)? {
             let char_entry = char_entry?;
@@ -88,81 +176,21 @@ impl Library {
                 if !ft.is_dir() || ft.is_symlink() || !is_valid_segment(&name) {
                     continue;
                 }
-                let path = mod_entry.path();
+                candidates.push((character.clone(), name, mod_entry.path()));
+            }
+        }
+        Ok(candidates
+            .into_par_iter()
+            .filter_map(|(character, name, path)| {
                 if matches!(
                     std::fs::symlink_metadata(path.join(INSTALLING_MARKER)),
                     Ok(metadata) if metadata.file_type().is_file()
                 ) {
-                    continue;
+                    return None;
                 }
-                candidates.push(ModCandidate {
-                    character: character.clone(),
-                    name,
-                    path,
-                });
-            }
-        }
-
-        // Rayon 多核并行计算各个 Mod 的统计数据（文件数与占用体积）
-        let results: Vec<ModScanResult> = candidates
-            .into_par_iter()
-            .map(|c| {
-                let (size, count) = dir_stats(&c.path);
-                ModScanResult {
-                    character: c.character,
-                    name: c.name,
-                    size,
-                    count,
-                }
+                Some((character, name, ScannedMod::read(&path)))
             })
-            .collect();
-
-        // 统一写入数据库
-        for item in &results {
-            if self
-                .db
-                .find_mod(&item.character, &item.name)?
-                .is_some_and(|entry| entry.storage_kind == ModStorageKind::External)
-            {
-                continue;
-            }
-            let rel = format!("mods/{}/{}", item.character, item.name);
-            let id = self.db.upsert_mod(&item.character, &item.name, &rel)?;
-            if (item.size, item.count) != (-1, -1) {
-                self.db.update_stats(id, item.size, item.count)?;
-            }
-            let current = self.db.get_mod(id)?;
-            let root = self.layout.mod_dir(&item.character, &item.name);
-            let active =
-                crate::variants::active_variant_name(&root, current.active_variant.as_deref());
-            if active != current.active_variant {
-                self.db.set_active_variant(id, active.as_deref())?;
-            }
-            seen.push((item.character.clone(), item.name.clone()));
-        }
-
-        for m in self.db.list_mods()? {
-            if m.storage_kind == ModStorageKind::External {
-                if let Ok(root) = self.entry_source_dir(&m) {
-                    refresh_stats(&self.db, m.id, &root)?;
-                    let active =
-                        crate::variants::active_variant_name(&root, m.active_variant.as_deref());
-                    if active != m.active_variant {
-                        self.db.set_active_variant(m.id, active.as_deref())?;
-                    }
-                }
-                continue;
-            }
-            if !seen.contains(&(m.character.clone(), m.name.clone())) {
-                self.db.remove_mod(m.id)?;
-                crate::thumbs::remove_thumbnail(&self.layout.root, m.id);
-            }
-        }
-        // 回收孤儿缩略图：索引对齐后，清理已不存在 mod 的缓存（防 rowid 复用/残留累积）
-        let valid_ids: std::collections::HashSet<i64> =
-            self.db.list_mods()?.iter().map(|m| m.id).collect();
-        crate::thumbs::gc_thumbnails(&self.layout.root, &valid_ids);
-        self.db.list_mods()
+            .collect())
     }
 
     /// 扫描用户配置的外部 Mod 源目录。
@@ -173,9 +201,51 @@ impl Library {
     ///
     /// 只建立索引，不复制、移动、重命名或删除源文件。
     pub fn scan_external_sources(&self, roots: &[PathBuf], game: &dyn Game) -> Result<usize> {
+        let sources = self.discover_external_sources(roots, game)?;
+        let revision = self.db.migration_revision()?;
+        let external = scan_external_dirs(&sources, &[]);
+        self.db.apply_scan(revision, || {
+            let mut discovered = 0;
+            for source in &sources {
+                if let Some((id, added)) = self.index_source(source)? {
+                    if let Some(scan) = external.get(source.path.as_str()) {
+                        scan.sync(&self.db, id, Some(&self.db.get_mod(id)?))?;
+                    }
+                    discovered += usize::from(added);
+                }
+            }
+            Ok(discovered)
+        })
+    }
+
+    fn index_source(&self, source: &ExternalSource) -> Result<Option<(i64, bool)>> {
+        match self
+            .db
+            .index_external_mod(&source.character, &source.name, &source.path)
+        {
+            Ok(indexed) => Ok(Some(indexed)),
+            Err(crate::error::LiquiModError::DestinationExists { .. }) => {
+                // 同名冲突只跳过当前外部条目，不能让整个外部源扫描/对账永久失败。
+                tracing::warn!(
+                    "skipping conflicting external mod: {}/{} ({})",
+                    source.character,
+                    source.name,
+                    source.path
+                );
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn discover_external_sources(
+        &self,
+        roots: &[PathBuf],
+        game: &dyn Game,
+    ) -> Result<Vec<ExternalSource>> {
         let library_root = self.layout.root.canonicalize()?;
-        let mut discovered = 0;
-        let mut seen_sources = std::collections::HashSet::new();
+        let mut sources = Vec::new();
+        let mut seen_sources = HashSet::new();
 
         for configured_root in roots {
             let Ok(root) = configured_root.canonicalize() else {
@@ -235,36 +305,14 @@ impl Library {
                     .filter(|value| is_valid_segment(value))
                     .or_else(|| crate::games::infer_character(&source, game))
                     .unwrap_or_else(|| "Others".to_string());
-                let existed = self.db.find_external_source(&source_text)?.is_some();
-                let id = match self.db.upsert_external_mod(&character, &name, &source_text) {
-                    Ok(id) => id,
-                    Err(crate::error::LiquiModError::DestinationExists { .. }) => {
-                        // 同名冲突只跳过当前外部条目，不能让整个外部源扫描/对账永久失败。
-                        tracing::warn!(
-                            "skipping conflicting external mod: {}/{} ({})",
-                            character,
-                            name,
-                            source_text
-                        );
-                        continue;
-                    }
-                    Err(error) => return Err(error),
-                };
-                refresh_stats(&self.db, id, &source)?;
-                let current = self.db.get_mod(id)?;
-                let active = crate::variants::active_variant_name(
-                    &source,
-                    current.active_variant.as_deref(),
-                );
-                if active != current.active_variant {
-                    self.db.set_active_variant(id, active.as_deref())?;
-                }
-                if !existed {
-                    discovered += 1;
-                }
+                sources.push(ExternalSource {
+                    character,
+                    name,
+                    path: source_text,
+                });
             }
         }
-        Ok(discovered)
+        Ok(sources)
     }
 
     /// 把外部文件夹复制进仓库并收录索引。已存在同名 mod 时合并（源文件覆盖同名项，保留目标额外文件）。
@@ -600,6 +648,33 @@ fn copy_dir_recursive(src: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
+/// 外部源可能也已在数据库中，按规范路径去重。离线时保留上次成功的统计和变体。
+fn scan_external_dirs<'a>(
+    sources: &'a [ExternalSource],
+    existing: &'a [ModEntry],
+) -> HashMap<&'a str, ScannedMod> {
+    let indexed = existing
+        .iter()
+        .filter(|m| m.storage_kind == ModStorageKind::External)
+        .filter_map(|m| m.source_path.as_deref());
+    let paths: HashSet<_> = sources
+        .iter()
+        .map(|s| s.path.as_str())
+        .chain(indexed)
+        .collect();
+    paths
+        .into_par_iter()
+        .filter_map(|path| {
+            let root = Path::new(path);
+            if !root.is_dir() {
+                return None;
+            }
+            let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+            Some((path, ScannedMod::read(&root)))
+        })
+        .collect()
+}
+
 fn looks_like_mod_folder(path: &Path) -> bool {
     let Ok(entries) = std::fs::read_dir(path) else {
         return false;
@@ -629,29 +704,31 @@ fn looks_like_mod_folder(path: &Path) -> bool {
     false
 }
 
-/// 递归统计目录（总字节, 文件数）；任何一级读不了就返回 (-1, -1)（前端显示 "—"）。
-fn dir_stats(dir: &std::path::Path) -> (i64, i64) {
+/// 统计文件的同时收集第一层目录名，避免为识别变体反复读取根目录。
+fn collect_stats(dir: &Path, root_dirs: &mut Vec<String>) -> std::io::Result<(i64, i64)> {
     let mut stack = vec![dir.to_path_buf()];
     let (mut size, mut count) = (0i64, 0i64);
-    while let Some(d) = stack.pop() {
-        let rd = match std::fs::read_dir(&d) {
-            Ok(r) => r,
-            Err(_) => return (-1, -1),
-        };
-        for e in rd.flatten() {
-            let ft = match e.file_type() {
-                Ok(t) => t,
-                Err(_) => continue,
-            };
+    while let Some(current) = stack.pop() {
+        for entry in std::fs::read_dir(&current)? {
+            let entry = entry?;
+            let ft = entry.file_type()?;
             if ft.is_dir() && !ft.is_symlink() {
-                stack.push(e.path());
+                if current == dir {
+                    root_dirs.push(entry.file_name().to_string_lossy().into_owned());
+                }
+                stack.push(entry.path());
             } else if ft.is_file() {
                 count += 1;
-                size += e.metadata().map(|m| m.len()).unwrap_or(0) as i64;
+                size += entry.metadata()?.len() as i64;
             }
         }
     }
-    (size, count)
+    Ok((size, count))
+}
+
+/// 任意一级读取失败都保留旧值，避免将部分统计误写入索引。
+fn dir_stats(dir: &Path) -> (i64, i64) {
+    collect_stats(dir, &mut Vec::new()).unwrap_or((-1, -1))
 }
 
 /// 刷新 mod 统计：仅统计成功（非 -1）时更新 DB，失败保留旧值。
@@ -1017,6 +1094,106 @@ mod tests {
     }
 
     #[test]
+    fn failed_combined_scan_rolls_back_index_before_cleaning_thumbnails() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lib = Library::init(tmp.path()).unwrap();
+        let old = lib.layout.mod_dir("A", "old");
+        fs::create_dir_all(&old).unwrap();
+        let before = lib.scan().unwrap();
+        let thumbs = tmp.path().join("thumbs");
+        fs::create_dir(&thumbs).unwrap();
+        let cached = thumbs.join(format!("{}.jpg", before[0].id));
+        fs::write(&cached, b"cached").unwrap();
+        fs::remove_dir(old).unwrap();
+        fs::create_dir_all(lib.layout.mod_dir("B", "new")).unwrap();
+        let external = tempfile::tempdir().unwrap();
+        let source = external.path().join("C/ext");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("mod.ini"), b"external").unwrap();
+        let roots = [external.path().to_path_buf()];
+        let game = crate::games::hsr::Hsr::shared();
+
+        // 删除缺失条目是最后一批操作，此时两种来源的新增条目都已写入事务。
+        let connection = rusqlite::Connection::open(lib.layout.db_path()).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TRIGGER fail_delete BEFORE DELETE ON mods
+             BEGIN SELECT RAISE(ABORT, 'injected delete failure'); END;",
+            )
+            .unwrap();
+        let err = lib.scan_with_sources(&roots, game).unwrap_err();
+        assert!(err.to_string().contains("injected delete failure"));
+        assert_eq!(lib.list().unwrap(), before);
+        assert_eq!(fs::read(&cached).unwrap(), b"cached");
+        assert_eq!(fs::read(source.join("mod.ini")).unwrap(), b"external");
+        connection
+            .execute_batch("DROP TRIGGER fail_delete")
+            .unwrap();
+
+        let after = lib.scan_with_sources(&roots, game).unwrap();
+        assert_eq!(after.len(), 2);
+        assert_eq!(after[0].name, "new");
+        assert_eq!(after[1].storage_kind, ModStorageKind::External);
+        assert_eq!(after[1].size_bytes, 8);
+        assert!(!cached.exists());
+        lib.db.verify_integrity().unwrap();
+    }
+
+    #[test]
+    fn unchanged_scan_preserves_revision_and_manual_metadata() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lib = Library::init(tmp.path()).unwrap();
+        let root = lib.layout.mod_dir("A", "m");
+        std::fs::create_dir_all(root.join("01_Base")).unwrap();
+        std::fs::create_dir_all(root.join("02_Alt")).unwrap();
+        std::fs::write(root.join("mod.ini"), b"abc").unwrap();
+        let id = lib.scan().unwrap()[0].id;
+        let category = lib.db.create_category("custom").unwrap();
+        lib.db.set_mod_category(id, Some(category)).unwrap();
+        lib.db.set_mod_note(id, Some("user note")).unwrap();
+        lib.db.set_mod_favorite(id, true).unwrap();
+        lib.db.set_active_variant(id, Some("02_Alt")).unwrap();
+        lib.db.set_enabled(id, true).unwrap();
+        let before = lib.list().unwrap();
+        let revision = lib.db.migration_revision().unwrap();
+        assert_eq!(lib.scan().unwrap(), before);
+        assert_eq!(lib.db.migration_revision().unwrap(), revision);
+
+        std::fs::write(root.join("new.buf"), b"1234").unwrap();
+        std::fs::remove_dir(root.join("02_Alt")).unwrap();
+        let mut expected = before[0].clone();
+        expected.size_bytes = 7;
+        expected.file_count = 2;
+        expected.active_variant = Some("01_Base".into());
+        assert_eq!(lib.scan().unwrap(), vec![expected]);
+        assert_ne!(lib.db.migration_revision().unwrap(), revision);
+    }
+
+    #[test]
+    fn external_rescan_only_writes_changes_and_keeps_colliding_managed_folder_separate() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lib = Library::init(tmp.path()).unwrap();
+        let sources = tempfile::tempdir().unwrap();
+        let root = sources.path().join("A/m");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("mod.ini"), b"abc").unwrap();
+        let roots = [sources.path().to_path_buf()];
+        let game = crate::games::hsr::Hsr::shared();
+        assert_eq!(lib.scan_external_sources(&roots, game).unwrap(), 1);
+        let before = lib.list().unwrap();
+        let revision = lib.db.migration_revision().unwrap();
+        std::fs::create_dir_all(lib.layout.mod_dir("A", "m")).unwrap();
+        assert_eq!(lib.scan_external_sources(&roots, game).unwrap(), 0);
+        assert_eq!(lib.scan().unwrap(), before);
+        assert_eq!(lib.db.migration_revision().unwrap(), revision);
+
+        std::fs::write(root.join("mod.ini"), b"abcde").unwrap();
+        assert_eq!(lib.scan_external_sources(&roots, game).unwrap(), 0);
+        assert_eq!(lib.db.get_mod(before[0].id).unwrap().size_bytes, 5);
+        assert_ne!(lib.db.migration_revision().unwrap(), revision);
+    }
+
+    #[test]
     fn scan_updates_stats() {
         let tmp = tempfile::tempdir().unwrap();
         let lib = Library::init(tmp.path()).unwrap();
@@ -1026,6 +1203,38 @@ mod tests {
         lib.scan().unwrap();
         let m = &lib.list().unwrap()[0];
         assert_eq!((m.size_bytes, m.file_count), (42, 1));
+    }
+
+    #[test]
+    fn incomplete_scan_keeps_previous_stats_and_variant_selection() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lib = Library::init(tmp.path()).unwrap();
+        let id = lib.db.upsert_mod("A", "m", "mods/A/m").unwrap();
+        lib.db.update_stats(id, 84, 2).unwrap();
+        lib.db.set_active_variant(id, Some("02_Blue")).unwrap();
+        let current = lib.db.get_mod(id).unwrap();
+        ScannedMod::read(&tmp.path().join("missing"))
+            .sync(&lib.db, id, Some(&current))
+            .unwrap();
+        assert_eq!(lib.db.get_mod(id).unwrap(), current);
+    }
+
+    #[test]
+    fn scan_uses_only_top_level_variants_and_the_same_order_as_deployment() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lib = Library::init(tmp.path()).unwrap();
+        let root = lib.layout.mod_dir("A", "m");
+        for dir in ["textures/01_nested", "Option B", "06_Red", "Option A"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+            fs::write(root.join(dir).join("asset.dds"), b"texture").unwrap();
+        }
+        let entry = lib.scan().unwrap().remove(0);
+        assert_eq!(
+            entry.active_variant,
+            crate::variants::active_variant_name(&root, None)
+        );
+        assert_eq!(entry.active_variant.as_deref(), Some("06_Red"));
+        assert_eq!((entry.size_bytes, entry.file_count), (28, 4));
     }
 
     #[test]
