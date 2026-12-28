@@ -14,6 +14,7 @@ pub mod migoto_sync;
 pub mod models;
 pub mod paths;
 pub mod preset;
+pub mod recycle;
 pub mod refresh;
 pub mod safe_path;
 pub mod storage;

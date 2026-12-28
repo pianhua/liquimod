@@ -475,7 +475,14 @@ impl<'a> Deployer<'a> {
     }
 
     pub fn recover(&self) -> Result<()> {
-        let pending = self.library.db.pending_ops()?;
+        crate::recycle::recover(&self.library.layout, &self.library.db)?;
+        let pending: Vec<_> = self
+            .library
+            .db
+            .pending_ops()?
+            .into_iter()
+            .filter(|(_, op, _)| op != crate::db::recycle::OP)
+            .collect();
         if pending.is_empty() {
             return Ok(());
         }

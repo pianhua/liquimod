@@ -68,6 +68,7 @@ impl Library {
         let db = Database::open_for(&layout.db_path(), categories)?;
         clean_temp_dirs(&layout.root.join("tmp"))?;
         recover_pending_installs(&layout, &db)?;
+        crate::recycle::recover(&layout, &db)?;
         Ok(Self { layout, db })
     }
 
@@ -81,6 +82,7 @@ impl Library {
         let db = Database::open_for(&layout.db_path(), categories)?;
         clean_temp_dirs(&layout.root.join("tmp"))?;
         recover_pending_installs(&layout, &db)?;
+        crate::recycle::recover(&layout, &db)?;
         Ok(Self { layout, db })
     }
 
@@ -100,6 +102,7 @@ impl Library {
 
     fn scan_all(&self, sources: &[ExternalSource]) -> Result<Vec<ModEntry>> {
         recover_pending_installs(&self.layout, &self.db)?;
+        crate::recycle::recover(&self.layout, &self.db)?;
         let revision = self.db.migration_revision()?;
         let existing = self.db.list_mods()?;
         let managed = self.scan_managed_dirs()?;

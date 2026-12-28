@@ -1,3 +1,5 @@
+pub mod groups;
+pub(crate) mod recycle;
 pub mod tags;
 
 use crate::error::{LiquiModError, Result};
@@ -166,6 +168,8 @@ impl Database {
              WHERE storage_kind = 'external';",
         )?;
         let db = Self { conn };
+        groups::init(&db.conn)?;
+        recycle::init(&db.conn)?;
         db.ensure_default_categories_for(categories)?;
         Ok(db)
     }
@@ -191,13 +195,14 @@ impl Database {
         source_path: Option<&str>,
     ) -> Result<i64> {
         // SQLite 默认会复用已删除的最大 rowid。由下一候选编号开始，只跳过
-        // 预设仍引用的连续编号，避免旧快照中孤立的大编号耗尽可用范围。
+        // 预设或回收站仍引用的连续编号，避免旧快照中孤立的大编号耗尽可用范围。
         let mut stmt = self.conn.prepare_cached(
             "WITH RECURSIVE candidate(id) AS (
                SELECT COALESCE(MAX(id), 0) + 1 FROM mods
                UNION ALL
                SELECT id + 1 FROM candidate
                WHERE EXISTS (SELECT 1 FROM preset_entries WHERE mod_id = candidate.id)
+                  OR EXISTS (SELECT 1 FROM recycle_bin WHERE mod_id = candidate.id)
              )
              INSERT INTO mods (id, character, name, rel_path, installed_at, storage_kind, source_path)
              VALUES (
