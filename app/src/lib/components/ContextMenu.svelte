@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
+  import { focusMenuItem } from "$lib/menuNavigation";
   import { registerPopover, notifyPopoverOpened } from "$lib/esc";
   import {
     IconHeart,
@@ -43,50 +44,85 @@
 
   let menuEl = $state<HTMLDivElement | null>(null);
   let activeSubmenuId = $state<string | null>(null);
-  let adjustedX = $state<number | null>(null);
-  let adjustedY = $state<number | null>(null);
-  let submenuPlacement = $state<"right" | "left">("right");
+  let submenuEl = $state<HTMLDivElement | null>(null);
+  let trigger: HTMLElement | null = null;
+  const pad = 10;
 
-  let computedX = $derived(adjustedX ?? x);
-  let computedY = $derived(adjustedY ?? y);
+  function clamp(value: number, max: number) {
+    return Math.max(pad, Math.min(value, max - pad));
+  }
 
-  $effect(() => {
-    if (menuEl) {
-      const rect = menuEl.getBoundingClientRect();
-      const pad = 10;
-      let targetX = x;
-      let targetY = y;
-      if (targetX + rect.width > window.innerWidth - pad) {
-        targetX = Math.max(pad, window.innerWidth - rect.width - pad);
-      }
-      if (targetY + rect.height > window.innerHeight - pad) {
-        targetY = Math.max(pad, window.innerHeight - rect.height - pad);
-      }
-      adjustedX = targetX;
-      adjustedY = targetY;
+  function placeMenu() {
+    if (!menuEl) return;
+    const rect = menuEl.getBoundingClientRect();
+    menuEl.style.left = clamp(x, window.innerWidth - rect.width) + "px";
+    menuEl.style.top = clamp(y, window.innerHeight - rect.height) + "px";
 
-      if (targetX + rect.width + 160 > window.innerWidth - pad) {
-        submenuPlacement = "left";
-      } else {
-        submenuPlacement = "right";
-      }
+    // 二级菜单采用视口坐标，不能用相对于窗口的 100% 代替主菜单的右边界。
+    if (!submenuEl) return;
+    const origin = menuEl.getBoundingClientRect();
+    const anchor = submenuEl.previousElementSibling?.getBoundingClientRect();
+    const { width, height } = submenuEl.getBoundingClientRect();
+    const openLeft = origin.right + width > window.innerWidth - pad;
+    const left = openLeft ? origin.left - width + 1 : origin.right - 1;
+    submenuEl.dataset.side = openLeft ? "left" : "right";
+    submenuEl.style.left = clamp(left, window.innerWidth - width) + "px";
+    submenuEl.style.top = clamp((anchor?.top ?? origin.top) - 5, window.innerHeight - height) + "px";
+  }
+
+  $effect(placeMenu);
+
+  function close() {
+    if (menuEl?.contains(document.activeElement)) trigger?.focus({ preventScroll: true });
+    onclose();
+  }
+
+  function closeSubmenu() {
+    const anchor = submenuEl?.previousElementSibling;
+    activeSubmenuId = null;
+    if (anchor instanceof HTMLElement) anchor.focus({ preventScroll: true });
+  }
+
+  async function openSubmenu(id: string) {
+    activeSubmenuId = id;
+    await tick();
+    if (activeSubmenuId === id) focusMenuItem(submenuEl);
+  }
+
+  function handleKeyDown(e: KeyboardEvent) {
+    if (e.isComposing || !menuEl) return;
+    const focus = document.activeElement;
+    const inSubmenu = submenuEl?.contains(focus);
+    if (e.key === "Tab") {
+      close();
+      return;
     }
-  });
+    if (e.key === "Escape") {
+      if (submenuEl) closeSubmenu();
+      else close();
+    } else if (e.key === "ArrowLeft" && submenuEl) {
+      closeSubmenu();
+    } else if (e.key === "ArrowRight" && focus instanceof HTMLElement && focus.dataset.submenu) {
+      void openSubmenu(focus.dataset.submenu);
+    } else if (focusMenuItem(inSubmenu ? submenuEl : menuEl, e.key)) {
+      if (!inSubmenu) activeSubmenuId = null;
+    } else {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  }
 
   onMount(() => {
     // 广播关闭其他可能残留的右键菜单
     window.dispatchEvent(new CustomEvent("liquimod-close-contextmenu"));
     const unregister = registerPopover(onclose);
     notifyPopoverOpened(onclose);
+    trigger = document.activeElement as HTMLElement | null;
+    menuEl?.focus({ preventScroll: true });
 
     const handleClickOutside = (e: MouseEvent) => {
       if (menuEl && !menuEl.contains(e.target as Node)) {
-        onclose();
-      }
-    };
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
         onclose();
       }
     };
@@ -100,7 +136,7 @@
     };
 
     window.addEventListener("pointerdown", handleClickOutside, { capture: true });
-    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown, true);
     window.addEventListener("blur", handleWindowBlur);
     window.addEventListener("resize", onclose);
     window.addEventListener("liquimod-close-contextmenu", handleCloseOther);
@@ -108,7 +144,7 @@
     return () => {
       unregister();
       window.removeEventListener("pointerdown", handleClickOutside, { capture: true });
-      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keydown", handleKeyDown, true);
       window.removeEventListener("blur", handleWindowBlur);
       window.removeEventListener("resize", onclose);
       window.removeEventListener("liquimod-close-contextmenu", handleCloseOther);
@@ -119,10 +155,10 @@
     e.stopPropagation();
     if (item.disabled) return;
     if (item.children && item.children.length > 0) {
-      activeSubmenuId = activeSubmenuId === item.id ? null : item.id;
+      void openSubmenu(item.id);
       return;
     }
-    onclose();
+    close();
     item.action?.();
   }
 </script>
@@ -132,7 +168,7 @@
   role="menu"
   tabindex="-1"
   class="lm-popover lm-context"
-  style="left: {computedX}px; top: {computedY}px; transition: none !important;"
+  onscroll={placeMenu}
   oncontextmenu={(e) => e.preventDefault()}
 >
   {#each items as item (item.id)}
@@ -145,11 +181,14 @@
           role="menuitem"
           class="lm-option lm-context-option"
           class:lm-context-danger={item.danger}
-          disabled={item.disabled}
+          disabled={item.disabled || item.children?.length === 0}
+          aria-haspopup={item.children?.length ? "menu" : undefined}
+          aria-expanded={item.children?.length ? activeSubmenuId === item.id : undefined}
+          data-submenu={item.children?.length ? item.id : undefined}
           title={item.disabled && item.reason ? item.reason : item.label}
           onclick={(e) => handleItemClick(item, e)}
           onmouseenter={() => {
-            if (item.children) activeSubmenuId = item.id;
+            if (!item.disabled && item.children?.length) activeSubmenuId = item.id;
             else activeSubmenuId = null;
           }}
         >
@@ -201,19 +240,17 @@
             role="menu"
             tabindex="-1"
             class="lm-popover lm-context lm-context-sub"
-            class:lm-context-sub-left={submenuPlacement === "left"}
-            style="transition: none !important;"
+            bind:this={submenuEl}
+            aria-label={item.label}
           >
             {#each item.children as sub (sub.id)}
               <button
                 type="button"
                 role="menuitem"
                 class="lm-option lm-context-option"
-                onclick={(e) => {
-                  e.stopPropagation();
-                  onclose();
-                  sub.action?.();
-                }}
+                disabled={sub.disabled}
+                title={sub.disabled && sub.reason ? sub.reason : sub.label}
+                onclick={(e) => handleItemClick(sub, e)}
               >
                 {#if sub.icon}
                   <span class="lm-context-icon">{sub.icon}</span>
@@ -233,6 +270,8 @@
     position: fixed;
     z-index: 50;
     min-width: 190px;
+    width: max-content;
+    outline: none;
     padding: 5px;
     display: flex;
     flex-direction: column;
@@ -279,6 +318,7 @@
   .lm-context-label {
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .lm-context-side {
     display: flex;
@@ -288,13 +328,7 @@
     margin-left: 8px;
     color: var(--lm-sub);
   }
-  .lm-context-sub {
-    top: -5px;
-    left: calc(100% + 4px);
-    min-width: 160px;
-  }
-  .lm-context-sub-left {
-    left: auto;
-    right: calc(100% + 4px);
-  }
+  .lm-context-sub { min-width: 160px; }
+  .lm-context-item:has(:global([data-side=left])) .lm-context-side :global(svg) { transform: rotate(180deg); }
+  .lm-context-option[aria-expanded=true] { background: var(--lm-selected); color: var(--lm-accent); }
 </style>

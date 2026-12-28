@@ -90,14 +90,17 @@ export function elementsForGame(gameId: string | null | undefined): ElementDef[]
   return gameId?.toLowerCase() === "genshin" ? GENSHIN_ELEMENTS : ELEMENTS;
 }
 
-export function elementLabel(id: string | null | undefined): string {
-  if (!id) return "";
+export function elementDefinition(id: string | null | undefined): ElementDef | undefined {
+  if (!id) return;
   const key = id.toLowerCase();
   return (
-    ELEMENTS.find((e) => e.id.toLowerCase() === key)?.label ??
-    GENSHIN_ELEMENTS.find((e) => e.id.toLowerCase() === key)?.label ??
-    id
+    ELEMENTS.find((e) => e.id.toLowerCase() === key) ??
+    GENSHIN_ELEMENTS.find((e) => e.id.toLowerCase() === key)
   );
+}
+
+export function elementLabel(id: string | null | undefined): string {
+  return elementDefinition(id)?.label ?? id ?? "";
 }
 
 /** 武器类型：id 与后端 weapon_type 对应。 */

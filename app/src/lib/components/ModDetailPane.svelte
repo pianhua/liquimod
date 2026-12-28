@@ -9,23 +9,21 @@
     type ModImageDto,
   } from "$lib/api";
   import { toast, toastError } from "$lib/toast.svelte";
-  import { portraitVars } from "$lib/portraits";
-  import OrbitArt from "./OrbitArt.svelte";
+  import ModPreview from "./ModPreview.svelte";
+  import ModLightbox from "./ModLightbox.svelte";
+  import { fmtSize } from "$lib/modFormat";
   import InlineNotice from "./InlineNotice.svelte";
   import Toggle from "./Toggle.svelte";
   import CategoryMenu from "./CategoryMenu.svelte";
   import { open } from "@tauri-apps/plugin-dialog";
   import { pushEscHandler } from "$lib/esc";
   import {
-    IconFolder,
     IconFolderOpen,
     IconTrash,
     IconPencil,
     IconPackage,
     IconClose,
     IconKeyboard,
-    IconLink,
-    IconChevronRight,
     IconUpload,
     IconRefresh,
   } from "$lib/components/icons";
@@ -81,25 +79,37 @@
   let sourceOffline = $derived(isExternal && mod?.source_available === false);
   let switchDisabled = $derived(sourceOffline || disabledReason !== "");
   let switchTitle = $derived(sourceOffline ? "外部源离线" : disabledReason);
-  let failedThumb = $state<string | null>(null);
-  let hasThumb = $derived(Boolean(mod?.thumb) && failedThumb !== mod?.thumb);
 
-  // 🖼️ 现代化大图画廊与 Lightbox 状态
+  let coverRequest = 0;
   let lightboxOpen = $state(false);
   let activeImageIndex = $state(0);
   let activeFallbackImage = $state<string | null>(null);
-  let zoom = $state(1);
-  let pan = $state({ x: 0, y: 0 });
-  let isDragging = $state(false);
-  let dragStart = $state({ x: 0, y: 0 });
-
   let keys = $state<ModKeyBindingDto[]>([]);
   let loadingKeys = $state(false);
   let images = $state<ModImageDto[]>([]);
   let loadingImages = $state(false);
+  let galleryError = $state("");
+  let galleryRequest = 0;
 
   let noteDraft = $state("");
   let savingNote = $state(false);
+
+  async function loadGallery(id: number) {
+    const request = ++galleryRequest;
+    loadingImages = true;
+    galleryError = "";
+    try {
+      const result = await api.getModImages(id);
+      if (request !== galleryRequest || id !== mod?.id) return;
+      images = Array.isArray(result) ? result : [];
+      return images;
+    } catch (error) {
+      if (request !== galleryRequest || id !== mod?.id) return;
+      galleryError = String(error);
+    } finally {
+      if (request === galleryRequest) loadingImages = false;
+    }
+  }
 
   async function selectVariant(value: string | null) {
     if (!mod || busy || variantLocked || value === (mod.active_variant ?? null)) return;
@@ -125,16 +135,22 @@
   // 只以 modId 作为依赖：后台刷新产生同 id 的新对象时不重置正在进行的重命名/确认
   // 回填数据前核对选中 ID，避免晚到的图片/按键响应串到别的 Mod
   let modId = $derived(mod?.id ?? null);
+  let closeButton = $state<HTMLButtonElement>();
+
+  $effect(() => {
+    if (overlay && closeButton) closeButton.focus({ preventScroll: true });
+  });
   $effect(() => {
     const id = modId;
     let active = true;
     confirming = false;
     renaming = false;
+    coverRequest++;
     lightboxOpen = false;
     activeFallbackImage = null;
-    failedThumb = null;
     keys = [];
     images = [];
+    galleryError = "";
     untrack(() => {
       noteDraft = mod?.note || "";
     });
@@ -157,30 +173,12 @@
         if (active) loadingKeys = false;
       });
 
-    loadingImages = true;
-    api.getModImages(id)
-      .then((res) => {
-        if (active) images = Array.isArray(res) ? res : [];
-      })
-      .catch(() => {
-        if (active) images = [];
-      })
-      .finally(() => {
-        if (active) loadingImages = false;
-      });
+    void loadGallery(id);
 
     return () => {
       active = false;
+      galleryRequest++;
     };
-  });
-
-  $effect(() => {
-    if (lightboxOpen) {
-      return pushEscHandler(() => {
-        lightboxOpen = false;
-        return true;
-      });
-    }
   });
 
   $effect(() => {
@@ -200,14 +198,6 @@
       });
     }
   });
-
-  function fmtSize(b: number): string {
-    if (b < 0) return "—";
-    if (b < 1024) return `${b} B`;
-    if (b < 1024 * 1024) return `${(b / 1024).toFixed(0)} KB`;
-    if (b < 1024 * 1024 * 1024) return `${(b / 1024 / 1024).toFixed(1)} MB`;
-    return `${(b / 1024 / 1024 / 1024).toFixed(2)} GB`;
-  }
 
   function fmtDate(ts: number): string {
     const d = new Date(ts * 1000);
@@ -250,6 +240,7 @@
   }
 
   function onInputKeydown(e: KeyboardEvent) {
+    if (e.isComposing) return;
     if (e.key === "Enter") {
       e.preventDefault();
       e.stopPropagation();
@@ -303,10 +294,11 @@
       busy = true;
       const newThumb = await api.setModCustomCover(targetId, selected);
       if (mod?.id !== targetId) return;
-      if (newThumb) onmodchange?.(targetId, { thumb: newThumb });
-      const updatedImgs = await api.getModImages(targetId);
+      onmodchange?.(targetId, { thumb: newThumb });
+      const updatedImgs = await loadGallery(targetId);
       if (mod?.id !== targetId) return;
-      images = updatedImgs;
+      const cover = updatedImgs?.find((image) => image.is_cover);
+      if (cover) onmodchange?.(targetId, { cover_image: cover.relative_path });
       toast("已更换 Mod 封面");
     } catch (e) {
       if (mod?.id === targetId) toastError(String(e));
@@ -326,10 +318,9 @@
     try {
       const newThumb = await api.setModCoverFromInternal(targetId, img.relative_path);
       if (mod?.id !== targetId) return;
-      if (newThumb) onmodchange?.(targetId, { thumb: newThumb });
-      const updatedImgs = await api.getModImages(targetId);
+      onmodchange?.(targetId, { thumb: newThumb, cover_image: img.relative_path });
+      await loadGallery(targetId);
       if (mod?.id !== targetId) return;
-      images = updatedImgs;
       toast(`已将「${img.filename}」设为 Mod 封面`);
     } catch (e) {
       if (mod?.id === targetId) toastError(String(e));
@@ -349,10 +340,9 @@
     try {
       const newThumb = await api.resetModCover(targetId);
       if (mod?.id !== targetId) return;
-      onmodchange?.(targetId, { thumb: newThumb });
-      const updatedImgs = await api.getModImages(targetId);
+      onmodchange?.(targetId, { thumb: newThumb, cover_image: null });
+      await loadGallery(targetId);
       if (mod?.id !== targetId) return;
-      images = updatedImgs;
       toast("已恢复 Mod 默认封面");
     } catch (e) {
       if (mod?.id === targetId) toastError(String(e));
@@ -363,153 +353,32 @@
 
   async function openCoverLightbox() {
     if (!mod) return;
-    const targetId = mod.id;
-    zoom = 1;
-    pan = { x: 0, y: 0 };
-    if (images.length > 0) {
-      const coverIdx = images.findIndex((img) => img.is_cover);
-      activeImageIndex = coverIdx >= 0 ? coverIdx : 0;
-      activeFallbackImage = null;
-      lightboxOpen = true;
+    if (images.length) {
+      openLightboxByIndex(Math.max(0, images.findIndex((img) => img.is_cover)));
       return;
     }
-    try {
-      const hdCover = await api.getModCoverImage(targetId);
-      if (mod?.id !== targetId) return;
-      activeFallbackImage = hdCover || mod.thumb || null;
-    } catch {
-      if (mod?.id !== targetId) return;
-      activeFallbackImage = mod?.thumb ?? null;
+    const target = mod.id;
+    const request = ++coverRequest;
+    const cover = await api.getModCoverImage(target).catch(() => null);
+    if (mod?.id !== target || request !== coverRequest) return;
+    if (images.length) {
+      openLightboxByIndex(Math.max(0, images.findIndex((img) => img.is_cover)));
+      return;
     }
-    if (mod?.id === targetId) lightboxOpen = true;
+    activeImageIndex = 0;
+    activeFallbackImage = cover || mod.thumb;
+    lightboxOpen = Boolean(activeFallbackImage);
   }
 
   function openLightboxByIndex(idx: number) {
+    coverRequest++;
     activeImageIndex = idx;
     activeFallbackImage = null;
-    zoom = 1;
-    pan = { x: 0, y: 0 };
     lightboxOpen = true;
-  }
-
-  function nextImage() {
-    if (images.length <= 1) return;
-    activeImageIndex = (activeImageIndex + 1) % images.length;
-    zoom = 1;
-    pan = { x: 0, y: 0 };
-  }
-
-  function prevImage() {
-    if (images.length <= 1) return;
-    activeImageIndex = (activeImageIndex - 1 + images.length) % images.length;
-    zoom = 1;
-    pan = { x: 0, y: 0 };
-  }
-
-  function handleWheel(e: WheelEvent) {
-    e.preventDefault();
-    const delta = e.deltaY < 0 ? 0.15 : -0.15;
-    const nextZoom = Math.min(5, Math.max(0.5, zoom + delta));
-    zoom = nextZoom;
-    if (zoom <= 1) {
-      pan = { x: 0, y: 0 };
-    }
-  }
-
-  function handleDblClick() {
-    if (zoom === 1) {
-      zoom = 2;
-    } else {
-      zoom = 1;
-      pan = { x: 0, y: 0 };
-    }
-  }
-
-  let rafId: number | null = null;
-
-  function handleMouseDown(e: MouseEvent) {
-    if (e.button !== 0) return;
-    if (zoom > 1) {
-      isDragging = true;
-      dragStart = { x: e.clientX - pan.x, y: e.clientY - pan.y };
-
-      const onGlobalMouseMove = (moveEvent: MouseEvent) => {
-        if (!isDragging) return;
-        if (rafId !== null) cancelAnimationFrame(rafId);
-        rafId = requestAnimationFrame(() => {
-          pan = {
-            x: moveEvent.clientX - dragStart.x,
-            y: moveEvent.clientY - dragStart.y,
-          };
-        });
-      };
-
-      const onGlobalMouseUp = () => {
-        if (rafId !== null) cancelAnimationFrame(rafId);
-        isDragging = false;
-        window.removeEventListener("mousemove", onGlobalMouseMove);
-        window.removeEventListener("mouseup", onGlobalMouseUp);
-      };
-
-      window.addEventListener("mousemove", onGlobalMouseMove, { passive: true });
-      window.addEventListener("mouseup", onGlobalMouseUp, { once: true });
-    }
-  }
-
-  function handleLightboxKeydown(e: KeyboardEvent) {
-    if (!lightboxOpen) return;
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      e.stopImmediatePropagation();
-      lightboxOpen = false;
-      return;
-    }
-    if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
-      e.preventDefault();
-      e.stopPropagation();
-      nextImage();
-    } else if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
-      e.preventDefault();
-      e.stopPropagation();
-      prevImage();
-    } else if (e.key === "+" || e.key === "=") {
-      e.preventDefault();
-      e.stopPropagation();
-      zoom = Math.min(5, zoom + 0.25);
-    } else if (e.key === "-") {
-      e.preventDefault();
-      e.stopPropagation();
-      zoom = Math.max(0.5, zoom - 0.25);
-      if (zoom <= 1) pan = { x: 0, y: 0 };
-    } else if (e.key === "0") {
-      e.preventDefault();
-      e.stopPropagation();
-      zoom = 1;
-      pan = { x: 0, y: 0 };
-    }
-  }
-
-  function portal(node: HTMLElement) {
-    document.body.appendChild(node);
-    return {
-      destroy() {
-        if (node.parentNode) {
-          node.parentNode.removeChild(node);
-        }
-      },
-    };
   }
 
   function focusOn(el: HTMLElement) {
     el.focus();
-  }
-
-  function handleSpotlightMove(e: MouseEvent) {
-    const el = e.currentTarget as HTMLElement;
-    const rect = el.getBoundingClientRect();
-    el.style.setProperty("--spotlight-x", `${((e.clientX - rect.left) / rect.width) * 100}%`);
-    el.style.setProperty("--spotlight-y", `${((e.clientY - rect.top) / rect.height) * 100}%`);
   }
 
   async function saveNote() {
@@ -534,16 +403,7 @@
     const c = categories.find((x) => x.id === mod.category_id);
     return c ? c.name : "未分类";
   });
-
-  let currentActiveImage = $derived.by(() => {
-    if (images.length > 0 && activeImageIndex < images.length) {
-      return images[activeImageIndex];
-    }
-    return null;
-  });
 </script>
-
-<svelte:window onkeydown={handleLightboxKeydown} />
 
 <div
   class="lm-inspector"
@@ -554,37 +414,20 @@
     {#if onclose}
       <div class="lm-caption">
         <h2>Mod 详情</h2>
-        <button type="button" class="lm-icon" title="关闭详情" aria-label="关闭详情" onclick={onclose}>
+        <button bind:this={closeButton} type="button" class="lm-icon" title="关闭详情" aria-label="关闭详情" onclick={onclose}>
           <IconClose size={15} />
         </button>
       </div>
     {/if}
 
     <div class="lm-info">
-      {#if hasThumb}
-        <button type="button" class="lm-zoom" aria-label="放大预览" title="放大预览" onclick={openCoverLightbox}>
-          <div class="lm-art" style={portraitVars(character?.image)}>
-            <OrbitArt id={`lm-info-sky-${mod.id}`} />
-            <span class="lm-cameo">
-              <img
-                src={mod.thumb}
-                alt={mod.name}
-                draggable="false"
-                onerror={() => (failedThumb = mod.thumb)}
-              />
-            </span>
-          </div>
-        </button>
-      {:else}
-        <div class="lm-art lm-noart lm-info-noart" style={portraitVars(character?.image)}>
-          {#if isExternal}
-            <IconLink size={22} />
-          {:else}
-            <IconFolder size={22} />
-          {/if}
-          <span>暂无预览图</span>
-        </div>
-      {/if}
+      <ModPreview
+        thumb={mod.thumb}
+        name={mod.name}
+        characterImage={character?.image}
+        external={isExternal}
+        onzoom={openCoverLightbox}
+      />
 
       <div class="lm-modname">
         {#if renaming}
@@ -660,7 +503,7 @@
         <section>
           <h3>
             <span>外观变体</span>
-            <small>{variantLocked ? "游戏运行期间不可切换" : isExternal ? "外部只读" : mod.enabled ? "禁用后可切换" : `${mod.variants.length} 个选项`}</small>
+            <small>{mod.variants.length} 个选项</small>
           </h3>
           <div class="lm-choices flex-wrap" role="group" aria-label="选择 Mod 变体">
             {#each mod.variants as variant}
@@ -744,7 +587,7 @@
           placeholder="添加作者、来源或使用说明…"
           onblur={saveNote}
           onkeydown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (!e.isComposing && e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               saveNote();
               (e.target as HTMLElement).blur();
@@ -761,36 +604,34 @@
         {#if images.length > 0}
           <div class="lm-gallerygrid">
             {#each images as img, i (img.relative_path || `${img.filename}_${i}`)}
-              <div
-                class="lm-thumb group/img"
-                role="button"
-                tabindex="0"
-                title={`${img.filename}${img.width && img.height ? ` (${img.width}×${img.height})` : ""} - 点击放大查看`}
-                onclick={() => openLightboxByIndex(i)}
-                onkeydown={(e) => (e.key === "Enter" || e.key === " ") && openLightboxByIndex(i)}
-              >
-                <img src={img.data_url} alt={img.filename} draggable="false" />
-                {#if img.is_cover}<span class="lm-thumbcover">★ 封面</span>{/if}
-                <div class="lm-thumbhover">
+              <div class="lm-thumb">
+                <button
+                  class="lm-thumb-open"
+                  type="button"
+                  aria-label={`预览 ${img.filename}`}
+                  title={`${img.filename}${img.width && img.height ? ` (${img.width}×${img.height})` : ""} · 放大预览`}
+                  onclick={() => openLightboxByIndex(i)}
+                >
+                  <img src={img.data_url} alt="" draggable="false" loading="lazy" />
+                  {#if img.is_cover}<span class="lm-thumbcover">★ 封面</span>{/if}
                   <span class="lm-thumbname">{img.filename}</span>
-                  {#if !img.is_cover && !isExternal}
-                    <button
-                      type="button"
-                      class="lm-thumbset"
-                      onclick={(e) => {
-                        e.stopPropagation();
-                        setCoverFromGallery(img);
-                      }}
-                    >
-                      设为封面
-                    </button>
-                  {/if}
-                </div>
+                </button>
+                {#if !img.is_cover && !isExternal}
+                  <button type="button" class="lm-thumbset" disabled={busy} onclick={() => setCoverFromGallery(img)}>
+                    设为封面
+                  </button>
+                {/if}
               </div>
             {/each}
           </div>
-        {:else if !loadingImages}
+        {:else if !loadingImages && !galleryError}
           <p class="lm-hint">该 Mod 目录内暂无其他图片</p>
+        {/if}
+        {#if galleryError}
+          <div class="gallery-error" role="status">
+            <span title={galleryError}>图集加载失败</span>
+            <button type="button" class="lm-outline" onclick={() => mod && loadGallery(mod.id)}>重试加载图集</button>
+          </div>
         {/if}
         <div class="flex flex-wrap items-center gap-2 mt-2.5">
           <button type="button" class="lm-outline" title="从本地选择图片更换封面" disabled={isExternal || busy} onclick={pickCustomCover}>
@@ -846,197 +687,19 @@
     </div>
   {/if}
 </div>
-<!-- 🌟 现代专业级画廊 Lightbox 查看器（纯暗房影院模式，亮/暗主题完全一致） -->
-{#if lightboxOpen}
-  {@const currentImg = currentActiveImage}
-  {@const imgSrc = currentImg ? currentImg.data_url : activeFallbackImage}
-  {#if imgSrc}
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-    <div
-      use:portal
-      class="fixed inset-0 w-screen h-screen z-[9999] bg-neutral-950/95 backdrop-blur-2xl flex flex-col justify-between select-none overflow-hidden"
-      role="dialog"
-      aria-modal="true"
-      tabindex="-1"
-    >
-      <!-- 1. 顶部悬浮工具栏 -->
-      <div class="relative z-30 flex items-center justify-between p-4 px-6 bg-gradient-to-b from-black/90 via-black/50 to-transparent">
-        <!-- 左侧信息区 -->
-        <div class="flex items-center gap-3 text-white">
-          {#if images.length > 1}
-            <span class="px-2.5 py-1 radius-pill text-xs font-mono font-bold bg-white/15 backdrop-blur-md text-white border border-white/10">
-              {activeImageIndex + 1} / {images.length}
-            </span>
-          {/if}
-          <div class="flex flex-col">
-            <span class="text-sm font-semibold truncate max-w-[280px] sm:max-w-md text-white" title={currentImg?.filename || mod?.name}>
-              {currentImg?.filename || mod?.name}
-            </span>
-            <div class="flex items-center gap-2 text-[11px] text-white/70">
-              {#if currentImg?.width && currentImg?.height}
-                <span>{currentImg.width} × {currentImg.height}</span>
-                <span>•</span>
-              {/if}
-              {#if currentImg?.size_bytes}
-                <span>{fmtSize(currentImg.size_bytes)}</span>
-              {/if}
-              {#if currentImg?.is_cover}
-                <span class="text-amber-400 font-bold">★ 当前封面</span>
-              {/if}
-            </div>
-          </div>
-        </div>
 
-        <!-- 中间缩放控制 -->
-        <div class="hidden md:flex items-center gap-1 bg-neutral-900/90 border border-white/15 px-2 py-1 radius-pill shadow-xl text-white">
-          <button
-            class="w-7 h-7 grid place-items-center text-white/80 hover:text-white hover:bg-white/15 rounded cursor-pointer transition-colors"
-            title="缩小 (-)"
-            onclick={() => {
-              zoom = Math.max(0.5, zoom - 0.25);
-              if (zoom <= 1) pan = { x: 0, y: 0 };
-            }}
-          >
-            -
-          </button>
-          <button
-            class="px-2 h-7 text-xs font-mono text-white/90 hover:text-white hover:bg-white/15 rounded cursor-pointer transition-colors"
-            title="双击图片也可快速缩放"
-            onclick={handleDblClick}
-          >
-            {Math.round(zoom * 100)}%
-          </button>
-          <button
-            class="w-7 h-7 grid place-items-center text-white/80 hover:text-white hover:bg-white/15 rounded cursor-pointer transition-colors"
-            title="放大 (+)"
-            onclick={() => (zoom = Math.min(5, zoom + 0.25))}
-          >
-            +
-          </button>
-          <button
-            class="px-2 h-7 text-xs text-white/80 hover:text-white hover:bg-white/15 rounded cursor-pointer transition-colors"
-            title="重置缩放 (0)"
-            onclick={() => {
-              zoom = 1;
-              pan = { x: 0, y: 0 };
-            }}
-          >
-            复位
-          </button>
-        </div>
-
-        <!-- 右侧操作栏 -->
-        <div class="flex items-center gap-2">
-          {#if currentImg && !currentImg.is_cover && !isExternal}
-            <button
-              class="h-8 px-3.5 radius-pill text-xs font-semibold bg-white text-black hover:bg-white/90 cursor-pointer flex items-center gap-1 shadow-lg transition-transform hover:scale-105"
-              onclick={() => setCoverFromGallery(currentImg)}
-            >
-              ★ 设为封面
-            </button>
-          {:else if mod?.cover_image && !isExternal}
-            <button
-              class="h-8 px-3.5 radius-pill text-xs font-medium bg-neutral-900/90 border border-white/15 text-white hover:bg-neutral-800 cursor-pointer flex items-center gap-1 transition-transform hover:scale-105"
-              onclick={resetCover}
-            >
-              ↺ 恢复默认
-            </button>
-          {/if}
-
-          <button
-            class="w-8 h-8 radius-pill bg-neutral-900/90 border border-white/15 grid place-items-center text-white/80 hover:text-white hover:bg-neutral-800 cursor-pointer transition-transform hover:scale-105"
-            title="在文件夹中打开此 Mod"
-            onclick={openModFolder}
-          >
-            <IconFolderOpen size={14} />
-          </button>
-
-          <button
-            class="w-8 h-8 radius-pill bg-neutral-900/90 border border-white/15 grid place-items-center text-white/90 hover:text-red-400 hover:bg-neutral-800 cursor-pointer transition-transform hover:scale-105"
-            title="关闭 (Esc)"
-            onclick={() => (lightboxOpen = false)}
-          >
-            <IconClose size={13} />
-          </button>
-        </div>
-      </div>
-
-      <!-- 2. 中间大图展示区（支持左右切换、滚轮无级缩放、双击与拖拽） -->
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div
-        class="relative flex-1 flex items-center justify-center overflow-hidden p-6 select-none"
-        onwheel={handleWheel}
-        onmousedown={handleMouseDown}
-        ondblclick={handleDblClick}
-        style="cursor: {zoom > 1 ? (isDragging ? 'grabbing' : 'grab') : 'zoom-in'}"
-      >
-        <!-- 左右翻页大箭头按钮 -->
-        {#if images.length > 1}
-          <button
-            class="absolute left-6 z-30 w-12 h-12 radius-pill bg-neutral-900/90 border border-white/15 text-white hover:bg-neutral-800 hover:scale-110 active:scale-95 transition-all grid place-items-center cursor-pointer shadow-2xl"
-            title="上一张 (← 或 A)"
-            onclick={(e) => {
-              e.stopPropagation();
-              prevImage();
-            }}
-          >
-            <IconChevronRight size={20} class="rotate-180" />
-          </button>
-
-          <button
-            class="absolute right-6 z-30 w-12 h-12 radius-pill bg-neutral-900/90 border border-white/15 text-white hover:bg-neutral-800 hover:scale-110 active:scale-95 transition-all grid place-items-center cursor-pointer shadow-2xl"
-            title="下一张 (→ 或 D)"
-            onclick={(e) => {
-              e.stopPropagation();
-              nextImage();
-            }}
-          >
-            <IconChevronRight size={20} />
-          </button>
-        {/if}
-
-        <!-- 背景极光氛围漫反射 -->
-        <img
-          src={imgSrc}
-          alt=""
-          class="absolute inset-0 w-full h-full object-cover blur-3xl scale-125 opacity-25 pointer-events-none"
-          draggable="false"
-        />
-
-        <!-- 高清图像主体（自适应竖屏与横屏） -->
-        <img
-          src={imgSrc}
-          alt={currentImg?.filename || "大图预览"}
-          class="relative max-w-[92vw] max-h-[82vh] object-contain rounded-lg drop-shadow-2xl pointer-events-none select-none will-change-transform z-10"
-          style="transform: translate3d({pan.x}px, {pan.y}px, 0) scale({zoom}); transform-origin: center center; transition: {isDragging ? 'none' : 'transform 0.15s cubic-bezier(0.2, 0, 0, 1)'};"
-          draggable="false"
-        />
-      </div>
-
-      <!-- 3. 底部图集缩略图导航条（Strip） -->
-      {#if images.length > 1}
-        <div class="relative z-30 p-3 px-6 bg-gradient-to-t from-black/90 via-black/50 to-transparent flex items-center justify-center">
-          <div class="flex items-center gap-2 overflow-x-auto max-w-4xl p-1.5 radius-pill bg-neutral-900/90 border border-white/15 shadow-xl">
-            {#each images as thumbImg, idx (thumbImg.relative_path || idx)}
-              <button
-                class="relative w-12 h-12 radius-card overflow-hidden shrink-0 cursor-pointer transition-all hover:scale-105"
-                style={idx === activeImageIndex
-                  ? "box-shadow: 0 0 0 2px var(--accent), 0 0 12px var(--accent); opacity: 1;"
-                  : "opacity: 0.45;"}
-                title={thumbImg.filename}
-                onclick={() => openLightboxByIndex(idx)}
-              >
-                <img src={thumbImg.data_url} alt="" class="w-full h-full object-cover" />
-                {#if thumbImg.is_cover}
-                  <span class="absolute top-0.5 right-0.5 text-[8px] text-amber-400 font-bold">★</span>
-                {/if}
-              </button>
-            {/each}
-          </div>
-        </div>
-      {/if}
-    </div>
-  {/if}
+{#if lightboxOpen && mod}
+  <ModLightbox
+    {mod}
+    {images}
+    initialIndex={activeImageIndex}
+    fallback={activeFallbackImage}
+    {busy}
+    onopen={openModFolder}
+    oncover={setCoverFromGallery}
+    onreset={resetCover}
+    onclose={() => (lightboxOpen = false)}
+  />
 {/if}
 
 <style>
@@ -1045,10 +708,6 @@
   }
   .lm-inspector:not(.lm-overlay) {
     max-width: calc(100% - 280px);
-  }
-  .lm-info-noart {
-    margin-bottom: 14px;
-    padding: 26px 0;
   }
   .lm-info-notice {
     margin-top: 12px;
@@ -1109,9 +768,17 @@
     gap: 4px;
     flex: none;
   }
+  .gallery-error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--lm-warn);
+  }
   .lm-gallerygrid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
     gap: 8px;
   }
   .lm-thumb {
@@ -1140,37 +807,37 @@
     background: var(--lm-warn);
     color: var(--lm-canvas);
   }
-  .lm-thumbhover {
+  .lm-thumb-open { width: 100%; height: 100%; border-radius: inherit; }
+  .lm-thumb-open:focus-visible { outline-offset: -3px; }
+  .lm-thumbname, .lm-thumbset {
     position: absolute;
-    inset: 0;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    padding: 4px;
-    background: #000a;
+    left: 5px;
+    right: 5px;
     opacity: 0;
-    transition: opacity 0.14s;
+    transition: opacity .14s;
   }
-  .lm-thumb:hover .lm-thumbhover,
-  .lm-thumb:focus-within .lm-thumbhover {
-    opacity: 1;
-  }
+  .lm-thumb:is(:hover, :focus-within) :is(.lm-thumbname, .lm-thumbset) { opacity: 1; }
+  .lm-thumb:is(:hover, :focus-within) img { filter: brightness(.4); }
+  .lm-thumb:is(:hover, :focus-within) .lm-thumbcover { opacity: 0; }
   .lm-thumbname {
-    font-size: 9px;
+    top: 5px;
+    font-size: 11px;
+    text-align: left;
     color: white;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .lm-thumbset {
-    align-self: flex-end;
-    font-size: 9px;
-    padding: 2px 6px;
-    border-radius: 99px;
-    background: white;
-    color: #111;
-    font-weight: 600;
+    bottom: 5px;
+    padding: 4px;
+    border-radius: 6px;
+    font-size: 11px;
+    color: #101a28;
+    background: #ffffffed;
+    pointer-events: none;
   }
+  .lm-thumb:is(:hover, :focus-within) .lm-thumbset { pointer-events: auto; }
   .lm-confirm {
     flex-direction: column;
     align-items: stretch;

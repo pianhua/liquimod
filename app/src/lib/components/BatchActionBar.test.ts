@@ -16,7 +16,7 @@ function baseProps(over = {}) {
     onDisableAll: vi.fn(),
     onMoveCategory: vi.fn(),
     onReassignCharacter: vi.fn(),
-    onUninstallAll: vi.fn(),
+    onRequestUninstall: vi.fn(),
     onClearSelection: vi.fn(),
     ...over,
   };
@@ -66,17 +66,28 @@ describe("BatchActionBar", () => {
     expect(screen.queryByRole("menu", { name: "批量移动到分类" })).toBeNull();
   });
 
-  it("卸载需要二次确认，可取消", async () => {
-    const onUninstallAll = vi.fn();
-    render(BatchActionBar, { props: baseProps({ onUninstallAll }) });
+  it("只向父级请求确认，由父级区分外部连接与托管文件", async () => {
+    const onRequestUninstall = vi.fn();
+    render(BatchActionBar, { props: baseProps({ onRequestUninstall, uninstallLabel: "断开" }) });
+    await fireEvent.click(screen.getByRole("button", { name: "断开" }));
+    expect(onRequestUninstall).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "确定" })).toBeNull();
+  });
 
-    await fireEvent.click(screen.getByText("卸载"));
-    expect(screen.getByText(/确认卸载3项/)).toBeTruthy();
-    await fireEvent.click(screen.getByText("取消"));
-    expect(onUninstallAll).not.toHaveBeenCalled();
-    await fireEvent.click(screen.getByText("卸载"));
-    await fireEvent.click(screen.getByText("确定"));
-    expect(onUninstallAll).toHaveBeenCalledTimes(1);
+  it("方向键和 Home / End 只在可用操作之间移动", async () => {
+    render(BatchActionBar, { props: baseProps({ enableReason: "外部源离线", destructiveLocked: true }) });
+    const disable = screen.getByRole("button", { name: "禁用" });
+    const category = screen.getByRole("button", { name: "分类" });
+    const clear = screen.getByTitle(/取消选择/);
+    disable.focus();
+    await fireEvent.keyDown(disable, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(category);
+    await fireEvent.keyDown(category, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(clear);
+    await fireEvent.keyDown(clear, { key: "Home" });
+    expect(document.activeElement).toBe(disable);
+    await fireEvent.keyDown(disable, { key: "End" });
+    expect(document.activeElement).toBe(clear);
   });
 
   it("游戏运行期间禁用换角色与卸载并提示原因", () => {

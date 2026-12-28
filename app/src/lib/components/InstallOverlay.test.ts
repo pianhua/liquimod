@@ -115,6 +115,60 @@ describe("InstallOverlay", () => {
     expect(screen.getByRole("button", { name: "安装" })).toBeTruthy();
   });
 
+  it("角色支持名称和拼音搜索，筛选变化后仍显示实际安装目标", async () => {
+    const install = vi.spyOn(api, "installMod").mockResolvedValue({
+      status: "installed", mod_id: 44, name: "Summer", character: "Firefly", warnings: [],
+    });
+    const j = job({ stage: "pick-category" });
+    render(InstallOverlay, {
+      props: baseProps({
+        jobs: [j],
+        characters: [
+          { ...characters[0], display_name: "流萤", keys: ["liuying"] },
+          { ...characters[0], internal_name: "Kafka", display_name: "卡芙卡" },
+        ],
+      }),
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "角色" }));
+    const submit = screen.getByRole("button", { name: "安装" });
+    expect(submit).toBeDisabled();
+    const search = screen.getByRole("searchbox", { name: "搜索角色" });
+    expect(screen.getByText("2 位")).toBeVisible();
+    await fireEvent.input(search, { target: { value: "LIUY" } });
+    expect(screen.getByText("1 位")).toBeVisible();
+    expect(screen.queryByText("卡芙卡")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "流萤" }));
+    await fireEvent.input(search, { target: { value: "其他名字" } });
+    expect(screen.getByText("没有匹配的角色")).toBeVisible();
+    expect(screen.getByText("安装到 · 流萤")).toBeVisible();
+    await fireEvent.keyDown(search, { key: "Escape" });
+    expect(screen.getByText("卡芙卡")).toBeVisible();
+    await fireEvent.click(submit);
+    expect(install).toHaveBeenCalledWith("C:/dl/Cool.zip", "Firefly", null);
+    install.mockRestore();
+  });
+
+  it("多个导入任务独立选择，游戏运行时保留选择并锁定安装", async () => {
+    const jobs = [job({ stage: "pick-category" }), job({
+      id: 2, fileName: "Other.zip", path: "C:/dl/Other.zip", stage: "pick-category",
+    })];
+    const { rerender } = render(InstallOverlay, { props: baseProps({ jobs }) });
+    const install = () => screen.getAllByRole("button", { name: "安装" });
+    await fireEvent.click(screen.getAllByRole("button", { name: "角色" })[0]);
+    await fireEvent.click(screen.getByRole("button", { name: "Firefly" }));
+    expect(install()[0]).toBeEnabled();
+    expect(install()[1]).toBeDisabled();
+    await fireEvent.click(screen.getAllByRole("button", { name: "场景" })[1]);
+    await rerender({ gameRunning: true });
+    for (const button of install()) expect(button).toBeDisabled();
+    expect(screen.getByText("安装到 · Firefly")).toBeVisible();
+    expect(screen.getByText("安装到 · 场景")).toBeVisible();
+    await rerender({ jobs: [jobs[1]], gameRunning: false });
+    expect(install()).toHaveLength(1);
+    expect(install()[0]).toBeEnabled();
+    expect(screen.getByText("安装到 · 场景")).toBeVisible();
+  });
+
   it("weapon scope lists searchable weapons and installs to picked weapon", async () => {
     const installSpy = vi.spyOn(api, "installMod").mockResolvedValue({
       status: "installed",
@@ -150,7 +204,10 @@ describe("InstallOverlay", () => {
     });
     const j = job({ stage: "pick-category" });
     render(InstallOverlay, {
-      props: baseProps({ jobs: [j], characters, categories: genshinCategories, weapons }),
+      props: baseProps({
+        jobs: [j], characters, categories: genshinCategories,
+        weapons: [...weapons, { ...weapons[0], internal_name: "others", display_name: "未归属武器 / 通用" }],
+      }),
     });
     await fireEvent.click(screen.getByRole("button", { name: "武器" }));
     expect(screen.getByRole("button", { name: "未归属武器 / 通用" }).getAttribute("aria-pressed")).toBe("true");

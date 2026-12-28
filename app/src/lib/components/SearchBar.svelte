@@ -23,8 +23,9 @@
     autocomplete="off"
     {placeholder}
     aria-label={label ?? placeholder}
+    aria-keyshortcuts="Control+f"
     onkeydown={(e) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.isComposing) return;
       if (value) {
         value = "";
         e.stopPropagation();

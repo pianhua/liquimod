@@ -25,6 +25,39 @@ export function viewKey(v: View): string {
   }
 }
 
+export function isExternalOffline(mod: Pick<ModDto, "storage_kind" | "source_available">): boolean {
+  return mod.storage_kind === "external" && mod.source_available === false;
+}
+
+/** 列表、右键菜单和工具栏共享目标集合。离线检查只限制批量启用，批量禁用沿用原有入口。 */
+export function planModToggle(
+  mods: ModDto[],
+  enable: boolean,
+  configured: boolean,
+  pending: ReadonlySet<number>,
+) {
+  const targets: ModDto[] = [];
+  let offline = 0;
+  let busy = 0;
+  for (const mod of mods) {
+    if (mod.enabled === enable) continue;
+    if (enable && isExternalOffline(mod)) offline++;
+    else if (pending.has(mod.id)) busy++;
+    else targets.push(mod);
+  }
+  const skips: string[] = [];
+  if (offline) skips.push(`${offline} 个离线来源`);
+  if (busy) skips.push(`${busy} 个处理中`);
+  let reason = "";
+  if (enable && !configured) reason = "请先配置 Mods 目录";
+  else if (!targets.length) {
+    if (busy) reason = "正在处理所选 Mod";
+    else if (offline) reason = "外部源离线";
+    else reason = enable ? "当前没有可启用的 Mod" : "当前没有可禁用的 Mod";
+  }
+  return { targets: reason ? [] : targets, reason, skipped: skips.length ? `跳过 ${skips.join("、")}` : "" };
+}
+
 export function filterMods(
   mods: ModDto[],
   query: string,

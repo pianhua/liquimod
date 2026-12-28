@@ -38,6 +38,7 @@ export interface SearchResult {
   meta: string;
   tone?: "accent" | "warn";
   icon: SearchIconKey;
+  image?: string | null;
   activation: SearchActivation;
 }
 
@@ -133,6 +134,7 @@ export function buildSearchResults(args: {
         meta: c.total > 0 ? `${c.enabled}/${c.total} 已启用` : "暂无 Mod",
         tone: c.enabled > 0 ? "accent" : undefined,
         icon: "character",
+        image: c.image,
         activation: {
           kind: "navigate",
           view: { kind: "character", name: c.internal_name, display: c.display_name },
@@ -160,6 +162,7 @@ export function buildSearchResults(args: {
         meta: w.total > 0 ? `${w.enabled}/${w.total} 已启用` : "暂无 Mod",
         tone: w.enabled > 0 ? "accent" : undefined,
         icon: "weapon",
+        image: w.image,
         activation: {
           kind: "navigate",
           view: {

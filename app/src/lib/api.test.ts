@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  api,
   clearCharacterImageCache,
   filterCharacters,
   filterWeapons,
@@ -49,6 +50,28 @@ describe("portraitUrl", () => {
 });
 
 describe("resolveCharacterImage", () => {
+  it("同一图鉴只读一次，清理前的结果不能覆盖新请求", async () => {
+    clearCharacterImageCache();
+    let resolveOld!: (url: string) => void;
+    const reader = vi.spyOn(api, "getCharacterImageData")
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }))
+      .mockResolvedValueOnce("new");
+    try {
+      const old = resolveCharacterImage("hero.png", "Honkai");
+      const shared = resolveCharacterImage("hero.png", "hsr");
+      expect(reader).toHaveBeenCalledTimes(1);
+      clearCharacterImageCache();
+      expect(await resolveCharacterImage("hero.png")).toBe("new");
+      resolveOld("old");
+      expect(await Promise.all([old, shared])).toEqual(["old", "old"]);
+      expect(getCachedCharacterImage("hero.png")).toBe("new");
+      expect(reader).toHaveBeenCalledTimes(2);
+    } finally {
+      reader.mockRestore();
+      clearCharacterImageCache();
+    }
+  });
+
   it("无图片名返回对应游戏兜底地址", async () => {
     expect(await resolveCharacterImage("", "Honkai")).toBe("/hsr/images/Others.png");
     expect(await resolveCharacterImage("", "Genshin", "weapon")).toBe("");

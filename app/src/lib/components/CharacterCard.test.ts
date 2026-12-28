@@ -1,7 +1,7 @@
-import { render, screen, fireEvent } from "@testing-library/svelte";
+import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import CharacterCard from "./CharacterCard.svelte";
-import type { CharacterSummary } from "$lib/api";
+import { api, clearCharacterImageCache, type CharacterSummary } from "$lib/api";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -10,6 +10,76 @@ function c(enabled: number, total = 3, over: Partial<CharacterSummary> = {}): Ch
 }
 
 describe("CharacterCard", () => {
+  it("多张立绘共享可见范围观察器，离屏和已卸载的卡片不会读取本地数据", async () => {
+    clearCharacterImageCache();
+    const reader = vi.spyOn(api, "getCharacterImageData").mockResolvedValue("custom.png");
+    const onObserve = vi.fn();
+    const unobserve = vi.fn();
+    const disconnect = vi.fn();
+    let notify: (target: Element, visible: boolean) => void;
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(callback: (entries: Partial<IntersectionObserverEntry>[]) => void) {
+        notify = (target, isIntersecting) => callback([{ target, isIntersecting }]);
+      }
+      observe = onObserve;
+      unobserve = unobserve;
+      disconnect = disconnect;
+    });
+    const card = (image: string) => render(CharacterCard, {
+      props: { character: c(0, 0, { image }), onclick: vi.fn() },
+    });
+    const first = card("near.png");
+    const last = card("far.png");
+    try {
+      await waitFor(() => expect(onObserve).toHaveBeenCalledTimes(2));
+      const near = first.container.querySelector("img")!;
+      const far = last.container.querySelector("img")!;
+      notify!(near, false);
+      expect(reader).not.toHaveBeenCalled();
+      notify!(near, true);
+      await waitFor(() => expect(first.container.querySelector("img")).toHaveAttribute("src", "custom.png"));
+      expect(unobserve).toHaveBeenCalledWith(near);
+      expect(disconnect).not.toHaveBeenCalled();
+      last.unmount();
+      expect(unobserve).toHaveBeenCalledWith(far);
+      expect(disconnect).toHaveBeenCalledOnce();
+      notify!(far, true);
+      expect(reader).toHaveBeenCalledOnce();
+      expect(reader).toHaveBeenCalledWith("near.png", "Honkai", "character");
+    } finally {
+      first.unmount();
+      if (last.container.firstChild) last.unmount();
+      vi.unstubAllGlobals();
+      reader.mockRestore();
+      clearCharacterImageCache();
+    }
+  });
+
+  it("图鉴同步后刷新同名图片，坏图依次回退到内置图和占位", async () => {
+    clearCharacterImageCache();
+    const reader = vi.spyOn(api, "getCharacterImageData")
+      .mockResolvedValueOnce("first.png")
+      .mockResolvedValueOnce("updated.png");
+    const { container, unmount } = render(CharacterCard, {
+      props: { character: c(1, 2, { image: "firefly.png" }), onclick: vi.fn() },
+    });
+    const img = () => container.querySelector("img")!;
+    try {
+      await waitFor(() => expect(img()).toHaveAttribute("src", "first.png"));
+      clearCharacterImageCache();
+      await waitFor(() => expect(img()).toHaveAttribute("src", "updated.png"));
+      await fireEvent.error(img());
+      expect(img()).toHaveAttribute("src", "/hsr/images/firefly.png");
+      await fireEvent.error(img());
+      expect(img()).toBeNull();
+      expect(container.querySelector(".lm-noportrait")).toBeTruthy();
+    } finally {
+      unmount();
+      reader.mockRestore();
+      clearCharacterImageCache();
+    }
+  });
+
   it("总数为 0 时显示横线", () => {
     render(CharacterCard, { props: { character: c(0, 0), onclick: () => {} } });
     expect(screen.getByText("—")).toBeTruthy();

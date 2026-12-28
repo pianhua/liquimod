@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import CharacterDetail from "./CharacterDetail.svelte";
 import { invoke } from "@tauri-apps/api/core";
@@ -79,6 +79,83 @@ beforeEach(() => {
 });
 
 describe("CharacterDetail", () => {
+  function renderTwoMods(mode: "list" | "gallery" = "list") {
+    setViewport(1280);
+    localStorage.setItem("liquimod_character_detail_view_mode", mode);
+    mockedInvoke.mockImplementation(async (cmd) => {
+      if (cmd === "list_mods") return [
+        makeMod({ id: 10, name: "当前外观", enabled: true }),
+        makeMod({ id: 20, name: "另一个外观" }),
+      ];
+      return [];
+    });
+    return render(CharacterDetail, { props: baseProps() });
+  }
+
+  it("读取失败时优先显示错误，重新加载成功后显示 Mod", async () => {
+    let fail = true;
+    mockedInvoke.mockImplementation(async (cmd) => {
+      if (cmd !== "list_mods") return [];
+      if (fail) throw new Error("读取超时");
+      return [makeMod({ id: 10, name: "重新加载的外观" })];
+    });
+    render(CharacterDetail, { props: baseProps() });
+    expect(await screen.findByRole("alert")).toHaveTextContent("读取超时");
+    expect(screen.queryByText("还没有 Mod")).toBeNull();
+    fail = false;
+    await fireEvent.click(screen.getByRole("button", { name: "重新加载" }));
+    expect(await screen.findByRole("listitem", { name: "重新加载的外观" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("焦点移到另一行后，空格只切换焦点所在行一次", async () => {
+    renderTwoMods();
+    const row = await screen.findByRole("listitem", { name: "另一个外观" });
+    row.focus();
+    await fireEvent.keyDown(row, { key: " " });
+    expect(mockedInvoke.mock.calls.filter(([cmd]) => cmd === "set_mod_enabled")).toEqual([
+      ["set_mod_enabled", { id: 20, enabled: true }],
+    ]);
+  });
+
+  it("网格按空格打开预览，不联动启停，关闭后焦点返回卡片", async () => {
+    const { container } = renderTwoMods("gallery");
+    const row = await screen.findByRole("listitem", { name: "另一个外观" });
+    row.focus();
+    await fireEvent.keyDown(row, { key: " " });
+    await waitFor(() => expect(container.querySelector(".lm-overlay .lm-caption button")).toHaveFocus());
+    expect(mockedInvoke.mock.calls.filter(([cmd]) => cmd === "set_mod_enabled")).toHaveLength(0);
+    await fireEvent.click(screen.getByRole("button", { name: "关闭详情" }));
+    expect(row).toHaveFocus();
+  });
+
+  it("详情分隔条可以用键盘调整，边界生效且不会触发 Mod 快捷键", async () => {
+    renderTwoMods();
+    const separator = await screen.findByRole("separator", { name: "拖拽调节详情面板宽度" });
+    expect(separator).toHaveAttribute("tabindex", "0");
+    const initial = Number(separator.getAttribute("aria-valuenow"));
+    separator.focus();
+    await fireEvent.keyDown(separator, { key: "ArrowLeft" });
+    expect(Number(separator.getAttribute("aria-valuenow"))).toBeGreaterThan(initial);
+    await fireEvent.keyDown(separator, { key: "Home" });
+    expect(separator).toHaveAttribute("aria-valuenow", "300");
+    expect(localStorage.getItem("liquimod_detail_pane_width")).toBe("300");
+    await fireEvent.keyDown(separator, { key: " " });
+    expect(mockedInvoke.mock.calls.filter(([cmd]) => cmd === "set_mod_enabled")).toHaveLength(0);
+  });
+
+  it("拖动列表被系统取消时不保存预排结果", async () => {
+    const { container } = renderTwoMods();
+    const [handle] = await screen.findAllByRole("button", { name: "拖拽手柄" });
+    await fireEvent.pointerDown(handle, { button: 0, clientY: 0, pointerId: 1 });
+    await fireEvent.pointerMove(window, { clientY: 100, pointerId: 1 });
+    expect(container.querySelector(".lm-dragpreview")).toBeTruthy();
+    await fireEvent.pointerCancel(window, { pointerId: 1 });
+    expect(container.querySelector(".lm-dragpreview")).toBeNull();
+    expect(mockedInvoke.mock.calls.filter(([cmd]) => cmd === "reorder_mods")).toHaveLength(0);
+    expect(document.body.style.userSelect).toBe("");
+  });
+
   it("加载并渲染 Mod 列表", async () => {
     mockedInvoke.mockImplementation(async (cmd: string) => {
       if (cmd === "list_mods") return [makeMod({ id: 7, name: "Summer Skin" })];
@@ -201,6 +278,87 @@ describe("CharacterDetail", () => {
     const sw = (await screen.findAllByRole("switch"))[0];
     expect(sw.hasAttribute("disabled")).toBe(true);
     expect(sw.getAttribute("title")).toBe("外部源离线");
+  });
+
+  it("离线外部 Mod 的双击、右键和批量入口与开关一致", async () => {
+    const offline = makeMod({ id: 43, name: "离线来源", storage_kind: "external", source_available: false });
+    mockedInvoke.mockImplementation(async (cmd) => cmd === "list_mods" ? [offline] : []);
+    const { container } = render(CharacterDetail, { props: baseProps() });
+    await screen.findByText("1 个外部 Mod 的源目录不可用");
+    const row = container.querySelector<HTMLElement>('[data-mod-id="43"]')!;
+    await fireEvent.dblClick(row);
+    expect(mockedInvoke.mock.calls.some(([cmd]) => cmd === "open_mod_folder")).toBe(false);
+
+    await fireEvent.contextMenu(row);
+    for (const name of ["在资源管理器中定位", "启用此 Mod"]) {
+      const item = await screen.findByRole("menuitem", { name: new RegExp(name) });
+      expect(item.hasAttribute("disabled")).toBe(true);
+      expect(item.getAttribute("title")).toContain("离线");
+    }
+    await fireEvent.keyDown(window, { key: "Escape" });
+    await fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+    const bar = within(screen.getByRole("toolbar", { name: "批量操作栏" }));
+    const enable = bar.getByRole("button", { name: "启用" });
+    expect(enable.hasAttribute("disabled")).toBe(true);
+    expect(enable.getAttribute("title")).toContain("离线");
+    expect(bar.getByRole("button", { name: "断开" })).toBeTruthy();
+    expect(mockedInvoke.mock.calls.some(([cmd]) => cmd === "set_mod_enabled")).toBe(false);
+  });
+
+  it.each(["选中", "全部"])("%s启用仅处理可用来源，提交中不会重复启用", async (scope) => {
+    const entries = [
+      makeMod({ id: 51, name: "可用外观" }),
+      makeMod({ id: 52, name: "已启用外观", enabled: true }),
+      makeMod({ id: 53, name: "外部外观", storage_kind: "external", source_available: false }),
+    ];
+    let resolveEnable!: () => void;
+    const waiting = new Promise<void>((resolve) => { resolveEnable = resolve; });
+    mockedInvoke.mockImplementation(async (cmd) => {
+      if (cmd === "list_mods") return entries;
+      if (cmd === "set_mod_enabled") return waiting;
+      return [];
+    });
+    const props = baseProps();
+    render(CharacterDetail, { props });
+    await screen.findByText("1 个外部 Mod 的源目录不可用");
+    if (scope === "选中") {
+      await fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+      const bar = within(screen.getByRole("toolbar", { name: "批量操作栏" }));
+      const enable = bar.getByRole("button", { name: "启用" });
+      expect(enable.getAttribute("title")).toContain("跳过 1 个离线");
+      await fireEvent.click(enable);
+      expect(enable.hasAttribute("disabled")).toBe(true);
+    } else {
+      await fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+      await fireEvent.click(screen.getByRole("menuitem", { name: "全部启用 跳过 1 个离线来源" }));
+    }
+    expect(screen.getAllByRole("switch", { name: "启用 可用外观" })[0].hasAttribute("disabled")).toBe(true);
+    resolveEnable();
+    await waitFor(() => expect(props.onconfigured).toHaveBeenCalledTimes(1));
+    expect(mockedInvoke.mock.calls.filter(([cmd]) => cmd === "set_mod_enabled")).toEqual([
+      ["set_mod_enabled", { id: 51, enabled: true }],
+    ]);
+  });
+
+  it("批量确认区分托管与外部来源，列表刷新后旧的确认失效", async () => {
+    let entries = [
+      makeMod({ id: 61, name: "托管外观" }),
+      makeMod({ id: 62, name: "外部外观", storage_kind: "external", source_available: true }),
+    ];
+    mockedInvoke.mockImplementation(async (cmd) => cmd === "list_mods" ? entries : []);
+    const props = baseProps();
+    const { rerender } = render(CharacterDetail, { props });
+    await screen.findAllByText("外部外观");
+    await fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+    const bar = within(screen.getByRole("toolbar", { name: "批量操作栏" }));
+    await fireEvent.click(bar.getByRole("button", { name: /卸载/ }));
+    expect(screen.getByRole("dialog").textContent?.replace(/\s+/g, " ")).toMatch(/1 个托管 Mod.*物理删除.*1 个外部 Mod.*源文件不会被删除/);
+    entries = entries.slice(1);
+    await rerender({ ...props, libraryRevision: 1 });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(bar.getByText("已选中 1 项")).toBeTruthy();
+    expect(bar.getByRole("button", { name: "断开" })).toBeTruthy();
+    expect(mockedInvoke.mock.calls.some(([cmd]) => cmd === "uninstall_mod")).toBe(false);
   });
 
   it("游戏运行期间保留启停但禁用导入与文件变更操作", async () => {
@@ -495,6 +653,18 @@ describe("CharacterDetail", () => {
     expect(mockedInvoke.mock.calls.filter((c) => c[0] === "uninstall_mod")).toHaveLength(0);
     await fireEvent.click(screen.getByRole("button", { name: "确认卸载" }));
     await waitFor(() => expect(mockedInvoke).toHaveBeenCalledWith("uninstall_mod", { id: 81 }));
+  });
+
+  it("只勾选一项时 Delete 确认勾选项，不误用详情中的另一项", async () => {
+    setViewport(1280);
+    const list = [makeMod({ id: 87, name: "详情中的 Mod", enabled: true }), makeMod({ id: 88, name: "勾选的 Mod" })];
+    mockedInvoke.mockImplementation(async (cmd) => cmd === "list_mods" ? list : []);
+    render(CharacterDetail, { props: baseProps() });
+    const row = await screen.findByRole("listitem", { name: "勾选的 Mod" });
+    await fireEvent.click(within(row).getByRole("button", { name: "选择此 Mod" }));
+    await fireEvent.keyDown(window, { key: "Delete" });
+    expect(screen.getByRole("dialog").textContent).toContain("确定要卸载「勾选的 Mod」");
+    expect(mockedInvoke.mock.calls.some(([cmd]) => cmd === "uninstall_mod")).toBe(false);
   });
 
   it("批量 Delete 卸载前显示应用内确认", async () => {

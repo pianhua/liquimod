@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { fmtSize, fmtShortDate } from "$lib/modFormat";
   import type { CategoryDto, ModDto } from "$lib/api";
   import CategoryMenu from "./CategoryMenu.svelte";
+  import ModPreview from "./ModPreview.svelte";
   import { IconFolderOpen, IconPencil, IconTrash } from "$lib/components/icons";
 
   let {
@@ -32,22 +34,8 @@
   let confirming = $state(false);
   let busy = $state(false);
   let cancelled = $state(false);
-  let imgError = $state(false);
   let isExternal = $derived(mod.storage_kind === "external");
   let sourceOffline = $derived(isExternal && mod.source_available === false);
-
-  function fmtSize(b: number): string {
-    if (b < 0) return "—";
-    if (b < 1024) return `${b} B`;
-    if (b < 1024 * 1024) return `${(b / 1024).toFixed(0)} KB`;
-    if (b < 1024 * 1024 * 1024) return `${(b / 1024 / 1024).toFixed(1)} MB`;
-    return `${(b / 1024 / 1024 / 1024).toFixed(2)} GB`;
-  }
-
-  function fmtDate(ts: number): string {
-    const d = new Date(ts * 1000);
-    return `${d.getMonth() + 1}月${d.getDate()}日`;
-  }
 
   function startRename() {
     if (mutationLocked) return;
@@ -93,7 +81,7 @@
   }
 
   function onCardKeydown(e: KeyboardEvent) {
-    if (renaming || confirming || sourceOffline) return;
+    if (renaming || confirming || sourceOffline || e.defaultPrevented || e.isComposing) return;
     if (e.key !== " " && e.key !== "Enter") return;
     if ((e.target as HTMLElement).closest("button, input, select")) return;
     e.preventDefault();
@@ -138,18 +126,7 @@
       </div>
     </div>
   {:else}
-    <div class="lm-modcard-art">
-      {#if mod.thumb && !imgError}
-        <img
-          src={mod.thumb}
-          alt=""
-          draggable="false"
-          onerror={() => (imgError = true)}
-        />
-      {:else}
-        <div class="lm-modcard-noart" aria-hidden="true">{mod.name.slice(0, 1)}</div>
-      {/if}
-    </div>
+    <ModPreview thumb={mod.thumb} name={mod.name} external={isExternal} />
     <div class="lm-modcard-body">
       {#if renaming}
         <input
@@ -157,6 +134,7 @@
           aria-label={`新名字 ${mod.name}`}
           class="lm-field lm-modcard-rename"
           onkeydown={(e) => {
+            if (e.isComposing) return;
             if (e.key === "Enter") {
               e.preventDefault();
               e.stopPropagation();
@@ -174,7 +152,7 @@
       {:else}
         <p class="lm-modcard-name" title={mod.name}>{mod.name}</p>
         <p class="lm-modcard-meta">
-          {fmtSize(mod.size_bytes)} · {mod.file_count < 0 ? "—" : mod.file_count} 文件 · {fmtDate(mod.installed_at)}
+          {fmtSize(mod.size_bytes)} · {mod.file_count < 0 ? "—" : mod.file_count} 文件 · {fmtShortDate(mod.installed_at)}
         </p>
         <div class="lm-modcard-foot">
           {#if sourceOffline}
@@ -261,36 +239,6 @@
   .lm-modcard:focus-visible {
     outline: 2px solid var(--lm-accent);
     outline-offset: -2px;
-  }
-  .lm-modcard-art {
-    position: relative;
-    width: 100%;
-    aspect-ratio: 1.75;
-    overflow: hidden;
-    background: radial-gradient(
-      ellipse at 55% 80%,
-      color-mix(in srgb, var(--lm-accent) 16%, var(--lm-panel)),
-      var(--lm-canvas) 92%
-    );
-  }
-  .lm-modcard-art img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
-    transition: scale 0.32s cubic-bezier(0.2, 0.8, 0.25, 1);
-  }
-  .lm-modcard:hover .lm-modcard-art img {
-    scale: 1.035;
-  }
-  .lm-modcard-noart {
-    width: 100%;
-    height: 100%;
-    display: grid;
-    place-items: center;
-    font-size: 30px;
-    font-weight: 600;
-    color: var(--lm-sub);
   }
   .lm-modcard-body {
     position: relative;

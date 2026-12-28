@@ -1,7 +1,7 @@
-import { render, fireEvent, screen, waitFor } from "@testing-library/svelte";
+import { render, fireEvent, screen, waitFor, within } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import ModDetailPane from "./ModDetailPane.svelte";
-import { api, type ModDto } from "$lib/api";
+import { api, type ModDto, type ModImageDto } from "$lib/api";
 
 vi.mock("$lib/api", async (importOriginal) => {
   const original = await importOriginal<typeof import("$lib/api")>();
@@ -40,7 +40,63 @@ function setup(propsOverrides = {}) {
   return { ...props, view };
 }
 
+function picture(name: string, is_cover = false): ModImageDto {
+  return { relative_path: "shots/" + name, filename: name, size_bytes: 2048, data_url: name, is_cover };
+}
+
 describe("ModDetailPane", () => {
+  it("选为封面后图集重新排序，预览仍显示所选文件并能恢复默认", async () => {
+    const images = vi.spyOn(api, "getModImages")
+      .mockResolvedValueOnce([picture("a.png", true), picture("b.png")])
+      .mockResolvedValueOnce([picture("b.png", true), picture("a.png")])
+      .mockResolvedValueOnce([picture("a.png", true), picture("b.png")]);
+    const setCover = vi.spyOn(api, "setModCoverFromInternal").mockResolvedValue("new-thumb");
+    const reset = vi.spyOn(api, "resetModCover").mockResolvedValue(null);
+    const onmodchange = vi.fn();
+    try {
+      const { view } = setup({ onmodchange });
+      await fireEvent.click(await screen.findByRole("button", { name: "预览 b.png" }));
+      const preview = within(screen.getByRole("dialog", { name: "图片预览" }));
+      expect(preview.getByText("2 / 2")).toBeVisible();
+      await fireEvent.click(preview.getByRole("button", { name: "设为封面" }));
+      expect(setCover).toHaveBeenCalledWith(mockMod.id, "shots/b.png");
+      expect(onmodchange).toHaveBeenCalledWith(mockMod.id, { thumb: "new-thumb", cover_image: "shots/b.png" });
+      await view.rerender({ mod: { ...mockMod, cover_image: "shots/b.png" } });
+      expect(await preview.findByText("1 / 2")).toBeVisible();
+      expect(preview.getByRole("img", { name: "b.png" })).toBeVisible();
+      await fireEvent.click(preview.getByRole("button", { name: "恢复默认" }));
+      expect(reset).toHaveBeenCalledWith(mockMod.id);
+      expect(onmodchange).toHaveBeenLastCalledWith(mockMod.id, { thumb: null, cover_image: null });
+      expect(await preview.findByText("2 / 2")).toBeVisible();
+      expect(preview.getByRole("img", { name: "b.png" })).toBeVisible();
+    } finally {
+      images.mockRestore();
+      setCover.mockRestore();
+      reset.mockRestore();
+    }
+  });
+
+  it("图集错误可重试，外部 Mod 坏图可跳过且预览内无写操作", async () => {
+    const images = vi.spyOn(api, "getModImages")
+      .mockRejectedValueOnce(new Error("暂时不可用"))
+      .mockResolvedValueOnce([picture("missing.png"), picture("ok.png")]);
+    try {
+      setup({ mod: { ...mockMod, storage_kind: "external", source_available: true } });
+      await fireEvent.click(await screen.findByRole("button", { name: "重试加载图集" }));
+      await fireEvent.click(await screen.findByRole("button", { name: "预览 missing.png" }));
+      const preview = within(screen.getByRole("dialog", { name: "图片预览" }));
+      await fireEvent.error(preview.getByRole("img", { name: "missing.png" }));
+      expect(preview.getByText("无法显示这张图片")).toBeVisible();
+      expect(preview.getByRole("button", { name: "放大" })).toBeDisabled();
+      await fireEvent.click(preview.getByRole("button", { name: "下一张" }));
+      expect(preview.getByRole("img", { name: "ok.png" })).toBeVisible();
+      expect(preview.queryByRole("button", { name: "设为封面" })).toBeNull();
+      expect(preview.queryByRole("button", { name: "恢复默认" })).toBeNull();
+    } finally {
+      images.mockRestore();
+    }
+  });
+
   it("渲染 Mod 名称、大图与元数据", () => {
     const { view } = setup();
     expect(screen.getByText("Firefly Summer Skin")).toBeTruthy();
@@ -161,7 +217,7 @@ describe("ModDetailPane", () => {
       },
     ]);
     await new Promise((r) => setTimeout(r, 0));
-    expect(screen.queryByAltText("old-gallery.png")).toBeNull();
+    expect(screen.queryByRole("button", { name: "预览 old-gallery.png" })).toBeNull();
     expect(screen.getByText("Second Mod")).toBeTruthy();
     imagesSpy.mockRestore();
     keysSpy.mockRestore();

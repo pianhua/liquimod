@@ -1,12 +1,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { pushEscHandler } from "$lib/esc";
+  import PortraitImage from "./PortraitImage.svelte";
   import { toast, toastError } from "$lib/toast.svelte";
   import { portraitVars } from "$lib/portraits";
   import {
     api,
-    getCachedCharacterImage,
-    portraitUrl,
     type AssetKind,
     type CharacterSummary,
     type ModDto,
@@ -51,7 +49,7 @@
   let selectedTarget = $state<string | null>(null);
   let isSubmitting = $state(false);
   let inputEl = $state<HTMLInputElement | null>(null);
-  let failedImages = $state<Record<string, string>>({});
+  let dialog: HTMLDialogElement;
   let batchFailures = $state<ReassignFailure[]>([]);
   let retryTargets = $state<ModDto[] | null>(null);
 
@@ -74,7 +72,7 @@
   );
 
   // 是否允许新建角色（当搜索词非空，且现有角色中无完全匹配时）
-  let isNewCharacter = $derived(() => {
+  const isNewCharacter = $derived.by(() => {
     const q = search.trim();
     if (!q) return false;
     return !characters.some(
@@ -92,26 +90,19 @@
     const visibleExisting = filteredCharacters.some(
       (c) => c.internal_name === target && c.internal_name !== currentCharacter,
     );
-    const visibleNew = isNewCharacter() && target === q;
+    const visibleNew = isNewCharacter && target === q;
     if (!visibleExisting && !visibleNew) selectedTarget = null;
   });
 
   onMount(() => {
+    const previous = document.activeElement;
+    dialog.showModal();
     inputEl?.focus();
-    const popEsc = pushEscHandler(() => {
-      onClose();
-      return true;
-    });
-    return () => popEsc();
+    return () => {
+      dialog.close();
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+    };
   });
-
-  function imageSrc(c: CharacterSummary): string {
-    const imageGame = game === "genshin" ? "Genshin" : "Honkai";
-    return (
-      getCachedCharacterImage(c.image ?? "", imageGame, assetKind) ||
-      portraitUrl(c.image ?? "", game, assetKind)
-    );
-  }
 
   function resolveTarget(): string | null {
     const q = search.trim();
@@ -119,14 +110,14 @@
       const visibleExisting = filteredCharacters.some(
         (c) => c.internal_name === selectedTarget && c.internal_name !== currentCharacter,
       );
-      const visibleNew = isNewCharacter() && selectedTarget === q;
+      const visibleNew = isNewCharacter && selectedTarget === q;
       if (!visibleExisting && !visibleNew) {
         selectedTarget = null;
         return null;
       }
       return selectedTarget;
     }
-    if (isNewCharacter()) return q;
+    if (isNewCharacter) return q;
     return null;
   }
 
@@ -186,163 +177,142 @@
   }
 </script>
 
-<div
-  class="reassign-backdrop"
-  role="dialog"
-  aria-modal="true"
+<dialog
+  class="lm-dialog reassign-panel"
+  bind:this={dialog}
   aria-labelledby="reassign-modal-title"
+  oncancel={(event) => { event.preventDefault(); onClose(); }}
 >
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="lm-dialog reassign-panel" onclick={(e) => e.stopPropagation()}>
-    <header>
-      <div class="min-w-0">
-        <h2 id="reassign-modal-title">重新分配{entityLabel}</h2>
-        {#if isBatch}
-          <p class="reassign-desc">
-            将批量迁移 {batchCount} 项（主对象「{mod.name}」）从当前{entityLabel}【{currentCharacter}】迁移至新{entityLabel}
-          </p>
-        {:else}
-          <p class="reassign-desc">
-            将「{mod.name}」从当前{entityLabel}【{currentCharacter}】迁移至新{entityLabel}
-          </p>
-        {/if}
-      </div>
+  <header>
+    <div class="min-w-0">
+      <h2 id="reassign-modal-title">重新分配{entityLabel}</h2>
+      {#if isBatch}
+        <p class="reassign-desc">
+          将批量迁移 {batchCount} 项（主对象「{mod.name}」）从当前{entityLabel}【{currentCharacter}】迁移至新{entityLabel}
+        </p>
+      {:else}
+        <p class="reassign-desc">
+          将「{mod.name}」从当前{entityLabel}【{currentCharacter}】迁移至新{entityLabel}
+        </p>
+      {/if}
+    </div>
+    <button
+      type="button"
+      class="lm-icon"
+      onclick={onClose}
+      title="关闭 (Esc)"
+      aria-label="关闭"
+    >
+      <IconClose size={14} />
+    </button>
+  </header>
+
+  <div class="reassign-search">
+    <IconSearch class="reassign-searchicon" size={15} />
+    <input
+      bind:this={inputEl}
+      type="text"
+      class="lm-field"
+      placeholder={`搜索${entityLabel}（中文/英文）或输入新${entityLabel}名…`}
+      aria-label={`搜索${entityLabel}`}
+      bind:value={search}
+      onkeydown={(e) => {
+        if (e.isComposing || e.key !== "Enter") return;
+        e.preventDefault();
+        if (isSubmitting || (!selectedTarget && !isNewCharacter)) return;
+        void handleConfirm();
+      }}
+    />
+  </div>
+
+  <div class="reassign-list">
+    {#if isNewCharacter}
       <button
         type="button"
-        class="lm-icon"
-        onclick={onClose}
-        title="关闭 (Esc)"
-        aria-label="关闭"
+        class="lm-option reassign-row"
+        class:reassign-row-on={selectedTarget === search.trim()}
+        aria-pressed={selectedTarget === search.trim()}
+        onclick={() => (selectedTarget = search.trim())}
       >
-        <IconClose size={14} />
+        <span class="lm-avatar reassign-initial" aria-hidden="true">+</span>
+        <span class="reassign-text">
+          <span class="reassign-name" style="color: var(--lm-accent)">新建{entityLabel}「{search.trim()}」</span>
+          <span class="reassign-sub">将为此{entityLabel}创建新的 Library 目录</span>
+        </span>
       </button>
-    </header>
-
-    <div class="reassign-search">
-      <IconSearch class="reassign-searchicon" size={15} />
-      <input
-        bind:this={inputEl}
-        type="text"
-        class="lm-field"
-        placeholder={`搜索${entityLabel}（中文/英文）或输入新${entityLabel}名…`}
-        aria-label={`搜索${entityLabel}`}
-        bind:value={search}
-        onkeydown={(e) => {
-          if (e.key !== "Enter") return;
-          e.preventDefault();
-          if (isSubmitting || (!selectedTarget && !isNewCharacter())) return;
-          void handleConfirm();
-        }}
-      />
-    </div>
-
-    <div class="reassign-list">
-      {#if isNewCharacter()}
-        <button
-          type="button"
-          class="lm-option reassign-row"
-          class:reassign-row-on={selectedTarget === search.trim()}
-          onclick={() => (selectedTarget = search.trim())}
-        >
-          <span class="lm-avatar reassign-initial" aria-hidden="true">+</span>
-          <span class="reassign-text">
-            <span class="reassign-name" style="color: var(--lm-accent)">新建{entityLabel}「{search.trim()}」</span>
-            <span class="reassign-sub">将为此{entityLabel}创建新的 Library 目录</span>
-          </span>
-        </button>
-      {/if}
-
-      {#each filteredCharacters as char (char.internal_name)}
-        {@const isCurrent = char.internal_name === currentCharacter}
-        {@const isSelected = selectedTarget === char.internal_name}
-        <button
-          type="button"
-          class="lm-option reassign-row"
-          class:reassign-row-on={isSelected}
-          class:reassign-row-current={isCurrent}
-          disabled={isCurrent}
-          onclick={() => {
-            if (!isCurrent) selectedTarget = char.internal_name;
-          }}
-        >
-          {#if char.image && failedImages[char.internal_name] !== char.image}
-            <span class="lm-avatar" style={portraitVars(char.image)}>
-              <img
-                src={imageSrc(char)}
-                alt=""
-                draggable="false"
-                onerror={() => (failedImages = { ...failedImages, [char.internal_name]: char.image ?? "" })}
-              />
-            </span>
-          {:else}
-            <span class="lm-avatar reassign-initial" style={portraitVars(null)} aria-hidden="true">
-              {char.display_name.slice(0, 1)}
-            </span>
-          {/if}
-          <span class="reassign-text">
-            <span class="reassign-name">
-              <span class="truncate">{char.display_name}</span>
-              {#if char.internal_name !== char.display_name}
-                <small>({char.internal_name})</small>
-              {/if}
-            </span>
-            <span class="reassign-sub">{char.total} 个现有 Mod</span>
-          </span>
-          {#if isCurrent}
-            <span class="reassign-current">当前归属</span>
-          {:else if isSelected}
-            <IconCheckCircle class="text-[var(--lm-accent)] shrink-0" size={16} />
-          {/if}
-        </button>
-      {/each}
-      {#if filteredCharacters.length === 0 && !isNewCharacter()}
-        <div class="reassign-empty">未找到匹配{entityLabel}</div>
-      {/if}
-    </div>
-
-    {#if batchFailures.length > 0}
-      <div class="reassign-errors" role="alert">
-        <b>
-          以下 {batchFailures.length} 项迁移失败{#if retryTargets && pendingCount < batchCount}（剩余待重试 {pendingCount} 项）{/if}：
-        </b>
-        {#each batchFailures as failure (failure.id)}
-          <p>「{failure.name}」：{failure.error}</p>
-        {/each}
-      </div>
     {/if}
 
-    <footer>
-      <button type="button" class="lm-outline" onclick={onClose}>取消</button>
+    {#each filteredCharacters as char (char.internal_name)}
+      {@const isCurrent = char.internal_name === currentCharacter}
+      {@const isSelected = selectedTarget === char.internal_name}
       <button
         type="button"
-        class="lm-primary"
-        disabled={(!selectedTarget && !isNewCharacter()) || isSubmitting}
-        onclick={handleConfirm}
+        class="lm-option reassign-row"
+        class:reassign-row-on={isSelected}
+        aria-pressed={isSelected}
+        class:reassign-row-current={isCurrent}
+        disabled={isCurrent}
+        onclick={() => {
+          if (!isCurrent) selectedTarget = char.internal_name;
+        }}
       >
-        {isSubmitting ? "正在迁移…" : "确认迁移"}
+        <span class="lm-avatar" style={portraitVars(char.image)} aria-hidden="true">
+          <PortraitImage image={char.image} {game} kind={assetKind}>
+            <span class="reassign-initial">{char.display_name.slice(0, 1)}</span>
+          </PortraitImage>
+        </span>
+        <span class="reassign-text">
+          <span class="reassign-name">
+            <span class="truncate">{char.display_name}</span>
+            {#if char.internal_name !== char.display_name}
+              <small>({char.internal_name})</small>
+            {/if}
+          </span>
+          <span class="reassign-sub">{char.total} 个现有 Mod</span>
+        </span>
+        {#if isCurrent}
+          <span class="reassign-current">当前归属</span>
+        {:else if isSelected}
+          <IconCheckCircle class="text-[var(--lm-accent)] shrink-0" size={16} />
+        {/if}
       </button>
-    </footer>
+    {/each}
+    {#if filteredCharacters.length === 0 && !isNewCharacter}
+      <div class="reassign-empty">未找到匹配{entityLabel}</div>
+    {/if}
   </div>
-</div>
+
+  {#if batchFailures.length > 0}
+    <div class="reassign-errors" role="alert">
+      <b>
+        以下 {batchFailures.length} 项迁移失败{#if retryTargets && pendingCount < batchCount}（剩余待重试 {pendingCount} 项）{/if}：
+      </b>
+      {#each batchFailures as failure (failure.id)}
+        <p>「{failure.name}」：{failure.error}</p>
+      {/each}
+    </div>
+  {/if}
+
+  <footer>
+    <button type="button" class="lm-outline" onclick={onClose}>取消</button>
+    <button
+      type="button"
+      class="lm-primary"
+      disabled={(!selectedTarget && !isNewCharacter) || isSubmitting}
+      onclick={handleConfirm}
+    >
+      {isSubmitting ? "正在迁移…" : "确认迁移"}
+    </button>
+  </footer>
+</dialog>
 
 <style>
-  .reassign-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 50;
-    display: grid;
-    place-items: center;
-    padding: 16px;
-    background: var(--lm-veil);
-    backdrop-filter: blur(4px);
-  }
-  .reassign-panel {
-    position: relative;
-    z-index: 1;
+  .reassign-panel[open] {
+    width: min(480px, 94vw);
     display: flex;
     flex-direction: column;
-    max-height: min(80vh, 580px);
-    gap: 12px;
+    max-height: min(86vh, 640px);
+    gap: 14px;
     overflow: hidden;
   }
   .reassign-panel header {
@@ -354,6 +324,8 @@
     font-size: 12px;
     color: var(--lm-sub);
     overflow-wrap: anywhere;
+    max-height: 72px;
+    overflow: auto;
   }
   .reassign-search {
     position: relative;
@@ -370,6 +342,7 @@
     height: 15px;
   }
   .reassign-search .lm-field {
+    margin-top: 0;
     padding-left: 32px;
     background: var(--lm-canvas);
   }
@@ -386,7 +359,8 @@
     justify-content: flex-start;
     gap: 11px;
     padding: 7px 9px;
-    min-height: 48px;
+    flex: none;
+    min-height: 54px;
     border-radius: 9px;
   }
   .reassign-row-on {
@@ -425,6 +399,10 @@
     min-width: 0;
   }
   .reassign-name small {
+    max-width: 50%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-size: 11px;
     color: var(--lm-sub);
   }
@@ -467,11 +445,9 @@
     padding-top: 12px;
     border-top: 1px solid var(--lm-line);
   }
-  .lm-avatar img {
+  .lm-avatar .reassign-initial {
     width: 100%;
     height: 100%;
-    object-fit: cover;
-    object-position: center top;
-    display: block;
+
   }
 </style>

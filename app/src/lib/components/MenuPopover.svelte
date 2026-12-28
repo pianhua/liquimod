@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick, type Snippet } from "svelte";
   import { pushEscHandler, registerPopover, notifyPopoverOpened } from "$lib/esc";
+  import { focusMenuItem } from "$lib/menuNavigation";
 
   export interface MenuOption {
     id: string;
@@ -31,17 +32,21 @@
   let pos = $state({ left: 8, top: 8 });
   let ready = $state(false);
 
-  function close() {
+  function close(restoreFocus = false) {
     onclose();
+    if (restoreFocus) anchor?.focus({ preventScroll: true });
   }
 
   function place() {
     if (!el || !anchor) return;
     const r = anchor.getBoundingClientRect();
+    const above = r.top - 14;
+    const below = window.innerHeight - r.bottom - 14;
+    el.style.maxHeight = `min(70vh, ${Math.max(above, below)}px)`;
     const w = el.offsetWidth;
     const h = el.offsetHeight;
     const left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8));
-    const top = Math.max(8, r.bottom + h + 12 < window.innerHeight ? r.bottom + 6 : r.top - h - 6);
+    const top = Math.max(8, h <= below ? r.bottom + 6 : r.top - h - 6);
     pos = { left, top };
     ready = true;
   }
@@ -50,14 +55,20 @@
     const unregister = registerPopover(close);
     notifyPopoverOpened(close);
     const unesc = pushEscHandler(() => {
-      close();
+      close(true);
       return true;
     });
 
+    // 保留触发器的 DOM 上下文，同时越过卡片裁切、抽屉和滚动容器。
+    if (el?.showPopover) {
+      el.popover = "manual";
+      el.showPopover();
+    }
     place();
     void tick().then(() => {
       if (document.activeElement === anchor) {
-        el?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+        const selected = el?.querySelector<HTMLButtonElement>("button[aria-checked=true]:enabled");
+        (selected ?? el?.querySelector<HTMLButtonElement>("button:enabled"))?.focus();
       }
     });
 
@@ -68,24 +79,23 @@
       close();
     };
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
       if (e.key === "Tab") {
-        close();
+        close(true);
         return;
       }
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        const items = [...(el?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
-        if (!items.length) return;
-        const i = items.indexOf(document.activeElement as HTMLButtonElement);
-        items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus({ preventScroll: true });
-      }
+      if (focusMenuItem(el, e.key)) e.preventDefault();
     };
     const onDismiss = () => close();
+    const onScroll = (event: Event) => {
+      if (!el?.contains(event.target as Node)) close();
+    };
 
     window.addEventListener("pointerdown", onPointerDown, { capture: true });
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("resize", onDismiss);
     window.addEventListener("blur", onDismiss);
+    document.addEventListener("scroll", onScroll, true);
 
     return () => {
       unregister();
@@ -94,6 +104,7 @@
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("resize", onDismiss);
       window.removeEventListener("blur", onDismiss);
+      document.removeEventListener("scroll", onScroll, true);
     };
   });
 </script>
@@ -120,7 +131,7 @@
         disabled={o.disabled}
         title={o.disabled && o.reason ? o.reason : o.label}
         onclick={() => {
-          close();
+          close(true);
           o.action?.();
         }}
       >

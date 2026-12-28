@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { readonly, writable } from "svelte/store";
 import { weaponTypeLabel } from "./elements";
 
 export interface ConfigDto {
@@ -246,6 +247,53 @@ const mockMods: (ModDto & { character?: string })[] = [
   { id: 2, name: "Battle FX+", enabled: false, installed_at: 1755100000, thumb: null, size_bytes: 12345678, file_count: 42, path: "C:/mock/Library/mods/Firefly/Battle FX+", category_id: null, note: null, cover_image: null },
   { id: 3, name: "HD Textures", enabled: false, installed_at: 1755200000, thumb: null, size_bytes: 12345678, file_count: 42, path: "C:/mock/Library/mods/Firefly/HD Textures", category_id: 1, note: null, cover_image: null },
 ];
+
+// 浏览器示例也遵循原生图集的排序规则，便于验证重排和恢复默认后的预览状态。
+function mockModImages(cover?: string | null): ModImageDto[] {
+  const images = [
+    {
+      relative_path: "preview.png",
+      filename: "preview.png",
+      size_bytes: 485200,
+      data_url: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='800' height='500' viewBox='0 0 800 500'><rect fill='%236366f1' width='800' height='500'/><text fill='white' font-family='sans-serif' font-size='32' font-weight='bold' x='50%25' y='45%25' text-anchor='middle'>主视觉封面 (800x500)</text><text fill='%23e0e7ff' font-family='sans-serif' font-size='18' x='50%25' y='55%25' text-anchor='middle'>preview.png</text></svg>",
+      is_cover: true,
+      width: 800,
+      height: 500,
+    },
+    {
+      relative_path: "screenshots/battle_01.png",
+      filename: "battle_01.png",
+      size_bytes: 1245000,
+      data_url: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='1920' height='1080' viewBox='0 0 1920 1080'><rect fill='%23059669' width='1920' height='1080'/><text fill='white' font-family='sans-serif' font-size='48' font-weight='bold' x='50%25' y='45%25' text-anchor='middle'>战斗实机刀光截图 1 (1920x1080)</text><text fill='%23d1fae5' font-family='sans-serif' font-size='24' x='50%25' y='55%25' text-anchor='middle'>screenshots/battle_01.png</text></svg>",
+      is_cover: false,
+      width: 1920,
+      height: 1080,
+    },
+    {
+      relative_path: "screenshots/closeup.jpg",
+      filename: "closeup.jpg",
+      size_bytes: 840000,
+      data_url: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='1440' height='900' viewBox='0 0 1440 900'><rect fill='%23d97706' width='1440' height='900'/><text fill='white' font-family='sans-serif' font-size='40' font-weight='bold' x='50%25' y='45%25' text-anchor='middle'>面部近景细节展示 (1440x900)</text><text fill='%23fef3c7' font-family='sans-serif' font-size='22' x='50%25' y='55%25' text-anchor='middle'>screenshots/closeup.jpg</text></svg>",
+      is_cover: false,
+      width: 1440,
+      height: 900,
+    },
+    {
+      relative_path: "textures/icon.png",
+      filename: "icon.png",
+      size_bytes: 120000,
+      data_url: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='512' height='512' viewBox='0 0 512 512'><rect fill='%23db2777' width='512' height='512'/><text fill='white' font-family='sans-serif' font-size='32' font-weight='bold' x='50%25' y='50%25' text-anchor='middle'>UI 头像图标</text></svg>",
+      is_cover: false,
+      width: 512,
+      height: 512,
+    },
+  ];
+  if (cover) {
+    for (const image of images) image.is_cover = image.relative_path === cover;
+    images.sort((a, b) => Number(b.is_cover) - Number(a.is_cover));
+  }
+  return images;
+}
 
 const mockPresets: PresetDto[] = [
   { id: 1, name: "日常出战", created_at: 1755000000 },
@@ -691,49 +739,20 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         return { has_update: false, remote_version: "2026.08.18", local_version: "2026.08.18" } as T;
       case "sync_game_assets":
         return { success: true, message: "已是最新版本", version: "2026.08.18", downloaded_count: 0, deleted_count: 0 } as T;
-      case "get_mod_images":
-        return [
-          {
-            relative_path: "preview.png",
-            filename: "preview.png",
-            size_bytes: 485200,
-            data_url: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='800' height='500' viewBox='0 0 800 500'><rect fill='%236366f1' width='800' height='500'/><text fill='white' font-family='sans-serif' font-size='32' font-weight='bold' x='50%25' y='45%25' text-anchor='middle'>主视觉封面 (800x500)</text><text fill='%23e0e7ff' font-family='sans-serif' font-size='18' x='50%25' y='55%25' text-anchor='middle'>preview.png - ★ 当前封面</text></svg>",
-            is_cover: true,
-            width: 800,
-            height: 500,
-          },
-          {
-            relative_path: "screenshots/battle_01.png",
-            filename: "battle_01.png",
-            size_bytes: 1245000,
-            data_url: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='1920' height='1080' viewBox='0 0 1920 1080'><rect fill='%23059669' width='1920' height='1080'/><text fill='white' font-family='sans-serif' font-size='48' font-weight='bold' x='50%25' y='45%25' text-anchor='middle'>战斗实机刀光截图 1 (1920x1080)</text><text fill='%23d1fae5' font-family='sans-serif' font-size='24' x='50%25' y='55%25' text-anchor='middle'>screenshots/battle_01.png</text></svg>",
-            is_cover: false,
-            width: 1920,
-            height: 1080,
-          },
-          {
-            relative_path: "screenshots/closeup.jpg",
-            filename: "closeup.jpg",
-            size_bytes: 840000,
-            data_url: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='1440' height='900' viewBox='0 0 1440 900'><rect fill='%23d97706' width='1440' height='900'/><text fill='white' font-family='sans-serif' font-size='40' font-weight='bold' x='50%25' y='45%25' text-anchor='middle'>面部近景细节展示 (1440x900)</text><text fill='%23fef3c7' font-family='sans-serif' font-size='22' x='50%25' y='55%25' text-anchor='middle'>screenshots/closeup.jpg</text></svg>",
-            is_cover: false,
-            width: 1440,
-            height: 900,
-          },
-          {
-            relative_path: "textures/icon.png",
-            filename: "icon.png",
-            size_bytes: 120000,
-            data_url: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='512' height='512' viewBox='0 0 512 512'><rect fill='%23db2777' width='512' height='512'/><text fill='white' font-family='sans-serif' font-size='32' font-weight='bold' x='50%25' y='50%25' text-anchor='middle'>UI 头像图标</text></svg>",
-            is_cover: false,
-            width: 512,
-            height: 512,
-          },
-        ] as T;
+      case "get_mod_images": {
+        const cover = mockMods.find((m) => m.id === Number(args?.id))?.cover_image;
+        return mockModImages(cover) as T;
+      }
       case "set_mod_cover_from_internal":
-        return "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='800' height='500' viewBox='0 0 800 500'><rect fill='%23059669' width='800' height='500'/></svg>" as T;
-      case "reset_mod_cover":
-        return "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='800' height='500' viewBox='0 0 800 500'><rect fill='%236366f1' width='800' height='500'/></svg>" as T;
+      case "reset_mod_cover": {
+        const mod = mockMods.find((m) => m.id === Number(args?.id));
+        const path = cmd === "reset_mod_cover" ? null : String(args?.relativePath);
+        const image = mockModImages(path).find((img) => img.is_cover);
+        if (!mod || !image) throw "找不到示例 Mod 或图片";
+        mod.cover_image = path;
+        mod.thumb = image.data_url;
+        return mod.thumb as T;
+      }
       case "get_mod_cover_image":
         return "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='1920' height='1080' viewBox='0 0 1920 1080'><rect fill='%236366f1' width='1920' height='1080'/><text fill='white' font-family='sans-serif' font-size='48' font-weight='bold' x='50%25' y='50%25' text-anchor='middle'>4K 高清原图封面 (1920x1080)</text></svg>" as T;
       case "rescan_library":
@@ -1162,6 +1181,9 @@ export function portraitUrl(image: string, game = "hsr", kind: AssetKind = "char
 }
 
 const characterImageCache = new Map<string, string>();
+const pendingPortraits = new Map<string, Promise<string>>();
+const imageRevision = writable(0);
+export const portraitRevision = readonly(imageRevision);
 
 function imageCacheKey(filename: string, game: string, kind: AssetKind): string {
   return `${normalizeGame(game)}:${kind}:${filename}`;
@@ -1178,20 +1200,23 @@ export async function resolveCharacterImage(
   if (characterImageCache.has(key)) {
     return characterImageCache.get(key)!;
   }
-  try {
-    const data = await api.getCharacterImageData(
-      filename,
-      normalized === "genshin" ? "Genshin" : "Honkai",
-      kind,
-    );
-    if (data) {
-      characterImageCache.set(key, data);
-      return data;
-    }
-  } catch {}
+  const existing = pendingPortraits.get(key);
+  if (existing) return existing;
+
   const fallback = portraitUrl(filename, normalized, kind);
-  characterImageCache.set(key, fallback);
-  return fallback;
+  const request = api.getCharacterImageData(
+    filename,
+    normalized === "genshin" ? "Genshin" : "Honkai",
+    kind,
+  ).then((data) => data || fallback, () => fallback);
+  pendingPortraits.set(key, request);
+  const url = await request;
+  // 同步图鉴或切换游戏会清空缓存。旧请求不再拥有此键时不能回填或移除新请求。
+  if (pendingPortraits.get(key) === request) {
+    pendingPortraits.delete(key);
+    characterImageCache.set(key, url);
+  }
+  return url;
 }
 
 export function getCachedCharacterImage(
@@ -1205,6 +1230,8 @@ export function getCachedCharacterImage(
 
 export function clearCharacterImageCache(): void {
   characterImageCache.clear();
+  pendingPortraits.clear();
+  imageRevision.update((revision) => revision + 1);
 }
 
 export type CharacterSortOption = "default" | "name" | "mods" | "enabled" | "rarity";

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import PortraitImage from "./PortraitImage.svelte";
   import type { CategoryDto, CharacterSummary, ModIndexDto, WeaponSummary } from "$lib/api";
   import type { View } from "$lib/view";
   import {
@@ -27,6 +28,7 @@
 
   let {
     open = $bindable(false),
+    game = "hsr",
     characters = [],
     weapons = [],
     categories = [],
@@ -34,9 +36,11 @@
     actions = [],
     loading = false,
     loadError = "",
+    onretry,
     onnavigate = () => {},
   }: {
     open?: boolean;
+    game?: "hsr" | "genshin";
     characters?: CharacterSummary[];
     weapons?: WeaponSummary[];
     categories?: CategoryDto[];
@@ -44,6 +48,7 @@
     actions?: SearchAction[];
     loading?: boolean;
     loadError?: string;
+    onretry?: () => void;
     onnavigate?: (view: View, filter?: string) => void;
   } = $props();
 
@@ -62,6 +67,7 @@
 
   let el = $state<HTMLDialogElement | null>(null);
   let inputEl = $state<HTMLInputElement | null>(null);
+  let resultList = $state<HTMLDivElement>();
   let query = $state("");
   let scope = $state<SearchScope>("all");
   let activeIndex = $state(0);
@@ -93,7 +99,7 @@
       skipRestore = false;
       query = "";
       scope = "all";
-      activeIndex = 0;
+      resetSelection();
       el.showModal();
       void tick().then(() => {
         inputEl?.focus();
@@ -109,12 +115,20 @@
     open = false;
   }
 
+  function resetSelection() {
+    activeIndex = 0;
+    if (resultList) resultList.scrollTop = 0;
+  }
+
   function handleClose() {
     open = false;
     if (skipRestore) {
       skipRestore = false;
-    } else if (restoreEl?.isConnected) {
-      restoreEl.focus({ preventScroll: true });
+    } else {
+      const target = restoreEl?.isConnected && restoreEl !== document.body
+        ? restoreEl
+        : document.querySelector<HTMLElement>(".lm-search-all");
+      target?.focus({ preventScroll: true });
     }
     restoreEl = null;
   }
@@ -140,6 +154,7 @@
   }
 
   function handleDialogKeydown(e: KeyboardEvent) {
+    if (e.isComposing) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (!results.length) return;
       e.preventDefault();
@@ -193,7 +208,7 @@
         placeholder={weapons.length ? "搜索角色、武器、Mod、分类或操作…" : "搜索角色、Mod、分类或操作…"}
         autocomplete="off"
         spellcheck="false"
-        oninput={() => (activeIndex = 0)}
+        oninput={resetSelection}
       />
       <kbd>Esc</kbd>
     </div>
@@ -201,9 +216,20 @@
       <span>{heading}</span>
       <span class="lm-cmdk-status" class:lm-warn={!!loadError} title={loadError || undefined}>
         {status}
+        {#if loadError && !loading && onretry}
+          <button
+            type="button"
+            class="retry"
+            aria-label="重试加载 Mod 索引"
+            onclick={() => {
+              inputEl?.focus();
+              onretry?.();
+            }}
+          ><IconRefresh />重试</button>
+        {/if}
       </span>
     </div>
-    <div class="lm-cmdk-results" id="lm-cmdk-results" role="listbox" aria-label="搜索结果">
+    <div bind:this={resultList} class="lm-cmdk-results" id="lm-cmdk-results" role="listbox" aria-label="搜索结果">
       {#if results.length}
         {#each results as item, i (item.key)}
           {@const RowIcon = iconMap[item.icon]}
@@ -217,10 +243,18 @@
             class="lm-cmdk-row"
             class:lm-active={i === active}
             onmousedown={(e) => e.preventDefault()}
-            onmouseenter={() => (activeIndex = i)}
+            onpointermove={() => (activeIndex = i)}
             onclick={() => activate(item)}
           >
-            <span class="lm-cmdk-icon" aria-hidden="true"><RowIcon size={16} /></span>
+            <span class="lm-cmdk-icon" aria-hidden="true">
+              {#if open && item.image && (item.kind === "character" || item.kind === "weapon")}
+                <PortraitImage image={item.image} {game} kind={item.kind}>
+                  <RowIcon size={16} />
+                </PortraitImage>
+              {:else}
+                <RowIcon size={16} />
+              {/if}
+            </span>
             <span class="lm-cmdk-text">
               <b>{item.title}</b>
               <small>{item.subtitle}</small>
@@ -234,6 +268,11 @@
         {/each}
       {:else if loading}
         <p class="lm-cmdk-empty" role="status">正在载入 Mod 索引…</p>
+      {:else if loadError && (scope === "mod" || scope === "all")}
+        <p class="lm-cmdk-empty" role="status">
+          暂时无法搜索 Mod
+          <span>可重试加载索引，或继续搜索其他内容。</span>
+        </p>
       {:else}
         <p class="lm-cmdk-empty" role="status">
           没有匹配「{query.trim()}」的结果
@@ -251,7 +290,7 @@
             aria-pressed={scope === s.id}
             onclick={() => {
               scope = s.id;
-              activeIndex = 0;
+              resetSelection();
               inputEl?.focus();
             }}
           >{s.label}</button>
@@ -337,9 +376,25 @@
     font-size: 12px;
     color: var(--lm-sub);
   }
+  .lm-cmdk-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+  }
   .lm-cmdk-status.lm-warn {
     color: var(--lm-warn);
   }
+  .retry {
+    gap: 4px;
+    padding-inline: 7px;
+    min-height: 26px;
+    border: 1px solid var(--lm-border);
+    border-radius: 7px;
+    color: var(--lm-accent);
+  }
+  .retry:hover { background: var(--lm-selected); }
+  .retry :global(svg) { width: 14px; height: 14px; }
   .lm-cmdk-results {
     display: flex;
     flex-direction: column;
@@ -365,19 +420,17 @@
     cursor: pointer;
     white-space: normal;
   }
-  .lm-cmdk-row:hover {
-    background: var(--lm-hover);
-    color: var(--lm-ink);
-  }
   .lm-cmdk-row.lm-active {
-    background: var(--lm-control);
+    background: var(--lm-selected);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lm-accent) 26%, transparent);
     color: var(--lm-ink);
   }
   .lm-cmdk-icon {
     display: grid;
-    place-content: center;
-    width: 30px;
-    height: 30px;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    overflow: hidden;
     flex: none;
     border-radius: 8px;
     background: var(--lm-panel);
@@ -385,8 +438,9 @@
   }
   .lm-cmdk-row.lm-active .lm-cmdk-icon {
     background: var(--lm-raise);
-    color: var(--lm-ink);
+    color: var(--lm-accent);
   }
+  .lm-cmdk-icon :global(img) { width: 100%; height: 100%; object-fit: contain; }
   .lm-cmdk-text {
     display: flex;
     flex-direction: column;
@@ -428,6 +482,7 @@
     margin: 0;
     padding: 28px 16px;
     text-align: center;
+    overflow-wrap: anywhere;
     font-size: 13px;
     color: var(--lm-sub);
   }

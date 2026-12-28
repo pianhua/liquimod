@@ -1,13 +1,8 @@
 <script lang="ts">
-  import {
-    getCachedCharacterImage,
-    portraitUrl,
-    resolveCharacterImage,
-    type CharacterSummary,
-  } from "$lib/api";
+  import type { CharacterSummary } from "$lib/api";
+  import LibraryCardBody from "./LibraryCardBody.svelte";
   import { portraitVars } from "$lib/portraits";
-  import { elementLabel } from "$lib/elements";
-  import { IconAlertTriangle } from "$lib/components/icons";
+  import { elementDefinition } from "$lib/elements";
 
   let {
     character,
@@ -15,6 +10,7 @@
     warnMultipleEnabled = true,
     onclick,
     onmenu,
+    favoritePending = false,
     ontogglefavorite,
   }: {
     character: CharacterSummary;
@@ -23,44 +19,11 @@
     warnMultipleEnabled?: boolean;
     onclick: () => void;
     onmenu?: (e: MouseEvent, character: CharacterSummary) => void;
+    favoritePending?: boolean;
     ontogglefavorite?: (character: CharacterSummary) => void;
   } = $props();
 
-  let customSrc = $state<string | null>(null);
-  let failed = $state(false);
-
-  const imgName = $derived(character.image);
-  const imageGame = $derived(game === "genshin" ? "Genshin" : "Honkai");
-  const displaySrc = $derived(
-    customSrc ||
-      (imgName ? getCachedCharacterImage(imgName, imageGame) || portraitUrl(imgName, game) : ""),
-  );
-
-  $effect(() => {
-    const name = imgName;
-    let active = true;
-    // 切换角色时不得残留旧图
-    customSrc = null;
-    failed = false;
-    if (!name) return;
-    resolveCharacterImage(name, imageGame).then((src) => {
-      if (active && src) customSrc = src;
-    });
-    return () => {
-      active = false;
-    };
-  });
-
-  const warn = $derived(warnMultipleEnabled && character.enabled > 1);
-  const info = $derived(
-    character.total
-      ? `已启用 ${character.enabled} 个，共 ${character.total} 个 Mod${warn ? "，多个 Mod 可能互相影响" : ""}`
-      : "暂无 Mod",
-  );
-  const countClass = $derived(warn ? "lm-warning" : character.enabled ? "lm-enabled" : "");
-  const cardLabel = $derived(
-    [character.display_name, elementLabel(character.element), info].filter(Boolean).join(" · "),
-  );
+  const element = $derived(elementDefinition(character.element));
 
   function handleFavoriteClick(e: MouseEvent) {
     e.preventDefault();
@@ -79,52 +42,26 @@
     onmenu(e, character);
   }}
 >
-  <button
-    type="button"
-    class="lm-cardbody"
-    data-nav-id={"char:" + character.internal_name}
-    aria-label={cardLabel}
-    title={cardLabel}
+  <LibraryCardBody
+    entry={character}
+    {game}
+    descriptor={element?.label ?? character.element}
+    {warnMultipleEnabled}
     {onclick}
   >
-    <div class="lm-portrait">
-      {#if imgName && !failed}
-        {#key imgName}
-          <img
-            src={displaySrc}
-            alt=""
-            draggable="false"
-            loading="lazy"
-            onerror={() => {
-              if (customSrc) {
-                customSrc = null;
-              } else {
-                failed = true;
-              }
-            }}
-          />
-        {/key}
-      {:else}
-        <span class="lm-noportrait" aria-hidden="true">{character.display_name.slice(0, 1)}</span>
-      {/if}
-    </div>
-    <div class="lm-caption">
-      <b>{character.display_name}</b>
-      <span class="lm-count {countClass}" title={info}>
-        {#if character.total}
-          {#if warn}<IconAlertTriangle />{/if}
-          <b>{character.enabled}</b><em>/</em>{character.total}
-        {:else}
-          —
-        {/if}
+    {#if element?.path}
+      <span class="lm-affinity" aria-hidden="true" style:color={element.color}>
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d={element.path} /></svg>
       </span>
-    </div>
-  </button>
+    {/if}
+  </LibraryCardBody>
 
   <button
     type="button"
     class="lm-favorite"
     class:lm-liked={!!character.is_favorite}
+    disabled={favoritePending}
+    aria-busy={favoritePending}
     aria-pressed={!!character.is_favorite}
     aria-label={(character.is_favorite ? "取消收藏" : "收藏") + character.display_name}
     title={character.is_favorite ? "取消收藏" : "收藏"}
@@ -141,16 +78,3 @@
     {/if}
   </button>
 </article>
-
-<style>
-  .lm-noportrait {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    font-size: 28px;
-    font-weight: 600;
-    color: var(--lm-sub);
-    opacity: 0.55;
-  }
-</style>

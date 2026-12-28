@@ -1,15 +1,13 @@
 <script lang="ts">
+  import { fmtSize, fmtShortDate } from "$lib/modFormat";
   import type { CategoryDto, CharacterSummary, ModDto } from "$lib/api";
-  import { portraitVars } from "$lib/portraits";
-  import OrbitArt from "./OrbitArt.svelte";
+  import ModPreview from "./ModPreview.svelte";
   import Toggle from "./Toggle.svelte";
   import CategoryMenu from "./CategoryMenu.svelte";
   import {
     IconGrip,
     IconStar,
-    IconFolder,
     IconFolderOpen,
-    IconLink,
     IconPencil,
     IconTrash,
   } from "$lib/components/icons";
@@ -39,7 +37,7 @@
   }: {
     mod: ModDto;
     categories: CategoryDto[];
-    /** 所属角色：用于立绘色调与取景参数 */
+    /** 所属角色：用于预览背景色调 */
     character?: CharacterSummary;
     selected?: boolean;
     checked?: boolean;
@@ -57,7 +55,7 @@
     onuninstall: () => Promise<void>;
     onopen: () => void;
     onmove: (categoryId: number | null) => void;
-    onselect?: (e: MouseEvent) => void;
+    onselect?: (e: MouseEvent | KeyboardEvent) => void;
     oncheck?: (checked: boolean) => void;
     onmenu?: (e: MouseEvent, mod: ModDto) => void;
     onstartdrag?: (e: PointerEvent, mod: ModDto) => void;
@@ -68,12 +66,10 @@
   let confirming = $state(false);
   let busy = $state(false);
   let cancelled = $state(false);
-  let failedThumb = $state<string | null>(null);
   let isExternal = $derived(mod.storage_kind === "external");
   let sourceOffline = $derived(isExternal && mod.source_available === false);
   let switchDisabled = $derived(sourceOffline || disabledReason !== "");
   let switchTitle = $derived(sourceOffline ? "外部源离线" : disabledReason);
-  let hasThumb = $derived(Boolean(mod.thumb) && failedThumb !== mod.thumb);
   let badgeText = $derived(
     isExternal
       ? sourceOffline
@@ -81,19 +77,6 @@
         : "外部"
       : mod.active_variant || (mod.variants && mod.variants.length > 0 ? mod.variants[0].name : ""),
   );
-
-  function fmtSize(b: number): string {
-    if (b < 0) return "—";
-    if (b < 1024) return `${b} B`;
-    if (b < 1024 * 1024) return `${(b / 1024).toFixed(0)} KB`;
-    if (b < 1024 * 1024 * 1024) return `${(b / 1024 / 1024).toFixed(1)} MB`;
-    return `${(b / 1024 / 1024 / 1024).toFixed(2)} GB`;
-  }
-
-  function fmtDate(ts: number): string {
-    const d = new Date(ts * 1000);
-    return `${d.getMonth() + 1}月${d.getDate()}日`;
-  }
 
   function startRename() {
     if (mutationLocked) return;
@@ -137,7 +120,7 @@
   }
 
   function onRowKeydown(e: KeyboardEvent) {
-    if (renaming || confirming) return;
+    if (renaming || confirming || e.isComposing || e.defaultPrevented) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest("button, input, [role='switch']")) return;
     if (e.key === " ") {
@@ -145,7 +128,7 @@
       if (!switchDisabled && !pending) ontoggle(!mod.enabled);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      onselect?.(e as unknown as MouseEvent);
+      onselect?.(e);
     }
   }
 
@@ -165,13 +148,18 @@
   aria-label={mod.name}
   class="lm-modrow group"
   class:lm-selected={selected && !dragPreview && !dragPlaceholder}
+  class:lm-checked={checked}
   style={dragPlaceholder
     ? "visibility: hidden; pointer-events: none; transition: none;"
     : dragPreview
       ? "height: 100%; border-radius: 10px; box-shadow: 0 12px 38px #0005, 0 0 0 1.5px var(--lm-accent); background: var(--lm-panel); pointer-events: none; overflow: hidden; transition: none;"
       : undefined}
   onclick={onRowClick}
-  ondblclick={onopen}
+  ondblclick={(e) => {
+    if (sourceOffline || renaming || confirming || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if ((e.target as Element).closest("button:not(.lm-choose), input, [role='switch'], [role='menu']")) return;
+    onopen();
+  }}
   onkeydown={onRowKeydown}
   oncontextmenu={(e) => {
     if (onmenu) {
@@ -182,8 +170,8 @@
   }}
 >
   {#if confirming}
-    <div class="flex-1 flex items-center justify-between gap-3 min-w-0 px-3 py-2">
-      <p class="text-sm truncate" style="color: var(--lm-ink)">
+    <div class="lm-row-confirm">
+      <p>
         {isExternal ? "确认断开" : "确认卸载"} <span class="font-medium">{mod.name}</span>？{isExternal ? "源文件不会被删除" : "文件将被删除"}
       </p>
       <div class="flex items-center gap-2 shrink-0">
@@ -205,65 +193,55 @@
       </div>
     </div>
   {:else}
-    <button
-      type="button"
-      class="lm-choose"
-      aria-label={`查看 ${mod.name}`}
-      title={`查看 ${mod.name}`}
-      onclick={(e) => {
-        e.stopPropagation();
-        onselect?.(e);
-      }}
-    >
-      <div
-        class="lm-art"
-        class:lm-noart={!hasThumb}
-        style={portraitVars(character?.image)}
-      >
-        {#if hasThumb}
-          <OrbitArt id={`lm-row-sky-${mod.id}`} />
-          <span class="lm-cameo">
-            <img
-              src={mod.thumb}
-              alt=""
-              draggable="false"
-              onerror={() => (failedThumb = mod.thumb)}
-            />
-          </span>
-        {:else}
-          {#if isExternal}
-            <IconLink size={22} />
-          {:else}
-            <IconFolder size={22} />
-          {/if}
-          <span>暂无预览图</span>
-        {/if}
+    {#snippet preview()}
+      <ModPreview
+        thumb={mod.thumb}
+        name={mod.name}
+        characterImage={character?.image}
+        external={isExternal}
+        compact
+      />
+    {/snippet}
+    {#if renaming}
+      <div class="lm-choose flex items-center">
+        {@render preview()}
+        <input
+          bind:value={draft}
+          aria-label={`新名字 ${mod.name}`}
+          class="lm-field"
+          style="height: 30px; padding: 0 9px; font-size: 13px"
+          onkeydown={(e) => {
+            if (e.isComposing) return;
+            if (e.key === "Enter") {
+              e.preventDefault();
+              e.stopPropagation();
+              void commitRename();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              cancelled = true;
+              renaming = false;
+            }
+          }}
+          onblur={commitRename}
+          use:focusOn
+        />
       </div>
-
-      <div class="lm-rowtext">
-        {#if renaming}
-          <input
-            bind:value={draft}
-            aria-label={`新名字 ${mod.name}`}
-            class="lm-field"
-            style="height: 30px; padding: 0 9px; font-size: 13px"
-            onkeydown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                e.stopPropagation();
-                void commitRename();
-              } else if (e.key === "Escape") {
-                e.preventDefault();
-                e.stopPropagation();
-                cancelled = true;
-                renaming = false;
-              }
-            }}
-            onblur={commitRename}
-            use:focusOn
-          />
-        {:else}
+    {:else}
+      <button
+        type="button"
+        class="lm-choose"
+        title={`查看 ${mod.name}`}
+        onclick={(e) => {
+          e.stopPropagation();
+          onselect?.(e);
+        }}
+      >
+        <span class="sr-only">查看</span>
+        {@render preview()}
+        <div class="lm-rowtext">
           <div>
+            {#if mod.is_favorite}<span class="lm-row-star"><IconStar size={14} filled /></span>{/if}
             <b title={mod.name}>{mod.name}</b>
             {#if badgeText}
               <small
@@ -280,16 +258,36 @@
             {/if}
           </div>
           <small title={`${fmtSize(mod.size_bytes)} · ${mod.file_count < 0 ? "—" : mod.file_count} 个文件`}>
-            {fmtSize(mod.size_bytes)} · {mod.file_count < 0 ? "—" : mod.file_count} 个文件 · {fmtDate(mod.installed_at)}
+            {fmtSize(mod.size_bytes)} · {mod.file_count < 0 ? "—" : mod.file_count} 个文件 · {fmtShortDate(mod.installed_at)}
           </small>
-          {#if mod.note && !renaming}
+          {#if mod.note}
             <small class="lm-rownote" title={`备注：${mod.note}`}>备注：{mod.note}</small>
           {/if}
-        {/if}
-      </div>
-    </button>
+        </div>
+      </button>
+    {/if}
 
     {#if !renaming && !dragPreview}
+      <!-- 多选 -->
+      <button
+        type="button"
+        class="lm-checkmod"
+        class:lm-rowcheck-on={checked || isMultiSelectMode}
+        aria-label="选择此 Mod"
+        aria-pressed={checked}
+        title={checked ? "取消选择" : "多选"}
+        onclick={(e) => {
+          e.stopPropagation();
+          oncheck?.(!checked);
+        }}
+      >
+        {#if checked}
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m5 12 5 5 9-10" />
+          </svg>
+        {/if}
+      </button>
+
       <div class="lm-rowactions">
         <!-- 拖拽手柄 -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -307,31 +305,12 @@
           <IconGrip size={14} />
         </div>
 
-        <!-- 多选 -->
-        <button
-          type="button"
-          class="lm-rowbtn"
-          class:lm-rowcheck-on={checked || isMultiSelectMode}
-          aria-label="选择此 Mod"
-          aria-pressed={checked}
-          title={checked ? "取消选择" : "多选"}
-          onclick={(e) => {
-            e.stopPropagation();
-            oncheck?.(!checked);
-          }}
-        >
-          {#if checked}
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="m5 12 5 5 9-10" />
-            </svg>
-          {/if}
-        </button>
-
         <!-- 喜爱/置顶 -->
         <button
           type="button"
           class="lm-rowbtn"
           class:lm-rowfav-on={mod.is_favorite}
+          aria-pressed={Boolean(mod.is_favorite)}
           aria-label={mod.is_favorite ? "取消喜爱" : "标为喜爱"}
           title={mod.is_favorite ? "已设为喜爱（置顶）" : "标为喜爱（置顶）"}
           onclick={(e) => {
@@ -402,64 +381,85 @@
 </div>
 
 <style>
-  .lm-rowtext {
+  .lm-row-confirm {
     flex: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    padding: 10px;
+    border-radius: inherit;
+    background: color-mix(in srgb, var(--lm-bad) 6%, transparent);
   }
-  .lm-rownote {
-    color: var(--lm-quiet) !important;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .lm-row-confirm p { overflow-wrap: anywhere; color: var(--lm-ink); }
+  .lm-row-confirm > div { margin-left: auto; }
+  .lm-rowtext { flex: 1; }
+  .lm-row-star { color: var(--lm-warn); }
+  .lm-rownote { color: var(--lm-quiet); }
+  .lm-checkmod, .lm-rowactions {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .14s;
+  }
+  .lm-checkmod {
+    left: 7px;
+    top: 7px;
+    width: 25px;
+    height: 25px;
+    border-radius: 7px;
+    border: 1px solid var(--lm-control-border);
+    background: var(--lm-raise);
+    box-shadow: 0 2px 6px #07142424;
+  }
+  .lm-checkmod[aria-pressed=true] {
+    color: var(--lm-on);
+    border-color: var(--lm-accent);
+    background: var(--lm-accent);
   }
   .lm-rowactions {
-    position: absolute;
-    right: 56px;
-    top: 50%;
-    transform: translateY(-50%);
+    right: 58px;
+    top: calc(50% - 16px);
     display: flex;
     align-items: center;
     gap: 2px;
-    padding: 3px 5px;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--lm-panel) 92%, transparent);
-    box-shadow: 0 2px 10px #0002;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.14s;
-    z-index: 3;
+    height: 32px;
   }
-  .lm-modrow:hover .lm-rowactions,
-  .lm-modrow:focus-within .lm-rowactions {
+  .lm-modrow:is(:hover, :focus-within) :is(.lm-checkmod, .lm-rowactions),
+  .lm-checkmod.lm-rowcheck-on {
     opacity: 1;
     pointer-events: auto;
   }
-  .lm-rowbtn {
-    width: 26px;
-    height: 26px;
+  .lm-modrow:has(.lm-rowactions):is(:hover, :focus-within) .lm-choose {
+    padding-right: 190px;
+  }
+  .lm-rowbtn, .lm-rowactions :global(.lm-icon) {
+    width: 28px;
+    height: 28px;
     border-radius: 7px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     color: var(--lm-sub);
-    background: transparent;
     flex: none;
   }
   .lm-rowbtn:hover:not(:disabled) {
     background: var(--lm-hover);
     color: var(--lm-ink);
   }
-  .lm-rowbtn:focus-visible {
-    outline: 2px solid var(--lm-accent);
-    outline-offset: -2px;
+  .lm-rowbtn.lm-rowfav-on { color: var(--lm-warn); }
+  .lm-rowbtn.lm-rowdanger:hover:not(:disabled) { color: var(--lm-bad); }
+  @container (max-width: 520px) {
+    /* 详情栏展开后将操作放在第二行，标题和开关始终可见。 */
+    .lm-modrow:has(.lm-rowactions):is(:hover, :focus-within) .lm-choose { padding-right: 0; }
+    .lm-rowactions { top: auto; bottom: 9px; }
+    .lm-modrow:has(.lm-rowactions):is(:hover, :focus-within) .lm-rowtext > small { visibility: hidden; }
+    .lm-rowtext { min-height: 56px; }
   }
-  .lm-rowbtn.lm-rowcheck-on {
-    color: var(--lm-accent);
-    box-shadow: inset 0 0 0 1px var(--lm-border);
-  }
-  .lm-rowbtn.lm-rowfav-on {
-    color: var(--lm-warn);
-  }
-  .lm-rowbtn.lm-rowdanger:hover:not(:disabled) {
-    color: var(--lm-bad);
+  @container (max-width: 320px) {
+    .lm-rowactions { right: 53px; gap: 0; }
+    .lm-rowbtn, .lm-rowactions :global(.lm-icon) { width: 26px; }
   }
 </style>

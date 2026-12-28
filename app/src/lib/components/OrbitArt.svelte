@@ -2,28 +2,20 @@
   let { id = "lm-orbit-planet" }: { id?: string } = $props();
 </script>
 
-<svg class="lm-orbit" viewBox="0 0 220 100" aria-hidden="true" fill="none">
+<svg class="lm-orbit" viewBox="0 0 220 100" preserveAspectRatio="none" aria-hidden="true" fill="none">
   <defs>
-    <radialGradient {id} cx=".65" cy="0" r=".8">
-      <stop stop-color="currentColor" stop-opacity=".3" />
-      <stop offset="1" stop-color="currentColor" stop-opacity="0" />
-    </radialGradient>
+    <linearGradient {id} x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="currentColor" stop-opacity=".32" />
+      <stop offset="1" stop-color="currentColor" stop-opacity=".02" />
+    </linearGradient>
   </defs>
-  <circle cx="113" cy="213" r="172" fill="url(#{id})" stroke="currentColor" stroke-opacity=".5" />
-  <path
-    d="M-21 83Q65 10 244 48M-16 88Q102 24 250 28"
-    stroke="currentColor"
-    stroke-opacity=".35"
-    stroke-width=".65"
-  />
-  <path
-    fill="currentColor"
-    d="M172 9q0 8 8 8-8 0-8 8 0-8-8-8 8 0 8-8ZM201 30l2 4 4 1-4 1-2 4-1-4-4-1 4-1zM23 48l1 3 3 1-3 1-1 3-1-3-3-1 3-1z"
-  />
+  <path d="M0 56Q65 30 125 37T220 13V100H0Z" fill="url(#{id})" />
+  <path d="M0 43C95 74 136 12 220 34V100H0Z" fill="url(#{id})" />
+  <path d="M0 60C61 21 134 55 220 13M0 67Q65 22 142 38T232 20" stroke="currentColor" stroke-opacity=".47" stroke-width=".8" />
   <g fill="currentColor">
-    <circle cx="193" cy="8" r=".9" />
-    <circle cx="160" cy="35" r="1.5" />
-    <circle cx="42" cy="36" r="1" />
-    <circle cx="137" cy="9" r=".8" />
+    <path d="M135 18q0 5 5 5-5 0-5 5 0-5-5-5 5 0 5-5ZM200 33l1.5 4 4 1.5-4 1-1.5 4-1-4-4-1 4-1.5z" />
+    <circle cx="152" cy="16" r="1.1" />
+    <circle cx="102" cy="32" r="1.6" />
+    <circle cx="192" cy="23" r="1.1" />
   </g>
 </svg>
