@@ -34,7 +34,7 @@
     disabledReason?: string;
     ontoggle: (next: boolean) => void;
     ontogglefavorite?: () => void;
-    onselect?: (e: MouseEvent) => void;
+    onselect?: (e: MouseEvent | KeyboardEvent) => void;
     oncheck?: (checked: boolean) => void;
     onmenu?: (e: MouseEvent, mod: ModDto) => void;
   } = $props();
@@ -60,7 +60,7 @@
     if (e.key === "Enter" || e.key === " ") {
       if ((e.target as HTMLElement).closest("button, input, select, a, [role='switch']")) return;
       e.preventDefault();
-      onselect?.(e as unknown as MouseEvent);
+      onselect?.(e);
     }
   }
 
@@ -80,6 +80,7 @@
   data-selected={selected}
   class="lm-modrow group cursor-pointer select-none outline-none"
   class:lm-selected={selected}
+  class:lm-checked={checked}
   onkeydown={onCardKeydown}
   onclick={onCardClick}
   oncontextmenu={(e) => {
@@ -203,8 +204,10 @@
   .lm-cardcheck.lm-cardcheck-on {
     opacity: 1;
   }
-  .lm-cardcheck.lm-cardcheck-on {
-    color: var(--lm-accent);
+  .lm-cardcheck[aria-pressed=true] {
+    background: var(--lm-accent);
+    color: var(--lm-on);
+    box-shadow: 0 2px 6px #07142424;
   }
   .lm-cardcheck:focus-visible {
     opacity: 1;

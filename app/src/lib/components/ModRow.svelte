@@ -55,7 +55,7 @@
     onuninstall: () => Promise<void>;
     onopen: () => void;
     onmove: (categoryId: number | null) => void;
-    onselect?: (e: MouseEvent) => void;
+    onselect?: (e: MouseEvent | KeyboardEvent) => void;
     oncheck?: (checked: boolean) => void;
     onmenu?: (e: MouseEvent, mod: ModDto) => void;
     onstartdrag?: (e: PointerEvent, mod: ModDto) => void;
@@ -128,7 +128,7 @@
       if (!switchDisabled && !pending) ontoggle(!mod.enabled);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      onselect?.(e as unknown as MouseEvent);
+      onselect?.(e);
     }
   }
 
@@ -155,7 +155,11 @@
       ? "height: 100%; border-radius: 10px; box-shadow: 0 12px 38px #0005, 0 0 0 1.5px var(--lm-accent); background: var(--lm-panel); pointer-events: none; overflow: hidden; transition: none;"
       : undefined}
   onclick={onRowClick}
-  ondblclick={onopen}
+  ondblclick={(e) => {
+    if (sourceOffline || renaming || confirming || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if ((e.target as Element).closest("button:not(.lm-choose), input, [role='switch'], [role='menu']")) return;
+    onopen();
+  }}
   onkeydown={onRowKeydown}
   oncontextmenu={(e) => {
     if (onmenu) {

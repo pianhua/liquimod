@@ -17,7 +17,7 @@
   } from "$lib/api";
   import { toast, toastError } from "$lib/toast.svelte";
   import { applyTheme, type ThemeChoice } from "$lib/theme";
-  import { viewKey, type EnabledFilter, type ModSort, type View } from "$lib/view";
+  import { isExternalOffline, viewKey, type EnabledFilter, type ModSort, type View } from "$lib/view";
   import { dispatchEscape, notifyPopoverOpened } from "$lib/esc";
   import { enqueueInstalls, installJobs } from "$lib/install.svelte";
   import InstallOverlay from "$lib/components/InstallOverlay.svelte";
@@ -552,10 +552,6 @@
     }
     return null;
   });
-
-  function isExternalOffline(m: Pick<ModDto, "storage_kind" | "source_available">): boolean {
-    return m.storage_kind === "external" && m.source_available === false;
-  }
 
   async function toggleViewMod(m: ModDto, next: boolean) {
     if (isExternalOffline(m)) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterMods, mergeVisibleOrder, sortMods, viewKey, type View } from "./view";
+import { filterMods, mergeVisibleOrder, planModToggle, sortMods, viewKey, type View } from "./view";
 import type { ModDto } from "./api";
 
 function mod(id: number, name: string, enabled: boolean, installed_at: number): ModDto {
@@ -16,6 +16,32 @@ describe("viewKey", () => {
       viewKey({ kind: "weapon", name: "Verdict", display: "裁断", categoryId: 1, categoryName: "武器" }),
     ];
     expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+describe("planModToggle", () => {
+  const managed = mod(1, "托管", false, 0);
+  const external = { ...mod(2, "外部", false, 0), storage_kind: "external" as const };
+  const offline = { ...external, id: 3, source_available: false };
+
+  it("只排除明确离线、处理中或状态已一致的启用项", () => {
+    const plan = planModToggle(
+      [managed, external, offline, mod(4, "处理中", false, 0), mod(5, "已启用", true, 0)],
+      true, true, new Set([4]),
+    );
+    expect(plan.targets.map((m) => m.id)).toEqual([1, 2]);
+    expect(plan.skipped).toContain("1 个离线来源");
+    expect(plan.skipped).toContain("1 个处理中");
+    expect(plan.reason).toBe("");
+  });
+
+  it("未配置目录时不发起启用，保留已有批量禁用入口", () => {
+    expect(planModToggle([managed], true, false, new Set())).toMatchObject({
+      reason: "请先配置 Mods 目录", targets: [],
+    });
+    const active = { ...offline, enabled: true };
+    expect(planModToggle([active], false, false, new Set()).targets).toEqual([active]);
+    expect(planModToggle([active], false, false, new Set([3])).targets).toEqual([]);
   });
 });
 

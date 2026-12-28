@@ -23,7 +23,7 @@ async function center(locator: Locator) {
 
 async function expectNoOverflow(page: Page) {
   const overflow = await page.locator(
-    "body, .lm-bar, .lm-main, .lm-heading, .lm-actions, .lm-elements, .lm-filters, .lm-scroll, .lm-info",
+    "body, .lm-bar, .lm-main, .lm-heading, .lm-actions, .lm-elements, .lm-filters, .lm-scroll, .lm-info, .lm-batch",
   ).evaluateAll((nodes) => nodes
     .filter((el) => el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1)
     .map((el) => el.className));
@@ -286,6 +286,82 @@ test("键盘导航按实时列数移动，末行和输入控件不越界", async
   await page.keyboard.press("ArrowDown");
   await expect(rows.first()).toBeFocused();
   await expect(rows.first()).toHaveClass(/lm-selected/);
+});
+
+test("最小窗口连续多选不会打开抽屉，筛选后提示仍选中的隐藏项", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 600 });
+  await button(page, /^黄泉 ·/).click();
+  await button(page, "卡片网格视图").click();
+  const grid = page.getByRole("region", { name: "Mod 卡片网格" });
+  const cards = grid.locator(".lm-choose");
+  await cards.first().click({ modifiers: ["Control"] });
+  const bar = page.getByRole("toolbar", { name: "批量操作栏" });
+  await expect(bar).toContainText("已选中 1 项");
+  await expect(button(page, "关闭详情")).toBeHidden();
+  await cards.last().click({ modifiers: ["Shift"] });
+  await expect(grid.getByRole("button", { name: "选择此 Mod", pressed: true })).toHaveCount(2);
+  await expect(bar).toContainText("已选中 2 项");
+  await button(page, "已启用").click();
+  await expect(cards).toHaveCount(1);
+  await expect(bar).toContainText("含 1 项隐藏");
+  await expectNoOverflow(page);
+  await bar.getByRole("button", { name: "卸载" }).click();
+  const dialog = page.getByRole("dialog", { name: "批量卸载 Mod" });
+  await expect(dialog).toContainText("1 项不在当前筛选结果中");
+  await dialog.getByRole("button", { name: "取消" }).click();
+  await expect(bar).toContainText("已选中 2 项");
+  await cards.first().click();
+  await expect(button(page, "关闭详情")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(bar).toBeHidden();
+  await button(page, "全部").click();
+  await expect(cards).toHaveCount(2);
+});
+
+test("最窄分栏仍可批量操作，菜单和确认弹窗逐层退出", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 600 });
+  await button(page, /^黄泉 ·/).click();
+  const list = page.getByRole("region", { name: "Mod 列表" });
+  for (const row of await list.getByRole("listitem").all()) {
+    await row.hover();
+    await row.getByRole("button", { name: "选择此 Mod" }).click();
+  }
+  const bar = page.getByRole("toolbar", { name: "批量操作栏" });
+  await expect(bar).toContainText("已选中 2 项");
+  await page.getByRole("separator", { name: /调节详情面板宽度/ }).press("End");
+  await expectNoOverflow(page);
+  const listBounds = await list.boundingBox();
+  const bounds = await bar.boundingBox();
+  if (!bounds || !listBounds) throw new Error("多选时列表或工具栏消失");
+  expect(bounds.x).toBeGreaterThanOrEqual(listBounds.x);
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(listBounds.x + listBounds.width);
+  expect(bounds.y).toBeGreaterThanOrEqual(listBounds.y + listBounds.height);
+  for (const action of await bar.getByRole("button").all()) {
+    await expect(action).toBeInViewport({ ratio: 1 });
+  }
+  const enable = bar.getByRole("button", { name: "启用", exact: true });
+  await expect(enable).toBeDisabled();
+  await expect(enable).toHaveAttribute("title", "请先配置 Mods 目录");
+  const category = bar.getByRole("button", { name: "分类" });
+  await category.click();
+  const menu = page.getByRole("menu", { name: "批量移动到分类" });
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(category).toBeFocused();
+  const remove = bar.getByRole("button", { name: "卸载" });
+  await remove.click();
+  const confirm = page.getByRole("dialog", { name: "批量卸载 Mod" });
+  await expect(confirm).toBeInViewport({ ratio: 1 });
+  await expect(confirm).toContainText("物理删除");
+  await page.keyboard.press("Escape");
+  await expect(confirm).toBeHidden();
+  await expect(remove).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(bar).toBeHidden();
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await expect(page.locator(".lm-inspector")).toBeVisible();
 });
 
 test("详情底部分类菜单向上展开，Esc 只关菜单并归还焦点", async ({ page }) => {

@@ -90,7 +90,19 @@ describe("ModRow", () => {
     expect(screen.getByText("离线")).toBeTruthy();
     expect(screen.getByLabelText("打开目录 Summer Skin").hasAttribute("disabled")).toBe(true);
     await fireEvent.click(sw);
+    await fireEvent.dblClick(screen.getByText("Summer Skin"));
     expect(p.ontoggle).not.toHaveBeenCalled();
+    expect(p.onopen).not.toHaveBeenCalled();
+  });
+
+  it("双击名称可打开目录，双击操作按钮或使用多选修饰键不打开", async () => {
+    const p = setup();
+    await fireEvent.dblClick(screen.getByRole("switch"));
+    await fireEvent.dblClick(screen.getByLabelText("选择此 Mod"));
+    await fireEvent.dblClick(screen.getByText("Summer Skin"), { ctrlKey: true });
+    expect(p.onopen).not.toHaveBeenCalled();
+    await fireEvent.dblClick(screen.getByText("Summer Skin"));
+    expect(p.onopen).toHaveBeenCalledTimes(1);
   });
 
   it("无图显示占位，加载失败回退占位且不残留旧图", async () => {
