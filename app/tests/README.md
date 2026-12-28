@@ -1,6 +1,6 @@
 # 界面回归测试
 
-在仓库的 `app` 目录执行。首次运行或升级 Playwright 后需准备对应版本的 Chromium。
+使用 Node.js 22.17 或更高版本，在仓库的 `app` 目录执行。首次运行或升级 Playwright 后需准备对应版本的 Chromium。
 
 ```powershell
 npm ci
