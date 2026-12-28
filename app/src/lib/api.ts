@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { readonly, writable } from "svelte/store";
 import { weaponTypeLabel } from "./elements";
 
 export interface ConfigDto {
@@ -1162,6 +1163,9 @@ export function portraitUrl(image: string, game = "hsr", kind: AssetKind = "char
 }
 
 const characterImageCache = new Map<string, string>();
+const pendingPortraits = new Map<string, Promise<string>>();
+const imageRevision = writable(0);
+export const portraitRevision = readonly(imageRevision);
 
 function imageCacheKey(filename: string, game: string, kind: AssetKind): string {
   return `${normalizeGame(game)}:${kind}:${filename}`;
@@ -1178,20 +1182,23 @@ export async function resolveCharacterImage(
   if (characterImageCache.has(key)) {
     return characterImageCache.get(key)!;
   }
-  try {
-    const data = await api.getCharacterImageData(
-      filename,
-      normalized === "genshin" ? "Genshin" : "Honkai",
-      kind,
-    );
-    if (data) {
-      characterImageCache.set(key, data);
-      return data;
-    }
-  } catch {}
+  const existing = pendingPortraits.get(key);
+  if (existing) return existing;
+
   const fallback = portraitUrl(filename, normalized, kind);
-  characterImageCache.set(key, fallback);
-  return fallback;
+  const request = api.getCharacterImageData(
+    filename,
+    normalized === "genshin" ? "Genshin" : "Honkai",
+    kind,
+  ).then((data) => data || fallback, () => fallback);
+  pendingPortraits.set(key, request);
+  const url = await request;
+  // 同步图鉴或切换游戏会清空缓存。旧请求不再拥有此键时不能回填或移除新请求。
+  if (pendingPortraits.get(key) === request) {
+    pendingPortraits.delete(key);
+    characterImageCache.set(key, url);
+  }
+  return url;
 }
 
 export function getCachedCharacterImage(
@@ -1205,6 +1212,8 @@ export function getCachedCharacterImage(
 
 export function clearCharacterImageCache(): void {
   characterImageCache.clear();
+  pendingPortraits.clear();
+  imageRevision.update((revision) => revision + 1);
 }
 
 export type CharacterSortOption = "default" | "name" | "mods" | "enabled" | "rarity";
