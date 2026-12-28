@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Page from "../../routes/+page.svelte";
@@ -74,6 +75,14 @@ beforeEach(() => {
       }
       case "list_category_mods": return await categoryMods((args as { categoryId: number }).categoryId) as never;
       case "list_mods": return mods as never;
+      case "list_import_destinations": return [] as never;
+      case "preview_install": {
+        const { path } = args as { path: string };
+        return {
+          stamp: path, name: path.split("/").at(-1), warnings: [], folder: !path.endsWith(".zip"),
+          candidates: path.includes("Unknown") ? [] : [{ target: "Firefly", keyword: "Firefly", source: "ini" }],
+        } as never;
+      }
       case "install_mod":
         mods = [...mods, newMod(2, "刚安装的外观")];
         return { status: "installed", mod_id: 2, character: "Firefly", warnings: [] } as never;
@@ -308,6 +317,62 @@ describe("主窗口整合", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("详情更多菜单的多选文件夹也进入导入清单", async () => {
+    render(Page);
+    await screen.findByRole("button", { name: /^流萤/ });
+    await click(/^流萤/);
+    await screen.findByRole("switch", { name: /启用 原有外观/ });
+    vi.mocked(open).mockResolvedValueOnce(["C:/A", "C:/B"]);
+    await click("更多操作");
+    await fireEvent.click(screen.getByRole("menuitem", { name: "导入文件夹" }));
+    await screen.findByRole("dialog", { name: "批量导入" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "导入 2 项" })).toBeEnabled());
+    expect(installJobs).toHaveLength(0);
+    await click("取消");
+    expect(screen.getByRole("button", { name: "更多操作" })).toHaveFocus();
+  });
+
+  it("混合拖放在确认前不写入，当前批次能追加、去重、跳过和取消", async () => {
+    render(Page);
+    await screen.findByRole("button", { name: /^流萤/ });
+    await waitFor(() => expect(native.drop).toBeDefined());
+    const drop = (...paths: string[]) => native.drop?.({ payload: { type: "drop", paths } });
+    drop("C:/test/A.zip", "C:/test/Unknown");
+    await screen.findByText("未匹配");
+    expect(installJobs).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "导入 2 项" })).toBeDisabled();
+    native.drop?.({ payload: { type: "over" } });
+    await screen.findByText("松开以添加到清单");
+    drop("c:/test/a.zip", "C:/test/Folder");
+    await screen.findByText("已忽略 1 个重复来源");
+    await click("跳过待处理项");
+    expect(screen.getByRole("button", { name: "导入 2 项" })).toBeEnabled();
+    await click("取消");
+    expect(screen.queryByRole("dialog", { name: "批量导入" })).toBeNull();
+    expect(ipc.mock.calls.filter(([cmd]) => cmd === "install_mod")).toHaveLength(0);
+  });
+
+  it("多项拖入角色页必须核对，游戏启动时禁止提交，退出后仅安装已确认项", async () => {
+    render(Page);
+    await screen.findByRole("button", { name: /^流萤/ });
+    await click(/^流萤/);
+    await screen.findByRole("switch", { name: /启用 原有外观/ });
+    native.drop?.({ payload: { type: "drop", paths: ["C:/test/A.zip", "C:/test/B.zip"] } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "导入 2 项" })).toBeEnabled());
+    await fireEvent.click(screen.getByRole("checkbox", { name: "导入 B.zip" }));
+    native.events.get("game-status-changed")?.({ payload: { running: true } });
+    await tick();
+    expect(screen.getByRole("button", { name: "导入 1 项" })).toBeDisabled();
+    expect(ipc.mock.calls.filter(([cmd]) => cmd === "install_mod")).toHaveLength(0);
+    native.events.get("game-status-changed")?.({ payload: { running: false } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "导入 1 项" })).toBeEnabled());
+    await click("导入 1 项");
+    await screen.findByText("刚安装的外观");
+    expect(ipc.mock.calls.filter(([cmd]) => cmd === "install_mod")).toEqual([["install_mod", {
+      path: "C:/test/A.zip", character: "Firefly", password: null,
+      review: { context: { game: "hsr", library_root: "C:/test/Library" }, stamp: "C:/test/A.zip" },
+    }]]);
+  });
   it("游戏运行时拦下拖放，退出后安装会刷新当前角色详情", async () => {
     render(Page);
     await screen.findByRole("button", { name: /^流萤/ });

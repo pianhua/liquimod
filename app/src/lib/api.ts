@@ -235,6 +235,30 @@ export type InstallResult =
   | { status: "installed"; mod_id: number; name: string; character: string; warnings: string[] }
   | { status: "needs_password" };
 
+export interface ImportContext {
+  game: "hsr" | "genshin";
+  library_root: string;
+}
+
+export interface ImportCandidate {
+  target: string;
+  keyword: string;
+  source: "name" | "path" | "ini" | "text";
+}
+
+export interface ImportPreview {
+  name: string;
+  folder: boolean;
+  stamp: string;
+  candidates: ImportCandidate[];
+  warnings: string[];
+}
+
+export interface InstallReview {
+  context: ImportContext;
+  stamp: string;
+}
+
 export function isTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
@@ -983,8 +1007,15 @@ export const api = {
     call<void>("set_mod_enabled", { id, enabled }),
   setModVariant: (id: number, variant: string | null) =>
     call<void>("set_mod_variant", { id, variant }),
-  installMod: (path: string, character?: string | null, password?: string | null) =>
-    call<InstallResult>("install_mod", { path, character: character ?? null, password: password ?? null }),
+  listImportDestinations: (context: ImportContext) =>
+    call<[string, string][]>("list_import_destinations", { context }),
+  // null 表示密码本未命中，需要用户提供密码后再分析。
+  previewInstall: (context: ImportContext, path: string, password: string | null = null) =>
+    call<ImportPreview | null>("preview_install", { context, path, password }),
+  installMod: (path: string, character?: string | null, password?: string | null, review?: InstallReview) =>
+    call<InstallResult>("install_mod", {
+      path, character: character ?? null, password: password ?? null, ...(review && { review }),
+    }),
   connectExternalMod: (path: string, character?: string | null) =>
     call<InstallResult>("connect_external_mod", { path, character: character ?? null }),
   uninstallMod: (id: number) => call<void>("uninstall_mod", { id }),

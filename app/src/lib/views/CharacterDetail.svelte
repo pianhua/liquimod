@@ -35,7 +35,7 @@
   import { trackPointerDrag } from "$lib/pointerDrag";
   import { navigateGrid, rememberModFocus } from "$lib/gridNavigation";
   import { pushEscHandler } from "$lib/esc";
-  import { enqueueInstalls } from "$lib/install.svelte";
+  import { managedImportOptions, type ImportAction } from "$lib/importReview";
   import ReassignCharacterModal from "$lib/components/ReassignCharacterModal.svelte";
   import BatchActionBar from "$lib/components/BatchActionBar.svelte";
   import {
@@ -62,6 +62,7 @@
     libraryRoot = "",
     libraryRevision = 0,
     onimport,
+    onimportaction,
     onapplied,
   }: {
     character: CharacterSummary;
@@ -87,6 +88,7 @@
     libraryRevision?: number;
     /** 打开导入菜单：菜单与导入队列由父级提供，锚点为触发按钮 */
     onimport?: (e: MouseEvent) => void;
+    onimportaction?: ImportAction;
     /** 预设应用后刷新父级 */
     onapplied?: () => void;
   } = $props();
@@ -139,20 +141,7 @@
   }
 
   let importOptions = $derived<MenuOption[]>([
-    {
-      id: "import-archive",
-      label: "导入压缩包",
-      disabled: gameRunning,
-      reason: gameRunning ? "游戏运行期间暂不支持导入" : undefined,
-      action: () => void handleImportArchive(),
-    },
-    {
-      id: "import-folder",
-      label: "导入文件夹",
-      disabled: gameRunning,
-      reason: gameRunning ? "游戏运行期间暂不支持导入" : undefined,
-      action: () => void handleImportFolder(),
-    },
+    ...managedImportOptions(gameRunning, onimportaction),
     {
       id: "import-link",
       label: "连接外部目录",
@@ -202,13 +191,13 @@
     enabledFilter = "all";
   }
 
-  async function handleEmptyImport(e: MouseEvent) {
+  function handleEmptyImport(e: MouseEvent) {
     if (gameRunning) return;
     if (onimport) {
       onimport(e);
       return;
     }
-    await handleImportArchive();
+    onimportaction?.("archive");
   }
 
   function getDefaultDetailWidth(): number {
@@ -1233,39 +1222,6 @@
       if (release) updateDetailWidth(widthAt(release), true);
       else detailWidth = originalWidth;
     });
-  }
-
-  async function handleImportArchive() {
-    if (!isTauri()) return;
-    try {
-      const selected = await open({
-        multiple: true,
-        directory: false,
-        filters: [{ name: "Mod 压缩包", extensions: ["zip", "7z", "rar"] }],
-      });
-      if (selected) {
-        const paths = Array.isArray(selected) ? selected : [selected];
-        enqueueInstalls(paths, character.internal_name, refreshMods);
-      }
-    } catch (e) {
-      toastError(String(e));
-    }
-  }
-
-  async function handleImportFolder() {
-    if (!isTauri()) return;
-    try {
-      const selected = await open({
-        multiple: true,
-        directory: true,
-      });
-      if (selected) {
-        const paths = Array.isArray(selected) ? selected : [selected];
-        enqueueInstalls(paths, character.internal_name, refreshMods);
-      }
-    } catch (e) {
-      toastError(String(e));
-    }
   }
 
   async function handleConnectFolder() {

@@ -20,7 +20,10 @@
   import { isExternalOffline, viewKey, type EnabledFilter, type ModSort, type View } from "$lib/view";
   import { dispatchEscape, notifyPopoverOpened } from "$lib/esc";
   import { provideLibrary } from "$lib/libraryContext";
-  import { enqueueInstalls, installJobs } from "$lib/install.svelte";
+  import { importProgress, installJobs, installReviewed, installSingle, type ReviewedInstall } from "$lib/install.svelte";
+  import { ImportBatch } from "$lib/importBatch.svelte";
+  import { managedImportOptions, type ImportAction } from "$lib/importReview";
+  import ImportReview from "$lib/components/ImportReview.svelte";
   import InstallOverlay from "$lib/components/InstallOverlay.svelte";
   import TitleBar from "$lib/components/TitleBar.svelte";
   import Sidebar from "$lib/components/Sidebar.svelte";
@@ -457,6 +460,7 @@
   }
 
   function resetGameScopedState() {
+    resetImports();
     clearCharacterImageCache();
     pendingFavorites = new SvelteSet<string>();
     refreshSeq++;
@@ -760,39 +764,70 @@
   const importLockedMessage = "游戏运行中，退出后可导入 Mod";
 
   function canImport(): boolean {
-    if (!gameRunning) return true;
-    toastError(importLockedMessage);
+    if (!gameRunning && !importProgress.active) return true;
+    toastError(gameRunning ? importLockedMessage : "请等待当前批次完成");
     return false;
   }
 
-  async function importModPackage() {
-    if (!canImport() || !requireTauri()) return;
-    const target = installTarget;
-    try {
-      const selected = await open({
-        multiple: true,
-        directory: false,
-        title: "选择 Mod 压缩包",
-        filters: [{ name: "Mod 压缩包", extensions: ["zip", "7z", "rar"] }],
-      });
-      if (!selected || !canImport()) return;
-      const paths = Array.isArray(selected) ? selected : [selected];
-      enqueueInstalls(paths, target, refreshLibrary);
-    } catch (e) {
-      toastError(String(e));
-    }
+  let batch = $state.raw<ImportBatch | null>(null);
+  let importIdentity = $derived(JSON.stringify([activeGame, config?.library_root]));
+  let previousIdentity: string | undefined;
+  $effect(() => {
+    if (previousIdentity && importIdentity !== previousIdentity) resetImports();
+    previousIdentity = importIdentity;
+  });
+
+  function closeBatch() {
+    batch?.dispose();
+    batch = null;
+    dragHover = false;
   }
 
-  async function importModFolder() {
+  function resetImports() {
+    closeBatch();
+    importProgress.stop = true;
+    installJobs.splice(0);
+  }
+
+  function openBatch(paths: string[], target: string | null) {
+    if (!config?.library_root || !canImport()) return;
+    if (!batch) {
+      notifyPopoverOpened();
+      batch = new ImportBatch({ game: activeGame, library_root: config.library_root }, target);
+    }
+    batch.append(paths);
+  }
+
+  function routeImport(paths: string[], target: string | null) {
+    if (!paths.length || !canImport()) return;
+    if (batch || paths.length > 1 || !target) openBatch(paths, target);
+    else installSingle(paths[0], target, refreshLibrary);
+  }
+
+  function confirmBatch(entries: ReviewedInstall[]) {
+    if (!batch || !entries.length || !canImport()) return;
+    const identity = importIdentity;
+    const context = batch.context;
+    closeBatch();
+    void installReviewed(entries, context, () => identity === importIdentity, refreshLibrary);
+  }
+
+  async function selectSources(directory: boolean) {
     if (!canImport() || !requireTauri()) return;
     const target = installTarget;
+    const origin = batch;
+    const identity = importIdentity;
     try {
-      const selected = await open({ multiple: true, directory: true, title: "选择 Mod 文件夹" });
-      if (!selected || !canImport()) return;
-      const paths = Array.isArray(selected) ? selected : [selected];
-      enqueueInstalls(paths, target, refreshLibrary);
+      const selected = await open({
+        multiple: true, directory,
+        title: directory ? "选择 Mod 文件夹" : "选择 Mod 压缩包",
+        filters: directory ? undefined : [{ name: "Mod 压缩包", extensions: ["zip", "7z", "rar"] }],
+      });
+      if (!selected || identity !== importIdentity || origin !== batch) return;
+      routeImport(Array.isArray(selected) ? selected : [selected], target);
     } catch (e) {
-      toastError(String(e));
+      if (batch) batch.notice = String(e);
+      else toastError(String(e));
     }
   }
 
@@ -841,12 +876,17 @@
     el.setAttribute("aria-expanded", "true");
   }
 
+  const requestImport: ImportAction = (kind) => {
+    if (kind === "batch") {
+      if (requireTauri()) openBatch([], installTarget);
+    } else void selectSources(kind === "folder");
+  };
+
   const importMenu = $derived.by((): MenuOption[] => {
-    const locked = gameRunning ? "游戏运行中，退出后可操作" : "";
+    const locked = gameRunning ? "游戏运行中，退出后可操作" : importProgress.active ? "请等待当前批次完成" : "";
     return [
-      { id: "archive", label: "导入压缩包", disabled: gameRunning, reason: locked, action: importModPackage },
-      { id: "folder", label: "导入文件夹", disabled: gameRunning, reason: locked, action: importModFolder },
-      { id: "external", label: "连接外部目录", disabled: gameRunning, reason: locked, action: connectExternalDir },
+      ...managedImportOptions(gameRunning, requestImport),
+      { id: "external", label: "连接外部目录", disabled: !!locked, reason: locked, action: connectExternalDir },
     ];
   });
 
@@ -1281,12 +1321,12 @@
         .onDragDropEvent((event) => {
           if (cancelled) return;
           const t = event.payload.type;
-          if (t === "enter" || t === "over") dragHover = !gameRunning;
+          if (t === "enter" || t === "over") dragHover = !gameRunning && !importProgress.active && (!!batch || !document.querySelector("dialog[open]"));
           else if (t === "leave") dragHover = false;
           else if (t === "drop") {
             dragHover = false;
-            if (event.payload.paths.length > 0 && canImport())
-              enqueueInstalls(event.payload.paths, installTarget, refreshLibrary);
+            if (!batch && document.querySelector("dialog[open]")) return;
+            routeImport(event.payload.paths, installTarget);
           }
         })
         .then((u) => {
@@ -1338,7 +1378,10 @@
       if (cancelled) return;
       gameStatusVersion++;
       gameRunning = e.payload.running;
-      if (gameRunning) dragHover = false;
+      if (gameRunning) {
+        dragHover = false;
+        importProgress.stop = true;
+      }
     })
       .then((u) => {
         if (cancelled) u();
@@ -1370,6 +1413,7 @@
       window.removeEventListener("keydown", handleKeydown);
       themeObserver.disconnect();
       cancelled = true;
+      resetImports();
       unlisten?.();
       unlistenChanged?.();
       unlistenToast?.();
@@ -1513,6 +1557,7 @@
           onback={() => void onBackFromCharacter()}
           onconfigured={refreshSummaries}
           onimport={openImportMenu}
+          onimportaction={requestImport}
           onapplied={refreshSummaries}
         />
       {:else if view.kind === "weapon" && selectedWeapon && selectedWeaponAsCharacter}
@@ -1535,6 +1580,7 @@
           onback={() => void onBackFromCharacter()}
           onconfigured={refreshSummaries}
           onimport={openImportMenu}
+          onimportaction={requestImport}
           onapplied={refreshSummaries}
         />
       {:else if isWeaponGrid && view.kind === "type"}
@@ -1618,15 +1664,30 @@
   </main>
 </div>
 
-{#if dragHover}
+{#if batch}
+  <ImportReview
+    {batch}
+    characters={homeCharacters}
+    {weapons}
+    {categories}
+    {gameRunning}
+    {dragHover}
+    {gameName}
+    autoEnable={!!config?.auto_enable}
+    revision={indexRevision}
+    onadd={selectSources}
+    onconfirm={confirmBatch}
+    onclose={closeBatch}
+  />
+{:else if dragHover}
   <div class="lm-drop" role="status">
     <div><IconUpload />松开以导入 Mod</div>
   </div>
 {/if}
 
 <InstallOverlay
-  game={activeGame}
   jobs={installJobs}
+  onreview={(job) => openBatch([job.path], job.character)}
   characters={homeCharacters}
   weapons={activeGame === "genshin" ? weapons : []}
   {categories}

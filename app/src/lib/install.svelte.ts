@@ -1,10 +1,7 @@
-import { api } from "$lib/api";
+import { api, type ImportContext, type InstallReview } from "$lib/api";
 import { toastError } from "$lib/toast.svelte";
 
-export type InstallStage = "installing" | "needs-password" | "done" | "error" | "pick-category";
-
-/** 安装上下文：目标角色/武器内部名 或 固定分类 kind（npc/lightcone/portrait/scene/other/weapon/glider）。 */
-export type InstallTarget = string | null;
+export type InstallStage = "installing" | "needs-password" | "done" | "error";
 
 export interface InstallJob {
   id: number;
@@ -19,43 +16,67 @@ export interface InstallJob {
   busy: boolean;
   /** 撤销安装失败：保留任务条目并允许重试撤销 */
   undoFailed?: boolean;
+  review?: InstallReview;
+  batchId?: number;
 }
 
 let nextId = 1;
 
 export const installJobs = $state<InstallJob[]>([]);
 
-/** target 非空直接装；null 则进「选分类」阶段，选完再装。 */
-export function enqueueInstalls(
-  paths: string[],
-  target: InstallTarget,
+export interface ReviewedInstall {
+  path: string;
+  target: string;
+  stamp: string;
+  password: string | null;
+}
+
+export const importProgress = $state({ id: 0, active: false, total: 0, completed: 0, installed: 0, stop: false });
+
+/** 只让一个压缩包在途，避免大量临时文件和重复刷新。密码不进全局任务列表。 */
+export async function installReviewed(
+  entries: ReviewedInstall[],
+  context: ImportContext,
+  isCurrent: () => boolean,
   onInstalled: () => void,
-): void {
-  for (const path of paths) {
-    const job: InstallJob = {
-      id: nextId++,
-      fileName: path.split(/[\\/]/).pop() ?? path,
-      path,
-      stage: target ? "installing" : "pick-category",
-      character: target,
-      modId: null,
-      message: null,
-      warnings: [],
-      busy: false,
-    };
-    installJobs.push(job);
-    if (target) void runInstall(installJobs[installJobs.length - 1], null, onInstalled);
+): Promise<void> {
+  if (!entries.length || importProgress.active) return;
+  // 下一批启动时收起上一批普通成功提示，保留未解决项和警告。
+  for (let i = installJobs.length - 1; i >= 0; i--) {
+    const job = installJobs[i];
+    if (job.batchId && job.stage === "done" && !job.busy && !job.warnings.length) installJobs.splice(i, 1);
+  }
+  const batchId = ++importProgress.id;
+  Object.assign(importProgress, { active: true, total: entries.length, completed: 0, installed: 0, stop: false });
+  try {
+    for (const entry of entries) {
+      if (importProgress.stop || !isCurrent()) break;
+      const job = addInstall(entry.path, entry.target);
+      job.batchId = batchId;
+      job.review = { context, stamp: entry.stamp };
+      const password = entry.password;
+      entry.password = null;
+      await runInstall(job, password, () => { importProgress.installed++; });
+      importProgress.completed++;
+    }
+  } finally {
+    for (const item of entries) item.password = null;
+    importProgress.active = false;
+    if (isCurrent() && importProgress.installed) onInstalled();
   }
 }
 
-/** 分类弹窗选定后开始安装：target 为角色内部名或固定分类 kind。 */
-export function startInstallWithCategory(
-  job: InstallJob,
-  target: string,
-  onInstalled: () => void,
-): void {
-  job.character = target;
-  void runInstall(job, null, onInstalled);
+function addInstall(path: string, target: string): InstallJob {
+  installJobs.unshift({
+    id: nextId++, fileName: path.split(/[\\/]/).pop() ?? path, path,
+    stage: "installing", character: target, modId: null, message: null, warnings: [], busy: false,
+  });
+  return installJobs[0];
+}
+
+/** 已指定目标的单个来源保留快捷安装。多选和未指定目标的来源均由清单核对。 */
+export function installSingle(path: string, target: string, onInstalled: () => void): void {
+  void runInstall(addInstall(path, target), null, onInstalled);
 }
 
 async function runInstall(
@@ -69,9 +90,16 @@ async function runInstall(
   job.message = null;
   job.undoFailed = false;
   try {
-    const result = await api.installMod(job.path, job.character, password);
+    const result = job.review
+      ? await api.installMod(job.path, job.character, password, job.review)
+      : await api.installMod(job.path, job.character, password);
     if (result.status === "needs_password") {
-      job.stage = "needs-password";
+      if (job.review) {
+        job.stage = "error";
+        job.message = "压缩包需要密码，请重新核对";
+      } else {
+        job.stage = "needs-password";
+      }
       return;
     }
     job.stage = "done";
@@ -113,6 +141,7 @@ export async function undoInstall(
   job.busy = true;
   try {
     await api.uninstallMod(job.modId);
+    if (job.batchId === importProgress.id) importProgress.installed = Math.max(0, importProgress.installed - 1);
     job.undoFailed = false;
     dismissInstall(job);
     onInstalled();

@@ -1,44 +1,64 @@
 <script lang="ts">
   import {
     dismissInstall,
+    importProgress,
     retryInstall,
-    startInstallWithCategory,
     submitInstallPassword,
     undoInstall,
     type InstallJob,
   } from "$lib/install.svelte";
   import type { CategoryDto, CharacterSummary, WeaponSummary } from "$lib/api";
-  import InstallTargetPicker from "./InstallTargetPicker.svelte";
   import {
+    IconChevronDown,
+    IconClose,
     IconCheckCircle,
     IconAlertCircle,
     IconLock,
-    IconPackage,
   } from "$lib/components/icons";
 
   let {
     jobs,
-    game = "hsr",
     characters,
     weapons = [],
     categories,
     gameRunning = false,
     onInstalled,
+    onreview,
   }: {
     jobs: InstallJob[];
-    game?: "hsr" | "genshin";
     characters: CharacterSummary[];
     weapons?: WeaponSummary[];
     categories: CategoryDto[];
     gameRunning?: boolean;
     onInstalled: () => void;
+    onreview?: (job: InstallJob) => void;
   } = $props();
 
   let passwords = $state<Record<number, string>>({});
 
+  let expandedId = $state<number | null>(null);
+  const expanded = $derived(expandedId === importProgress.id);
+  const batchJobs = $derived(jobs.filter((job) => job.batchId === importProgress.id));
+  const summary = $derived(importProgress.total > 1 && (importProgress.active || batchJobs.length > 0));
+  const unresolved = $derived(batchJobs.filter((job) => job.stage === "error" || job.stage === "needs-password").length);
+  const warned = $derived(batchJobs.filter((job) => job.stage === "done" && job.warnings.length > 0).length);
+  const remaining = $derived(importProgress.total - importProgress.completed);
+  const visible = $derived(summary && !expanded
+    ? jobs.filter((job) => job.batchId !== importProgress.id)
+    : jobs);
+
+  function closeResults() {
+    for (const job of batchJobs) {
+      delete passwords[job.id];
+      dismissInstall(job);
+    }
+  }
+
   const hasWeapons = $derived(weapons.length > 0);
 
   function displayName(internal: string): string {
+    const category = categories.find((c) => c.kind === internal && internal !== "weapon");
+    if (category) return category.name;
     const char = characters.find((c) => c.internal_name === internal);
     if (char) return char.display_name;
     const weapon = weapons.find((w) => w.internal_name === internal);
@@ -49,14 +69,15 @@
     return internal;
   }
 
-  // 自动超时关闭已完成任务（3.5 秒后自动淡出消失，无需手动点击）
+  // 展开明细时保留撤销入口。警告与失败的结果需由用户关闭。
   $effect(() => {
-    const doneJobs = jobs.filter((j) => j.stage === "done");
+    const doneJobs = jobs.filter((j) => j.stage === "done" && !j.busy && !j.warnings.length &&
+      !(summary && j.batchId === importProgress.id && (importProgress.active || expanded)));
     if (doneJobs.length > 0) {
       const timers = doneJobs.map((j) =>
         setTimeout(() => {
           dismissInstall(j);
-        }, 3500)
+        }, j.batchId ? 6500 : 3500)
       );
       return () => {
         timers.forEach((t) => clearTimeout(t));
@@ -65,10 +86,39 @@
   });
 </script>
 
-{#if jobs.length > 0}
+{#if jobs.length > 0 || importProgress.active}
   <div class="install-overlay lm-install" aria-live="polite">
     <div class="lm-install-panel">
-      {#each jobs as job (job.id)}
+      {#if summary}
+        <div class="lm-batch-progress">
+          {#if importProgress.active}
+            <span class="lm-spinner" aria-hidden="true"></span>
+            <strong>正在导入 {Math.min(importProgress.completed + 1, importProgress.total)} / {importProgress.total}</strong>
+          {:else}
+            {#if unresolved || warned || remaining}<IconAlertCircle class="lm-install-warn" />{:else}<IconCheckCircle class="lm-install-ok" />{/if}
+            <strong>
+              已导入 {importProgress.installed} 项
+              {#if unresolved} · {unresolved} 项需处理{/if}
+              {#if warned} · {warned} 项有提醒{/if}
+              {#if remaining} · {remaining} 项未开始{/if}
+            </strong>
+          {/if}
+          {#if importProgress.active && remaining > 1}
+            <button
+              type="button" class="lm-outline lm-install-btn" disabled={importProgress.stop}
+              onclick={() => (importProgress.stop = true)}
+            >{importProgress.stop ? "当前项完成后停止" : "停止后续导入"}</button>
+          {/if}
+          <button type="button" class="lm-plain lm-install-btn" aria-expanded={expanded}
+            onclick={() => (expandedId = expanded ? null : importProgress.id)}
+          >{expanded ? "收起" : "查看明细"}<IconChevronDown /></button>
+          {#if !importProgress.active}
+            <button type="button" class="lm-icon" aria-label="关闭批量导入结果" disabled={batchJobs.some((job) => job.busy)}
+              onclick={closeResults}><IconClose /></button>
+          {/if}
+        </div>
+      {/if}
+      {#each visible as job (job.id)}
         <div class="lm-install-job">
           <div class="lm-install-head">
             {#if job.stage === "installing"}
@@ -79,28 +129,16 @@
               <IconAlertCircle size={16} class="lm-install-bad" />
             {:else if job.stage === "needs-password"}
               <IconLock size={16} class="lm-install-warn" />
-            {:else}
-              <IconPackage size={16} class="lm-install-accent" />
             {/if}
             <span class="lm-install-name" title={job.fileName}>{job.fileName}</span>
 
-            {#if job.stage === "pick-category"}
-              <span class="lm-install-state">选择分类…</span>
-              <button
-                type="button"
-                class="lm-outline lm-install-btn"
-                onclick={() => dismissInstall(job)}
-              >关闭</button>
-            {:else if job.stage === "installing"}
+            {#if job.stage === "installing"}
               <span class="lm-install-state">正在安装…</span>
-              <button
-                type="button"
-                class="lm-outline lm-install-btn"
-                onclick={() => {
-                  delete passwords[job.id];
-                  dismissInstall(job);
-                }}
-              >关闭</button>
+              {#if !job.review}
+                <button type="button" class="lm-outline lm-install-btn"
+                  onclick={() => dismissInstall(job)}
+                >关闭</button>
+              {/if}
             {:else if job.stage === "needs-password"}
               <input
                 class="lm-field lm-install-pw"
@@ -140,7 +178,7 @@
               <button
                 type="button"
                 class="lm-outline lm-install-btn"
-                disabled={gameRunning}
+                disabled={gameRunning || job.busy || importProgress.active}
                 onclick={() => undoInstall(job, onInstalled)}
               >撤销</button>
               <button
@@ -156,12 +194,15 @@
               <button
                 type="button"
                 class="lm-outline lm-install-btn"
-                disabled={gameRunning}
+                disabled={gameRunning || job.busy || (importProgress.active && !!job.review)}
                 onclick={() => {
                   if (job.undoFailed) void undoInstall(job, onInstalled);
-                  else retryInstall(job, onInstalled);
+                  else if (job.review && onreview) {
+                    onreview(job);
+                    dismissInstall(job);
+                  } else retryInstall(job, onInstalled);
                 }}
-              >{job.undoFailed ? "重试撤销" : "重试"}</button>
+              >{job.undoFailed ? "重试撤销" : job.review && onreview ? "重新核对" : "重试"}</button>
               <button
                 type="button"
                 class="lm-outline lm-install-btn"
@@ -172,17 +213,6 @@
               >关闭</button>
             {/if}
           </div>
-
-          {#if job.stage === "pick-category"}
-            <InstallTargetPicker
-              {game}
-              {characters}
-              {weapons}
-              {categories}
-              {gameRunning}
-              onconfirm={(target) => startInstallWithCategory(job, target, onInstalled)}
-            />
-          {/if}
 
           {#if gameRunning && job.stage !== "installing" && job.stage !== "done"}
             <p class="lm-install-warning">游戏运行中，退出后可继续安装。</p>
@@ -233,6 +263,25 @@
     border-top: 1px solid var(--lm-border);
     padding-top: 12px;
   }
+  .lm-batch-progress {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    position: sticky;
+    top: -16px;
+    padding: 12px 0;
+    margin-block: -12px;
+    min-height: 54px;
+    flex: none;
+    background: var(--lm-raise);
+    font-size: 13px;
+    z-index: 1;
+  }
+  .lm-batch-progress strong { flex: 1; min-width: 0; }
+  .lm-batch-progress .lm-icon { width: 28px; height: 28px; }
+  .lm-batch-progress .lm-plain { gap: 4px; }
+  .lm-batch-progress [aria-expanded=true] :global(svg) { transform: rotate(180deg); }
+  .lm-batch-progress + .lm-install-job { border-top: 1px solid var(--lm-line); padding-top: 12px; }
   .lm-install-job {
     flex: none;
     display: flex;
@@ -276,9 +325,6 @@
   :global(.lm-install-warn) {
     color: var(--lm-warn);
   }
-  :global(.lm-install-accent) {
-    color: var(--lm-accent);
-  }
   .lm-install-done {
     max-width: 42%;
     overflow-wrap: anywhere;
@@ -304,6 +350,8 @@
   }
   .lm-install-warning {
     margin: 0;
+    padding-left: 25px;
+    overflow-wrap: anywhere;
     font-size: 12px;
     color: var(--lm-warn);
   }
