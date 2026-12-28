@@ -19,6 +19,7 @@ pub mod preset;
 pub mod recycle;
 pub mod refresh;
 pub mod safe_path;
+mod scratch;
 pub mod storage;
 pub mod thumbs;
 pub mod tidy;

@@ -1,8 +1,10 @@
 use crate::db::Database;
-use crate::error::Result;
+use crate::error::{LiquiModError::LibraryChange as Invalid, Result};
 use crate::games::Game;
+use crate::managed_path::{checked, exists, ordinary_tree, UNSAFE};
 use crate::models::{ModEntry, ModStorageKind};
 use crate::paths::{is_valid_segment, LibraryLayout};
+use crate::safe_path::is_link;
 use crate::variants::{select_variant, variants_from_names, ModVariant};
 use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
@@ -64,9 +66,10 @@ impl Library {
     /// 初始化指定游戏的仓库并按该游戏固定分类预置数据库。
     pub fn init_for(root: &Path, categories: &[(&'static str, &'static str, i64)]) -> Result<Self> {
         let layout = LibraryLayout::new(root);
-        std::fs::create_dir_all(layout.mods_root())?;
+        std::fs::create_dir_all(root)?;
+        std::fs::create_dir_all(checked(root, Path::new("mods"))?)?;
         let db = Database::open_for(&layout.db_path(), categories)?;
-        clean_temp_dirs(&layout.root.join("tmp"))?;
+        crate::scratch::recover(root)?;
         recover_pending_installs(&layout, &db)?;
         crate::recycle::recover(&layout, &db)?;
         Ok(Self { layout, db })
@@ -79,8 +82,9 @@ impl Library {
     /// 打开指定游戏既有仓库（缺失固定分类时按该游戏分类补齐）。
     pub fn open_for(root: &Path, categories: &[(&'static str, &'static str, i64)]) -> Result<Self> {
         let layout = LibraryLayout::new(root);
+        checked(root, Path::new("mods"))?;
         let db = Database::open_for(&layout.db_path(), categories)?;
-        clean_temp_dirs(&layout.root.join("tmp"))?;
+        crate::scratch::recover(root)?;
         recover_pending_installs(&layout, &db)?;
         crate::recycle::recover(&layout, &db)?;
         Ok(Self { layout, db })
@@ -156,7 +160,7 @@ impl Library {
     }
 
     fn scan_managed_dirs(&self) -> Result<Vec<(String, String, ScannedMod)>> {
-        let mods_root = self.layout.mods_root();
+        let mods_root = checked(&self.layout.root, Path::new("mods"))?;
         if !mods_root.is_dir() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
@@ -338,34 +342,43 @@ impl Library {
                 name: name.into(),
             });
         }
-        let dest = self.layout.mod_dir(character, name);
+        let rel = format!("mods/{character}/{name}");
+        let root = &self.layout.root;
+        let dest = checked(root, Path::new(&rel))?;
+        if !exists(src)? {
+            return Err(crate::error::LiquiModError::ModNotFound(
+                src.display().to_string(),
+            ));
+        }
         let src_canon = src.canonicalize()?;
         let dest_canon = canonicalize_allow_missing(&dest)?;
         if src_canon.starts_with(&dest_canon) || dest_canon.starts_with(&src_canon) {
             return Err(crate::error::LiquiModError::InvalidName(name.into()));
         }
 
-        let tmp_root = self.layout.root.join("tmp");
-        std::fs::create_dir_all(&tmp_root)?;
-        let staging = tmp_root.join(format!("liquimod-stage-{}", uuid::Uuid::new_v4()));
-        let _stage_guard = TempCleanup::new(staging.clone());
-        std::fs::create_dir_all(&staging)?;
-        copy_dir_recursive(&src_canon, &staging)?;
+        let scratch = crate::scratch::Scratch::new(Some(root))?;
+        let staging = scratch.path();
+        if staging.canonicalize()?.starts_with(&src_canon) {
+            return Err(Invalid(UNSAFE));
+        }
+        copy_dir_recursive(&src_canon, staging)?;
 
-        let existing = match std::fs::symlink_metadata(&dest) {
-            Ok(metadata) => Some(metadata),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(error) => return Err(error.into()),
-        };
-        let backup = if let Some(metadata) = existing {
-            if !metadata.is_dir() {
-                return Err(crate::error::LiquiModError::InvalidName(name.into()));
-            }
-            copy_dir_missing_only(&dest, &staging)?;
+        // 长时间复制后再次核对父目录。即使目标仍在仓库内，也不能经由链接写入另一角色。
+        let dest = checked(root, Path::new(&rel))?;
+        let tmp_root = checked(root, Path::new("tmp"))?;
+        let backup = if exists(&dest)? {
+            ordinary_tree(&dest)?;
+            copy_dir_missing_only(&dest, staging)?;
             let backup = tmp_root.join(format!("liquimod-backup-{}", uuid::Uuid::new_v4()));
+            if exists(&backup)? {
+                return Err(Invalid(UNSAFE));
+            }
+            checked(root, Path::new(&rel))?;
             std::fs::rename(&dest, &backup)?;
-            if let Err(error) = std::fs::rename(&staging, &dest) {
-                let _ = std::fs::rename(&backup, &dest);
+            if let Err(error) = std::fs::rename(staging, &dest) {
+                if matches!(exists(&dest), Ok(false)) {
+                    let _ = std::fs::rename(&backup, &dest);
+                }
                 return Err(error.into());
             }
             Some(backup)
@@ -373,11 +386,10 @@ impl Library {
             if let Some(parent) = dest.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            std::fs::rename(&staging, &dest)?;
+            checked(root, Path::new(&rel))?;
+            std::fs::rename(staging, &dest)?;
             None
         };
-
-        let rel = format!("mods/{}/{}", character, name);
         let commit = (|| -> Result<ModEntry> {
             let id = self.db.upsert_mod(character, name, &rel)?;
             refresh_stats(&self.db, id, &dest)?;
@@ -386,14 +398,22 @@ impl Library {
         match commit {
             Ok(entry) => {
                 if let Some(backup) = backup {
-                    let _ = std::fs::remove_dir_all(backup);
+                    // 旧副本只有在本次切换成功且仍是原托管目录时才可清理。
+                    if checked(root, Path::new("tmp")).is_ok() && ordinary_tree(&backup).is_ok() {
+                        let _ = std::fs::remove_dir_all(backup);
+                    }
                 }
                 Ok(entry)
             }
             Err(error) => {
-                let _ = std::fs::remove_dir_all(&dest);
-                if let Some(backup) = backup {
-                    let _ = std::fs::rename(&backup, &dest);
+                // 将本次内容移回有归属的暂存区，避免按路径递归删除。意外中断时保留备份。
+                if checked(root, Path::new(&rel)).is_ok()
+                    && checked(root, Path::new("tmp")).is_ok()
+                    && std::fs::rename(&dest, staging).is_ok()
+                {
+                    if let Some(backup) = backup {
+                        let _ = std::fs::rename(&backup, &dest);
+                    }
                 }
                 Err(error)
             }
@@ -451,7 +471,7 @@ impl Library {
     pub fn entry_source_dir(&self, entry: &ModEntry) -> Result<PathBuf> {
         match entry.storage_kind {
             ModStorageKind::Managed => {
-                let path = self.layout.root.join(&entry.rel_path);
+                let path = crate::managed_path::original(&self.layout, entry)?;
                 if path.is_dir() {
                     Ok(path)
                 } else {
@@ -497,9 +517,15 @@ impl Library {
             self.db.rename_mod(id, new_name, &entry.rel_path)?;
             return self.db.get_mod(id);
         }
-        let old_dir = self.layout.root.join(&entry.rel_path);
+        let old_dir = crate::managed_path::original(&self.layout, &entry)?;
         let new_rel = format!("mods/{}/{}", entry.character, new_name);
-        let new_dir = self.layout.root.join(&new_rel);
+        let new_dir = checked(&self.layout.root, Path::new(&new_rel))?;
+        if exists(&new_dir)? && !same_file::is_same_file(&old_dir, &new_dir)? {
+            return Err(crate::error::LiquiModError::DestinationExists {
+                character: entry.character.clone(),
+                name: new_name.into(),
+            });
+        }
         std::fs::rename(&old_dir, &new_dir)?;
         if let Err(e) = self.db.rename_mod(id, new_name, &new_rel) {
             let _ = std::fs::rename(&new_dir, &old_dir); // DB 失败回滚目录
@@ -552,23 +578,6 @@ impl Library {
     }
 }
 
-/// 清理临时目录的 RAII 守卫；重命名到最终位置后对原路径无副作用。
-struct TempCleanup {
-    path: PathBuf,
-}
-
-impl TempCleanup {
-    fn new(path: PathBuf) -> Self {
-        Self { path }
-    }
-}
-
-impl Drop for TempCleanup {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.path);
-    }
-}
-
 /// 规范化路径；若路径尚不存在，则规范化最近的已存在祖先并拼接缺失尾部。
 fn canonicalize_allow_missing(path: &Path) -> Result<PathBuf> {
     let absolute = if path.is_absolute() {
@@ -613,13 +622,16 @@ fn copy_dir_missing_only(src: &Path, dest: &Path) -> Result<()> {
         let entry = entry?;
         let from = entry.path();
         let to = dest.join(entry.file_name());
-        let ft = entry.file_type()?;
-        if ft.is_symlink() {
-            continue;
+        let ft = std::fs::symlink_metadata(&from)?;
+        if is_link(&ft) || (!ft.is_dir() && !ft.is_file()) {
+            return Err(Invalid(UNSAFE));
         }
         match std::fs::symlink_metadata(&to) {
             Ok(metadata) => {
-                if ft.is_dir() && metadata.is_dir() && !metadata.file_type().is_symlink() {
+                if is_link(&metadata) || ft.is_dir() != metadata.is_dir() {
+                    return Err(Invalid(UNSAFE));
+                }
+                if ft.is_dir() {
                     copy_dir_missing_only(&from, &to)?;
                 }
             }
@@ -642,16 +654,18 @@ fn copy_dir_recursive(src: &Path, dest: &Path) -> Result<()> {
         let entry = entry?;
         let from = entry.path();
         let to = dest.join(entry.file_name());
-        let ft = entry.file_type()?;
-        // 跳过符号链接，与 scan 策略一致
-        if ft.is_symlink() {
+        let ft = std::fs::symlink_metadata(&from)?;
+        // 明确跳过所有链接，包括 Windows 目录联接。
+        if is_link(&ft) {
             continue;
         }
         if ft.is_dir() {
             std::fs::create_dir_all(&to)?;
             copy_dir_recursive(&from, &to)?;
-        } else {
+        } else if ft.is_file() {
             std::fs::copy(&from, &to)?;
+        } else {
+            return Err(Invalid(UNSAFE));
         }
     }
     Ok(())
@@ -758,33 +772,9 @@ fn recover_pending_installs(layout: &LibraryLayout, db: &Database) -> Result<()>
             continue;
         }
         if let Some(destination) = install_destination(layout, &payload) {
-            let marker = destination.join(INSTALLING_MARKER);
-            if matches!(
-                std::fs::symlink_metadata(marker),
-                Ok(metadata) if metadata.file_type().is_file()
-            ) {
-                remove_path_if_present(&destination)?;
-            }
+            remove_partial_install(&layout.root, &destination)?;
         }
         db.remove_op(op_id)?;
-    }
-    Ok(())
-}
-
-fn clean_temp_dirs(tmp_root: &Path) -> Result<()> {
-    let entries = match std::fs::read_dir(tmp_root) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error.into()),
-    };
-    for entry in entries {
-        let entry = entry?;
-        if !entry.file_name().to_string_lossy().starts_with("liquimod-") {
-            continue;
-        }
-        if entry.file_type()?.is_dir() {
-            std::fs::remove_dir_all(entry.path())?;
-        }
     }
     Ok(())
 }
@@ -818,17 +808,22 @@ fn install_destination(layout: &LibraryLayout, payload: &str) -> Option<PathBuf>
     Some(layout.mod_dir(character, name))
 }
 
-fn remove_path_if_present(path: &Path) -> Result<()> {
-    let metadata = match std::fs::symlink_metadata(path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+/// 回滚、崩溃恢复使用同一套归属检查。无标记的目录绝不删除。
+pub(crate) fn remove_partial_install(root: &Path, destination: &Path) -> Result<()> {
+    let rel = destination
+        .strip_prefix(root)
+        .map_err(|_| Invalid(UNSAFE))?;
+    let dir = checked(root, rel)?;
+    let marker = dir.join(INSTALLING_MARKER);
+    match std::fs::symlink_metadata(marker) {
+        Ok(meta) if !is_link(&meta) && meta.is_file() && meta.len() == 0 => {
+            ordinary_tree(&dir)?;
+            std::fs::remove_dir_all(dir)?;
+        }
+        Ok(_) => return Err(Invalid(UNSAFE)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
         Err(error) => return Err(error.into()),
     };
-    if metadata.is_dir() && !metadata.file_type().is_symlink() {
-        std::fs::remove_dir_all(path)?;
-    } else {
-        std::fs::remove_file(path)?;
-    }
     Ok(())
 }
 
@@ -903,6 +898,47 @@ mod tests {
     }
 
     #[cfg(windows)]
+    #[test]
+    fn add_folder_skips_nested_junctions() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lib = Library::init(&tmp.path().join("lib")).unwrap();
+        let src = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        fs::write(src.path().join("mod.ini"), "[Constants]").unwrap();
+        fs::write(other.path().join("external.txt"), "unmanaged").unwrap();
+        let link = src.path().join("external");
+        junction::create(other.path(), &link).unwrap();
+        let added = lib.add_folder(src.path(), "Firefly", "Appearance");
+        junction::delete(link).unwrap();
+        added.unwrap();
+        let dir = lib.layout.mod_dir("Firefly", "Appearance");
+        assert!(dir.join("mod.ini").is_file());
+        assert!(!dir.join("external").exists());
+        assert_eq!(
+            fs::read_to_string(other.path().join("external.txt")).unwrap(),
+            "unmanaged"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn add_folder_rejects_junctions_in_managed_destination() {
+        let temp = tempfile::tempdir().unwrap();
+        let lib = Library::init(&temp.path().join("lib")).unwrap();
+        let src = tempfile::tempdir().unwrap();
+        fs::write(src.path().join("mod.ini"), "[Constants]").unwrap();
+        let other = lib.layout.character_dir("Acheron");
+        fs::create_dir_all(&other).unwrap();
+        let link = lib.layout.character_dir("Firefly");
+        junction::create(&other, &link).unwrap();
+        let result = lib.add_folder(src.path(), "Firefly", "Appearance");
+        junction::delete(link).unwrap();
+        assert!(result.is_err(), "不能把资源写进链接指向的另一角色目录");
+        assert_eq!(fs::read_dir(other).unwrap().count(), 0);
+        assert!(lib.list().unwrap().is_empty());
+    }
+
+    #[cfg(windows)]
     #[ignore = "需要创建符号链接的特权（开发者模式/管理员），有权限时用 --ignored 运行"]
     #[test]
     fn add_folder_skips_symlinks() {
@@ -955,11 +991,125 @@ mod tests {
     }
 
     #[test]
+    fn recovery_keeps_unowned_temporary_directories_and_in_use_workspaces() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let _first = Library::init(root).unwrap();
+        let active = crate::scratch::Scratch::new(Some(root)).unwrap();
+        let active_path = active.path().to_owned();
+        fs::write(active.path().join("in-progress.zip"), b"keep").unwrap();
+        let legacy = root.join("tmp/liquimod-backup-important");
+        fs::create_dir(&legacy).unwrap();
+        fs::write(legacy.join("user.ini"), b"keep").unwrap();
+        let wrong = interrupted_scratch(root);
+        fs::write(
+            wrong.join(".liquimod-owner"),
+            b"liquimod-work-00000000-0000-4000-8000-000000000000",
+        )
+        .unwrap();
+        let _second = Library::open(root).unwrap();
+        assert!(wrong.join("data/partial.txt").is_file());
+        assert!(legacy.join("user.ini").is_file());
+        assert!(active.path().join("in-progress.zip").is_file());
+        drop(active);
+        assert!(!active_path.parent().unwrap().exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn temporary_junction_blocks_recovery_and_copy_without_touching_its_target() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("lib");
+        let lib = Library::init(&root).unwrap();
+        let src = tempfile::tempdir().unwrap();
+        let other = root.join("assets");
+        let file = other.join("liquimod-known/user.ini");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, b"keep").unwrap();
+        let link = root.join("tmp");
+        junction::create(&other, &link).unwrap();
+        let copied = lib.add_folder(src.path(), "Firefly", "Appearance");
+        let opened = Library::open(&root);
+        junction::delete(link).unwrap();
+        assert!(copied.is_err() && opened.is_err());
+        assert_eq!(fs::read(file).unwrap(), b"keep");
+        assert!(lib.list().unwrap().is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn recovery_rejects_interrupted_install_redirected_to_another_character() {
+        let temp = tempfile::tempdir().unwrap();
+        let lib = Library::init(temp.path()).unwrap();
+        let other = lib.layout.mod_dir("Acheron", "Summer");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join(INSTALLING_MARKER), b"").unwrap();
+        fs::write(other.join("user.ini"), b"keep").unwrap();
+        let link = lib.layout.character_dir("Firefly");
+        junction::create(other.parent().unwrap(), &link).unwrap();
+        lib.db.op_begin("install", "mods/Firefly/Summer").unwrap();
+        let result = lib.scan();
+        junction::delete(link).unwrap();
+        assert!(result.is_err());
+        assert_eq!(fs::read(other.join("user.ini")).unwrap(), b"keep");
+        assert_eq!(lib.db.pending_ops().unwrap().len(), 1);
+        lib.scan().unwrap();
+        assert!(lib.db.pending_ops().unwrap().is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn merging_over_a_nested_junction_keeps_the_previous_mod_intact() {
+        let temp = tempfile::tempdir().unwrap();
+        let lib = Library::init(temp.path()).unwrap();
+        let src = tempfile::tempdir().unwrap();
+        let existing = lib.layout.mod_dir("Firefly", "Appearance");
+        fs::create_dir_all(&existing).unwrap();
+        fs::write(existing.join("user.ini"), b"old").unwrap();
+        fs::write(src.path().join("user.ini"), b"new").unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let link = existing.join("textures");
+        junction::create(other.path(), &link).unwrap();
+        let result = lib.add_folder(src.path(), "Firefly", "Appearance");
+        junction::delete(link).unwrap();
+        assert!(result.is_err());
+        assert_eq!(fs::read(existing.join("user.ini")).unwrap(), b"old");
+        assert_eq!(fs::read(src.path().join("user.ini")).unwrap(), b"new");
+    }
+
+    #[test]
+    fn merge_preserves_existing_files_but_refuses_directory_file_collisions() {
+        let temp = tempfile::tempdir().unwrap();
+        let lib = Library::init(temp.path()).unwrap();
+        let src = tempfile::tempdir().unwrap();
+        let existing = lib.layout.mod_dir("Firefly", "Appearance");
+        fs::create_dir_all(existing.join("textures")).unwrap();
+        fs::write(existing.join("user.ini"), b"keep").unwrap();
+        fs::write(existing.join("textures/old.dds"), b"old").unwrap();
+        fs::write(src.path().join("textures"), b"new").unwrap();
+        assert!(lib.add_folder(src.path(), "Firefly", "Appearance").is_err());
+        assert!(existing.join("textures/old.dds").exists());
+        fs::rename(src.path().join("textures"), src.path().join("new.ini")).unwrap();
+        lib.add_folder(src.path(), "Firefly", "Appearance").unwrap();
+        assert_eq!(fs::read(existing.join("user.ini")).unwrap(), b"keep");
+        assert_eq!(fs::read(existing.join("new.ini")).unwrap(), b"new");
+    }
+
+    fn interrupted_scratch(root: &Path) -> PathBuf {
+        let name = format!("liquimod-work-{}", uuid::Uuid::new_v4());
+        let work = root.join("tmp").join(&name);
+        fs::create_dir_all(work.join("data")).unwrap();
+        fs::write(work.join("data/partial.txt"), b"partial").unwrap();
+        fs::write(work.join(".liquimod-owner"), name).unwrap();
+        work
+    }
+
+    #[test]
     fn init_cleans_temp_dirs_on_startup() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("library");
-        let temp_dir = root.join("tmp/liquimod-startup");
-        fs::create_dir_all(&temp_dir).unwrap();
+        fs::create_dir_all(&root).unwrap();
+        let temp_dir = interrupted_scratch(&root);
 
         Library::init(&root).unwrap();
 
@@ -987,9 +1137,7 @@ mod tests {
         std::fs::create_dir_all(&destination).unwrap();
         std::fs::write(destination.join("partial.txt"), b"partial").unwrap();
         std::fs::write(destination.join(".liquimod-installing"), b"").unwrap();
-        let temp_dir = root.join("tmp/liquimod-crashed");
-        std::fs::create_dir_all(&temp_dir).unwrap();
-        std::fs::write(temp_dir.join("partial.txt"), b"partial").unwrap();
+        let temp_dir = interrupted_scratch(&root);
         lib.db
             .op_begin("install", "mods/Firefly/CrashedMod")
             .unwrap();

@@ -102,7 +102,7 @@ fn install_inner(
 pub struct PreparedInstall {
     pub(super) name: String,
     content_root: PathBuf,
-    extracted: Option<tempfile::TempDir>,
+    extracted: Option<crate::scratch::Scratch>,
     password: Option<String>,
     pub(super) warnings: Vec<String>,
 }
@@ -142,18 +142,7 @@ impl PreparedInstall {
         }
 
         for password in candidates {
-            let mut builder = tempfile::Builder::new();
-            builder.prefix("liquimod-");
-            let temp = if let Some(root) = library_root {
-                let parent = crate::safe_path::ensure_contained(root, Path::new("tmp"))
-                    .map_err(|_| LiquiModError::InvalidName("tmp".into()))?;
-                check_directory(&parent)?;
-                std::fs::create_dir_all(&parent)?;
-                builder.tempdir_in(parent)?
-            } else {
-                // 分析时不在仓库创建任何路径，也无需持有 Library 锁。
-                builder.tempdir()?
-            };
+            let temp = crate::scratch::Scratch::new(library_root)?;
             let mut report = ExtractReport {
                 nested_warnings: Vec::new(),
             };
@@ -266,6 +255,7 @@ fn commit_install_to_library(
     )
     .map_err(|_| LiquiModError::InvalidName(name.to_string()))?;
     let parent = library.layout.character_dir(&character);
+    check_directory(&library.layout.root)?;
     check_directory(&library.layout.mods_root())?;
     check_directory(&parent)?;
     check_directory(&library.layout.root.join("tmp"))?;
@@ -308,12 +298,12 @@ fn commit_install_to_library(
     let entry = match library.add_folder(content_root, &character, name) {
         Ok(entry) => entry,
         Err(error) => {
-            rollback_install(db, op, &destination, None);
+            rollback_install(db, &library.layout.root, op, &destination, None);
             return Err(error);
         }
     };
     if let Err(error) = db.op_finish(op) {
-        rollback_install(db, op, &destination, Some(entry.id));
+        rollback_install(db, &library.layout.root, op, &destination, Some(entry.id));
         return Err(error);
     }
     let _ = std::fs::remove_file(&marker);
@@ -327,21 +317,11 @@ fn commit_install_to_library(
 
 /// 安装失败时清理本次创建的目录并移除对应 Mod 元数据；
 /// 只有在目录已清理（或本来不存在）时才结束 pending op，否则留待启动恢复处理。
-fn rollback_install(db: &Database, op: i64, destination: &Path, mod_id: Option<i64>) {
+fn rollback_install(db: &Database, root: &Path, op: i64, destination: &Path, mod_id: Option<i64>) {
     if let Some(id) = mod_id {
         let _ = db.remove_mod(id);
     }
-    let marker = destination.join(crate::library::INSTALLING_MARKER);
-    let cleaned = match std::fs::symlink_metadata(destination) {
-        Ok(meta) if meta.is_dir() && !crate::safe_path::is_link(&meta) => {
-            std::fs::symlink_metadata(marker)
-                .is_ok_and(|m| m.is_file() && !crate::safe_path::is_link(&m))
-                && std::fs::remove_dir_all(destination).is_ok()
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
-        _ => false,
-    };
-    if cleaned {
+    if crate::library::remove_partial_install(root, destination).is_ok() {
         let _ = db.op_finish(op);
     }
 }
@@ -722,7 +702,7 @@ mod tests {
             .db
             .op_begin("install", "mods/Firefly/Dress")
             .unwrap();
-        rollback_install(&library.db, op, &dest, None);
+        rollback_install(&library.db, &library.layout.root, op, &dest, None);
         library.scan().unwrap();
         assert_eq!(std::fs::read(dest.join("user.ini")).unwrap(), b"keep");
         assert!(library.db.pending_ops().unwrap().is_empty());

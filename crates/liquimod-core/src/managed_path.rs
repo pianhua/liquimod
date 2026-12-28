@@ -33,6 +33,29 @@ pub(crate) fn checked(root: &Path, relative: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// 删除或合并已有目录前，逐项确认目录树不含链接和特殊文件。
+pub(crate) fn ordinary_tree(root: &Path) -> Result<()> {
+    let mut dirs = vec![root.to_owned()];
+    while let Some(dir) = dirs.pop() {
+        if !exists(&dir)? {
+            return Err(Invalid(UNSAFE));
+        }
+        for entry in fs::read_dir(dir)? {
+            let path = entry?.path();
+            let info = fs::symlink_metadata(&path)?;
+            if is_link(&info) {
+                return Err(Invalid(UNSAFE));
+            }
+            if info.is_dir() {
+                dirs.push(path);
+            } else if !info.is_file() {
+                return Err(Invalid(UNSAFE));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn original(layout: &LibraryLayout, m: &ModEntry) -> Result<PathBuf> {
     if m.storage_kind != ModStorageKind::Managed
         || m.source_path.is_some()
