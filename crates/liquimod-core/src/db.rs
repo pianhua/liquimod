@@ -709,6 +709,40 @@ impl Database {
         Ok(())
     }
 
+    /// 同一安装目标只做一次分类判断，写入时也必须满足未分类条件。
+    pub fn assign_initial_categories(
+        &self,
+        defaults: &[(&'static str, &'static str, i64)],
+        kind_for: impl Fn(&str) -> Option<&'static str>,
+    ) -> Result<usize> {
+        let tx = self.conn.unchecked_transaction()?;
+        let targets = tx
+            .prepare("SELECT DISTINCT character FROM mods WHERE category_id IS NULL")?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut changed = 0;
+        {
+            let mut assign = tx.prepare(
+                "UPDATE mods SET category_id = ?2 WHERE character = ?1 AND category_id IS NULL",
+            )?;
+            for target in targets {
+                let Some(kind) = kind_for(&target) else {
+                    continue;
+                };
+                let mut id = self.category_id_by_kind(kind)?;
+                if id.is_none() {
+                    self.ensure_default_categories_for(defaults)?;
+                    id = self.category_id_by_kind(kind)?;
+                }
+                if let Some(id) = id {
+                    changed += assign.execute(rusqlite::params![target, id])?;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(changed)
+    }
+
     pub fn set_mod_category(&self, mod_id: i64, category_id: Option<i64>) -> Result<()> {
         if let Some(cid) = category_id {
             let exists: i64 = self.conn.query_row(
@@ -1047,6 +1081,37 @@ mod tests {
         db.move_category(c, 1).unwrap();
         assert_eq!(user_names(), vec!["B", "A", "C"]);
         let _ = a;
+    }
+
+    #[test]
+    fn initial_categories_group_targets_and_preserve_manual_assignments() {
+        let db = Database::open_in_memory().unwrap();
+        let manual = db.create_category("manual").unwrap();
+        let first = db.upsert_mod("npc", "first", "mods/npc/first").unwrap();
+        db.set_mod_category(first, Some(manual)).unwrap();
+        db.upsert_mod("npc", "second", "mods/npc/second").unwrap();
+        db.insert_external_mod("npc", "external", "source").unwrap();
+        let calls = std::cell::Cell::new(0);
+        let assign = || {
+            db.assign_initial_categories(&Database::FIXED_TYPES, |target| {
+                assert_eq!(target, "npc");
+                calls.set(calls.get() + 1);
+                Some("npc")
+            })
+            .unwrap()
+        };
+        assert_eq!(assign(), 2);
+        let revision = db.migration_revision().unwrap();
+        assert_eq!(assign(), 0);
+        assert_eq!(calls.get(), 1);
+        assert_eq!(db.migration_revision().unwrap(), revision);
+        let npc = db.category_id_by_kind("npc").unwrap().unwrap();
+        for entry in db.list_mods().unwrap() {
+            assert_eq!(
+                entry.category_id,
+                Some(if entry.id == first { manual } else { npc })
+            );
+        }
     }
 
     #[test]
