@@ -1,5 +1,6 @@
 //! 3Dmigoto 配置探测与 d3dx.ini 解析：从 3Dmigoto 根目录提取游戏路径、加载器路径与 Mods 目录。
 
+mod inputs;
 use crate::error::{LiquiModError, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -499,151 +500,122 @@ pub fn format_key_combination(raw: &str) -> String {
 
 /// 扫描指定 Mod 目录下的所有有效 `.ini` 文件，提取 `[Key...]` 按键绑定
 pub fn scan_mod_keys(mod_dir: &Path) -> Vec<ModKeyBinding> {
+    scan_key_details(mod_dir).0
+}
+
+/// 第二项表示遇到离线、越界、链接或无法读取的文件。
+pub fn scan_key_details(mod_dir: &Path) -> (Vec<ModKeyBinding>, bool) {
     let mut bindings = Vec::new();
-    if !mod_dir.is_dir() {
-        return bindings;
-    }
+    let mut files = inputs::Inputs::new(mod_dir, 3);
+    let mut partial = false;
+    for content in files.by_ref() {
+        let mut current_sec: Option<String> = None;
+        let mut current_key: Option<String> = None;
+        let mut current_back: Option<String> = None;
+        let mut current_type: Option<String> = None;
+        let mut current_var: Option<String> = None;
+        let mut current_steps: Option<usize> = None;
+        let mut current_comment: Option<String> = None;
+        let mut last_comment: Option<String> = None;
 
-    fn collect_inis(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-        if depth > 3 {
-            return;
-        }
-        if let Ok(entries) = std::fs::read_dir(dir) {
-            for entry in entries.flatten() {
-                let p = entry.path();
-                if p.is_file() {
-                    let fname = p
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("")
-                        .to_lowercase();
-                    if fname.ends_with(".ini")
-                        && !fname.starts_with("disabled")
-                        && !fname.starts_with('.')
-                    {
-                        out.push(p);
-                    }
-                } else if p.is_dir() {
-                    let dname = p
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("")
-                        .to_lowercase();
-                    if !dname.starts_with("disabled") && !dname.starts_with('.') {
-                        collect_inis(&p, depth + 1, out);
-                    }
-                }
+        for line in content.lines() {
+            if bindings.len() >= 2048 {
+                return (bindings, true);
             }
-        }
-    }
+            if line.len() > 4096 {
+                partial = true;
+                continue;
+            }
+            let trimmed = line.trim().trim_start_matches('\u{feff}');
+            if trimmed.is_empty() {
+                last_comment = None;
+                continue;
+            }
+            if trimmed.starts_with(';') || trimmed.starts_with('#') {
+                last_comment = Some(
+                    trimmed
+                        .trim_start_matches([';', '#', ' '])
+                        .trim()
+                        .to_string(),
+                );
+                continue;
+            }
 
-    let mut ini_files = Vec::new();
-    collect_inis(mod_dir, 0, &mut ini_files);
+            if trimmed.starts_with('[') && trimmed.ends_with(']') {
+                // 结算上一个 section
+                if let (Some(sec), Some(key)) = (current_sec.take(), current_key.take()) {
+                    bindings.push(ModKeyBinding {
+                        section: sec,
+                        formatted_key: format_key_combination(&key),
+                        key,
+                        formatted_back: current_back.as_deref().map(format_key_combination),
+                        back: current_back.take(),
+                        key_type: current_type.take(),
+                        variable: current_var.take(),
+                        steps: current_steps.take(),
+                        comment: current_comment.take(),
+                    });
+                }
 
-    for ini_path in ini_files {
-        if let Ok(content) = std::fs::read_to_string(&ini_path) {
-            let mut current_sec: Option<String> = None;
-            let mut current_key: Option<String> = None;
-            let mut current_back: Option<String> = None;
-            let mut current_type: Option<String> = None;
-            let mut current_var: Option<String> = None;
-            let mut current_steps: Option<usize> = None;
-            let mut current_comment: Option<String> = None;
-            let mut last_comment: Option<String> = None;
-
-            for line in content.lines() {
-                let trimmed = line.trim();
-                if trimmed.is_empty() {
+                let sec_raw = trimmed[1..trimmed.len() - 1].trim();
+                if sec_raw.to_lowercase().starts_with("key") {
+                    current_sec = Some(sec_raw.to_string());
+                    current_key = None;
+                    current_back = None;
+                    current_type = None;
+                    current_var = None;
+                    current_steps = None;
+                    current_comment = last_comment.take();
+                } else {
+                    current_sec = None;
                     last_comment = None;
-                    continue;
                 }
-                if trimmed.starts_with(';') || trimmed.starts_with('#') {
-                    last_comment = Some(
-                        trimmed
-                            .trim_start_matches([';', '#', ' '])
-                            .trim()
-                            .to_string(),
-                    );
-                    continue;
-                }
-
-                if trimmed.starts_with('[') && trimmed.ends_with(']') {
-                    // 结算上一个 section
-                    if let (Some(sec), Some(key)) = (current_sec.take(), current_key.take()) {
-                        bindings.push(ModKeyBinding {
-                            section: sec,
-                            formatted_key: format_key_combination(&key),
-                            key,
-                            formatted_back: current_back.as_deref().map(format_key_combination),
-                            back: current_back.take(),
-                            key_type: current_type.take(),
-                            variable: current_var.take(),
-                            steps: current_steps.take(),
-                            comment: current_comment.take(),
-                        });
-                    }
-
-                    let sec_raw = trimmed[1..trimmed.len() - 1].trim();
-                    if sec_raw.to_lowercase().starts_with("key") {
-                        current_sec = Some(sec_raw.to_string());
-                        current_key = None;
-                        current_back = None;
-                        current_type = None;
-                        current_var = None;
-                        current_steps = None;
-                        current_comment = last_comment.take();
-                    } else {
-                        current_sec = None;
-                        last_comment = None;
-                    }
-                    continue;
-                }
-
-                if current_sec.is_some() {
-                    if let Some((k, v)) = trimmed.split_once('=') {
-                        let k_clean = k.trim().to_lowercase();
-                        let mut v_clean = v.trim();
-                        if let Some((val, inline_comm)) = v_clean.split_once(';') {
-                            v_clean = val.trim();
-                            if current_comment.is_none() && !inline_comm.trim().is_empty() {
-                                current_comment = Some(inline_comm.trim().to_string());
-                            }
-                        }
-                        match k_clean.as_str() {
-                            "key" => current_key = Some(v_clean.to_string()),
-                            "back" => current_back = Some(v_clean.to_string()),
-                            "type" => current_type = Some(v_clean.to_string()),
-                            var if var.starts_with('$') => {
-                                current_var = Some(k.trim().to_string());
-                                let step_count = v_clean.split(',').count();
-                                if step_count > 1 {
-                                    current_steps = Some(step_count);
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                }
+                continue;
             }
 
-            // 结算文件末尾的 section
-            if let (Some(sec), Some(key)) = (current_sec.take(), current_key.take()) {
-                bindings.push(ModKeyBinding {
-                    section: sec,
-                    formatted_key: format_key_combination(&key),
-                    key,
-                    formatted_back: current_back.as_deref().map(format_key_combination),
-                    back: current_back.take(),
-                    key_type: current_type.take(),
-                    variable: current_var.take(),
-                    steps: current_steps.take(),
-                    comment: current_comment.take(),
-                });
+            if current_sec.is_some() {
+                if let Some((k, v)) = trimmed.split_once('=') {
+                    let k_clean = k.trim().to_lowercase();
+                    let mut v_clean = v.trim();
+                    if let Some((val, inline_comm)) = v_clean.split_once(';') {
+                        v_clean = val.trim();
+                        if current_comment.is_none() && !inline_comm.trim().is_empty() {
+                            current_comment = Some(inline_comm.trim().to_string());
+                        }
+                    }
+                    match k_clean.as_str() {
+                        "key" => current_key = Some(v_clean.to_string()),
+                        "back" => current_back = Some(v_clean.to_string()),
+                        "type" => current_type = Some(v_clean.to_string()),
+                        var if var.starts_with('$') => {
+                            current_var = Some(k.trim().to_string());
+                            let step_count = v_clean.split(',').count();
+                            if step_count > 1 {
+                                current_steps = Some(step_count);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
             }
         }
-    }
 
-    bindings
+        // 结算文件末尾的 section
+        if let (Some(sec), Some(key)) = (current_sec.take(), current_key.take()) {
+            bindings.push(ModKeyBinding {
+                section: sec,
+                formatted_key: format_key_combination(&key),
+                key,
+                formatted_back: current_back.as_deref().map(format_key_combination),
+                back: current_back.take(),
+                key_type: current_type.take(),
+                variable: current_var.take(),
+                steps: current_steps.take(),
+                comment: current_comment.take(),
+            });
+        }
+    }
+    (bindings, partial || files.partial)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -669,76 +641,38 @@ pub struct ModConflict {
 /// 扫描指定 Mod 目录下的所有有效 `.ini` 文件，提取所有 `hash = ...` 覆盖项
 pub fn scan_mod_hashes(mod_dir: &Path) -> Vec<ModHashEntry> {
     let mut hashes = Vec::new();
-    if !mod_dir.is_dir() {
-        return hashes;
-    }
+    for content in inputs::Inputs::new(mod_dir, 3) {
+        let mut current_sec = String::new();
 
-    fn collect_inis(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-        if depth > 3 {
-            return;
-        }
-        if let Ok(entries) = std::fs::read_dir(dir) {
-            for entry in entries.flatten() {
-                let p = entry.path();
-                if p.is_file() {
-                    let fname = p
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("")
-                        .to_lowercase();
-                    if fname.ends_with(".ini")
-                        && !fname.starts_with("disabled")
-                        && !fname.starts_with('.')
-                    {
-                        out.push(p);
-                    }
-                } else if p.is_dir() {
-                    let dname = p
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("")
-                        .to_lowercase();
-                    if !dname.starts_with("disabled") && !dname.starts_with('.') {
-                        collect_inis(&p, depth + 1, out);
-                    }
-                }
+        for line in content.lines() {
+            let trimmed = line.trim().trim_start_matches('\u{feff}');
+            if trimmed.len() > 4096
+                || trimmed.is_empty()
+                || trimmed.starts_with(';')
+                || trimmed.starts_with('#')
+            {
+                continue;
             }
-        }
-    }
 
-    let mut ini_files = Vec::new();
-    collect_inis(mod_dir, 0, &mut ini_files);
+            if trimmed.starts_with('[') && trimmed.ends_with(']') {
+                current_sec = trimmed[1..trimmed.len() - 1].trim().to_string();
+                continue;
+            }
 
-    for ini_path in ini_files {
-        if let Ok(content) = std::fs::read_to_string(&ini_path) {
-            let mut current_sec = String::new();
-
-            for line in content.lines() {
-                let trimmed = line.trim();
-                if trimmed.is_empty() || trimmed.starts_with(';') || trimmed.starts_with('#') {
-                    continue;
-                }
-
-                if trimmed.starts_with('[') && trimmed.ends_with(']') {
-                    current_sec = trimmed[1..trimmed.len() - 1].trim().to_string();
-                    continue;
-                }
-
-                if let Some((k, v)) = trimmed.split_once('=') {
-                    if k.trim().eq_ignore_ascii_case("hash") {
-                        let mut val = v.trim();
-                        if let Some((clean, _)) = val.split_once(';') {
-                            val = clean.trim();
-                        }
-                        if let Some((clean, _)) = val.split_once('#') {
-                            val = clean.trim();
-                        }
-                        if !val.is_empty() {
-                            hashes.push(ModHashEntry {
-                                section: current_sec.clone(),
-                                hash: val.to_lowercase(),
-                            });
-                        }
+            if let Some((k, v)) = trimmed.split_once('=') {
+                if k.trim().eq_ignore_ascii_case("hash") {
+                    let mut val = v.trim();
+                    if let Some((clean, _)) = val.split_once(';') {
+                        val = clean.trim();
+                    }
+                    if let Some((clean, _)) = val.split_once('#') {
+                        val = clean.trim();
+                    }
+                    if !val.is_empty() {
+                        hashes.push(ModHashEntry {
+                            section: current_sec.clone(),
+                            hash: val.to_lowercase(),
+                        });
                     }
                 }
             }
@@ -810,32 +744,6 @@ pub struct VariableConflict {
     pub conflicting_mods: Vec<ConflictModInfo>,
 }
 
-fn collect_ini_files_recursive(root: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Ok(ft) = entry.file_type() else {
-            continue;
-        };
-        if ft.is_symlink() {
-            continue;
-        }
-        if ft.is_dir() {
-            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            if !name.starts_with('.') && !name.starts_with("disabled") {
-                collect_ini_files_recursive(&path, out);
-            }
-        } else if ft.is_file() {
-            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            if name.ends_with(".ini") && !name.starts_with('.') && !name.starts_with("disabled") {
-                out.push(path);
-            }
-        }
-    }
-}
-
 fn dollar_tokens(text: &str) -> Vec<String> {
     let bytes = text.as_bytes();
     let mut out = Vec::new();
@@ -860,13 +768,8 @@ fn dollar_tokens(text: &str) -> Vec<String> {
 
 /// 提取 [Constants] 中声明/使用的全局变量名，用于静态冲突诊断。
 pub fn scan_ini_variables(mod_dir: &Path) -> Vec<String> {
-    let mut files = Vec::new();
-    collect_ini_files_recursive(mod_dir, &mut files);
     let mut vars = std::collections::BTreeSet::new();
-    for path in files {
-        let Ok(content) = std::fs::read_to_string(path) else {
-            continue;
-        };
+    for content in inputs::Inputs::new(mod_dir, 64) {
         let mut in_constants = false;
         for line in content.lines() {
             let trimmed = line.trim();

@@ -29,6 +29,8 @@ pub(crate) struct Snapshot {
     pub entry: ModEntry,
     tags: Vec<i64>,
     groups: Vec<i64>,
+    #[serde(default)]
+    aliases: Vec<super::keys::KeyAlias>,
 }
 
 pub(crate) struct Record {
@@ -92,6 +94,7 @@ impl Database {
             Ok(ids)
         };
         let snapshot = Snapshot {
+            aliases: self.key_aliases(entry.id)?,
             tags: links("SELECT tag_id FROM mod_tags WHERE mod_id=?1")?,
             groups: links("SELECT group_id FROM group_members WHERE mod_id=?1")?,
             entry,
@@ -145,6 +148,9 @@ impl Database {
                         m.category_id,m.note,m.cover_image,m.is_favorite,m.sort_order,m.active_variant],
                 )?;
                 // 只恢复仍存在的关系，不能复活用户稍后删除的标签、合集或外观。
+                for a in record.snapshot.aliases {
+                    self.store_key_alias(m.id, &a)?;
+                }
                 for id in record.snapshot.tags {
                     tx.execute(
                         "INSERT INTO mod_tags(mod_id,tag_id) SELECT ?1,id FROM tags WHERE id=?2",

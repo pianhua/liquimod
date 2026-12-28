@@ -1,4 +1,5 @@
 pub mod groups;
+pub mod keys;
 pub mod plans;
 pub(crate) mod recycle;
 pub mod tags;
@@ -174,6 +175,7 @@ impl Database {
         )?;
         let db = Self { conn };
         groups::init(&db.conn)?;
+        keys::init(&db.conn)?;
         recycle::init(&db.conn)?;
         db.ensure_default_categories_for(categories)?;
         Ok(db)
