@@ -3,7 +3,8 @@
   import { currentLibrary } from "$lib/libraryContext";
   import { toast, toastError } from "$lib/toast.svelte";
   import { pushEscHandler, registerPopover, notifyPopoverOpened } from "$lib/esc";
-  import { IconBookmark, IconTrash } from "$lib/components/icons";
+  import { cardNavigation } from "$lib/gridNavigation";
+  import { IconBookmark, IconClose, IconSearch, IconTrash } from "$lib/components/icons";
   import Dialog from "./Dialog.svelte";
   import PresetPreview from "./PresetPreview.svelte";
 
@@ -24,6 +25,14 @@
   let loading = $state(false);
   let loadError = $state("");
   let presets = $state<PresetDto[]>([]);
+  // 菜单可完整显示五行，短列表保留紧凑布局。搜索和保存草稿互相独立。
+  const searchable = $derived(presets.length > 5);
+  const searchHint = $props.id();
+  let search = $state<HTMLInputElement>();
+  let list = $state<HTMLDivElement>();
+  let query = $state("");
+  const term = $derived(searchable ? query.trim().toLowerCase() : "");
+  const matches = $derived(term ? presets.filter((p) => p.name.toLowerCase().includes(term)) : presets);
   let previewTarget = $state<PresetDto | null>(null);
   let newName = $state("");
   const overwriting = $derived(presets.some((p) => p.name === newName.trim()));
@@ -34,6 +43,7 @@
 
   const closeSelf = () => {
     open = false;
+    query = "";
     loadSeq++;
     previewTarget = null;
     deleteConfirmOpen = false;
@@ -44,6 +54,27 @@
     closeSelf();
     trigger?.focus({ preventScroll: true });
   }
+
+  function clearSearch() {
+    query = "";
+    search?.focus();
+  }
+
+  function searchKeydown(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key === "Escape" && query) {
+      event.preventDefault();
+      clearSearch();
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      list?.querySelector<HTMLButtonElement>(".lm-preset-preview:enabled")?.focus();
+    }
+  }
+
+  $effect(() => {
+    void term;
+    if (list) list.scrollTop = 0;
+  });
 
   $effect(() => {
     return registerPopover(closeSelf);
@@ -75,8 +106,11 @@
     loading = true;
     loadError = "";
     try {
-      const list = await api.listPresets();
-      if (seq === loadSeq) presets = list;
+      const result = await api.listPresets();
+      if (seq === loadSeq) {
+        presets = result;
+        if (!searchable) query = "";
+      }
     } catch (e) {
       if (seq === loadSeq) loadError = String(e) || "无法读取预设";
     } finally {
@@ -172,14 +206,47 @@
       tabindex="-1"
       onclick={closeAndFocus}
     ></button>
-    <div class="lm-popover lm-preset-pop" class:lm-preset-pop-block={block}>
+    <div class="lm-popover lm-preset-pop" class:lm-preset-wide={searchable} class:lm-preset-pop-block={block}>
       <div class="lm-preset-head">
         <span>Mod 预设</span>
-        {#if !loading && !loadError}<small>{presets.length} 个</small>{/if}
+        {#if !loading && !loadError}
+          <small aria-live="polite" aria-atomic="true">
+            {term ? `${matches.length} / ${presets.length}` : presets.length} 个
+          </small>
+        {/if}
       </div>
       <p class="lm-preset-hint">{applyDisabled ? "游戏运行中，可预览，退出后可应用" : "应用会同步整个仓库的启用状态"}</p>
 
-      <div class="lm-preset-list">
+      {#if searchable && !loadError}
+        <div class="lm-preset-search">
+          <IconSearch />
+          <input
+            class="lm-field"
+            type="search"
+            placeholder="按名称搜索预设"
+            aria-label="按名称搜索预设"
+            aria-describedby={searchHint}
+            autocomplete="off"
+            bind:this={search}
+            bind:value={query}
+            onkeydown={searchKeydown}
+          />
+          <span class="sr-only" id={searchHint}>按向下方向键移到首项的预览按钮</span>
+          {#if query}
+            <button type="button" class="lm-icon" aria-label="清除预设名称搜索" onclick={clearSearch}>
+              <IconClose />
+            </button>
+          {:else}
+            <kbd aria-hidden="true">↓ 预览</kbd>
+          {/if}
+        </div>
+      {/if}
+      <div
+        class="lm-preset-list"
+        class:lm-preset-many={searchable && !loadError}
+        bind:this={list}
+        use:cardNavigation={".lm-preset-preview"}
+      >
         {#if loadError}
           <div class="lm-preset-empty" role="alert">
             预设读取失败，{loadError}
@@ -188,7 +255,7 @@
         {:else if loading}
           <div class="lm-preset-empty" role="status">正在读取预设…</div>
         {:else}
-          {#each presets as p (p.id)}
+          {#each matches as p (p.id)}
             <div class="lm-preset-row">
               <button
                 type="button"
@@ -228,7 +295,7 @@
               </button>
             </div>
           {:else}
-            <div class="lm-preset-empty">暂无预设，保存当前启用为预设</div>
+            <div class="lm-preset-empty">{term ? "没有匹配的预设" : "暂无预设，保存当前启用为预设"}</div>
           {/each}
         {/if}
       </div>
@@ -316,6 +383,7 @@
     flex-direction: column;
     gap: 2px;
   }
+  .lm-preset-wide { width: min(400px, 96vw); }
   .lm-preset-pop-block {
     top: auto;
     bottom: calc(100% + 6px);
@@ -336,6 +404,18 @@
     font-size: 12px;
     color: var(--lm-sub);
   }
+  .lm-preset-search {
+    position: relative;
+    display: flex;
+    align-items: center;
+    margin: 0 0 4px;
+    color: var(--lm-sub);
+  }
+  .lm-preset-search > :global(svg) { position: absolute; left: 10px; pointer-events: none; }
+  .lm-preset-search input { height: 32px; padding: 0 36px 0 32px; font-size: 12px; }
+  .lm-preset-search button { position: absolute; right: 2px; width: 28px; height: 28px; }
+  .lm-preset-search kbd { position: absolute; right: 10px; pointer-events: none; }
+  .lm-preset-many { height: 208px; }
   .lm-preset-list {
     display: flex;
     flex-direction: column;
@@ -362,8 +442,16 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .lm-preset-many .lm-preset-name {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
   .lm-preset-action {
     margin-left: auto;
+    flex: none;
     font-size: 12px;
     color: var(--lm-sub);
   }

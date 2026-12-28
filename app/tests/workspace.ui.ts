@@ -155,6 +155,45 @@ test("预览对比整个仓库，Esc 逐层返回，只有点击应用才改变�
   await expectNoOverflow(page);
 });
 
+test("小窗口按预设名查找，方向键选择预览，返回后保留搜索词和覆盖提醒", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 600 });
+  const trigger = button(page, "预设");
+  await trigger.click();
+  const draft = page.getByRole("textbox", { name: "预设名称" });
+  for (const name of ["FX 01", "FX 02", "FX 03", "FX 04", "远景".repeat(30)]) {
+    await draft.fill(name);
+    await draft.press("Enter");
+    await expect(button(page, `预览预设 ${name}`)).toBeEnabled();
+  }
+  await page.keyboard.press("Escape");
+  await trigger.press("Enter");
+  const search = page.getByRole("searchbox", { name: "按名称搜索预设" });
+  await expect(search).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(search).toBeFocused();
+  await search.fill("fx");
+  await expect(button(page, /^预览预设 /)).toHaveCount(4);
+  await search.press("ArrowDown");
+  await expect(button(page, "预览预设 FX 01")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  const preview = button(page, "预览预设 FX 02");
+  await expect(preview).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "预览预设 FX 02" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(preview).toBeFocused();
+  await expect(search).toHaveValue("fx");
+  await draft.fill("截图模式");
+  await expect(button(page, "覆盖")).toBeInViewport({ ratio: 1 });
+  await search.press("Escape");
+  await expect(search).toHaveValue("");
+  await expect(draft).toHaveValue("截图模式");
+  await expect(button(page, /^预览预设 /)).toHaveCount(7);
+  await expect(page.locator(".lm-preset-pop")).toBeInViewport({ ratio: 1 });
+  await search.press("Escape");
+  await expect(trigger).toBeFocused();
+});
+
 test("预设浮层可点击，新建分类对话框归还焦点并显示通知", async ({ page }) => {
   await button(page, "预设").click();
   const field = page.locator(".lm-preset-input");

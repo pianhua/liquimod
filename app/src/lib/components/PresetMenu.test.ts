@@ -46,6 +46,46 @@ describe("PresetMenu", () => {
     await fireEvent.click(screen.getByRole("button", { name: "预设" }));
     await waitFor(() => expect(screen.getByText("日常出战")).toBeTruthy());
     expect(screen.getByText("截图模式")).toBeTruthy();
+    expect(screen.queryByRole("searchbox")).toBeNull();
+  });
+
+  it("在长列表里按名称查找，不改保存草稿或覆盖判断，按下箭头到预览", async () => {
+    const list = [...presets, ...["FX 01", "FX 02", "FX 03", "FX 04"].map((name, i) => ({
+      id: i + 3, name, created_at: i + 3,
+    }))];
+    vi.mocked(api.listPresets).mockResolvedValue(list);
+    render(PresetMenu, { props: { onapplied: vi.fn(), applyDisabled: true } });
+    const trigger = screen.getByRole("button", { name: "预设" });
+    await fireEvent.click(trigger);
+    const search = await screen.findByRole("searchbox", { name: "按名称搜索预设" });
+    const draft = screen.getByRole("textbox", { name: "预设名称" });
+    await fireEvent.input(draft, { target: { value: "日常出战" } });
+    await fireEvent.input(search, { target: { value: " fx 03 " } });
+    expect(screen.queryByText("日常出战")).toBeNull();
+    expect(screen.getAllByRole("button", { name: /^预览预设/ })).toHaveLength(1);
+    expect(draft).toHaveValue("日常出战");
+    expect(screen.getByRole("button", { name: "覆盖" })).toBeEnabled();
+    search.focus();
+    await fireEvent.keyDown(search, { key: "Enter" });
+    await fireEvent.keyDown(search, { key: "ArrowDown", isComposing: true });
+    expect(search).toHaveFocus();
+    await fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(screen.getByRole("button", { name: "预览预设 FX 03" })).toHaveFocus();
+    expect(api.listPresets).toHaveBeenCalledTimes(1);
+    expect(api.savePreset).not.toHaveBeenCalled();
+    expect(api.applyPreset).not.toHaveBeenCalled();
+    expect(api.previewPreset).not.toHaveBeenCalled();
+    expect(api.deletePreset).not.toHaveBeenCalled();
+    await fireEvent.input(search, { target: { value: "未知" } });
+    expect(screen.getByText("没有匹配的预设")).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "清除预设名称搜索" }));
+    expect(search).toHaveFocus();
+    expect(screen.getByText("日常出战")).toBeVisible();
+    await fireEvent.input(search, { target: { value: "fx" } });
+    await fireEvent.keyDown(search, { key: "Escape" });
+    expect(search).toHaveValue("");
+    await fireEvent.keyDown(search, { key: "Escape" });
+    expect(trigger).toHaveFocus();
   });
 
   it("保存当前为预设", async () => {
