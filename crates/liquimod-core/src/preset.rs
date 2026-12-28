@@ -162,6 +162,23 @@ mod tests {
     }
 
     #[test]
+    fn deleted_mod_in_snapshot_does_not_enable_its_replacement() {
+        let (root, mdir, lib, a, _, c) = fixture();
+        let preset = lib.db.save_preset("snapshot", &[a, c]).unwrap();
+        std::fs::remove_dir(lib.layout.mod_dir("Asta", "m3")).unwrap();
+        lib.scan().unwrap();
+        drop(lib);
+
+        let lib = Library::open(root.path()).unwrap();
+        let replacement = lib.layout.mod_dir("Asta", "new");
+        std::fs::create_dir_all(&replacement).unwrap();
+        lib.scan().unwrap();
+        assert_eq!(lib.db.preset_mod_ids(preset).unwrap(), vec![a, c]);
+        assert_eq!(apply_preset(&lib, mdir.path(), preset).unwrap(), (1, 0));
+        assert_eq!(snapshot_enabled(&lib).unwrap(), vec![a]);
+    }
+
+    #[test]
     fn apply_dead_folder_reports_and_applies_rest() {
         let (_l, mdir, lib, a, b, _c) = fixture();
         let pid = lib.db.save_preset("p", &[a, b]).unwrap();

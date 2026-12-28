@@ -546,46 +546,13 @@ pub fn weapon_summaries(
     Ok(out)
 }
 
-/// 角色/武器目标 → 固定分类 kind。已知角色返回 None（角色虚拟类），
-/// 其余映射由当前游戏适配器决定。
-fn char_category_kind(character: &str, game: &dyn Game) -> Option<&'static str> {
-    game.category_kind_for_target(character)
-}
-
-/// 幂等归类：对未显式分类的 Mod (category_id 为 NULL) 且属于固定分类的执行初始归类。
-/// (LM-P1-006) 保护用户手动指定的分类，绝不强行重置。
+/// 按游戏适配器给未分类的 Mod 赋初始分类，保留手动分配的分类。
 pub fn sync_mod_categories(lib: &Library, game: &dyn Game) -> Result<usize, String> {
-    let mut changed = 0;
-    for m in lib.list().map_err(|e| e.to_string())? {
-        // 若用户已显式分配了分类，保护用户分类不受后台扫描影响
-        if m.category_id.is_some() {
-            continue;
-        }
-        if let Some(kind) = char_category_kind(&m.character, game) {
-            let id = lib
-                .db
-                .category_id_by_kind(kind)
-                .map_err(|e| e.to_string())?;
-            let want_id = match id {
-                Some(id) => Some(id),
-                None => {
-                    lib.db
-                        .ensure_default_categories_for(game.fixed_categories())
-                        .map_err(|e| e.to_string())?;
-                    lib.db
-                        .category_id_by_kind(kind)
-                        .map_err(|e| e.to_string())?
-                }
-            };
-            if m.category_id != want_id {
-                lib.db
-                    .set_mod_category(m.id, want_id)
-                    .map_err(|e| e.to_string())?;
-                changed += 1;
-            }
-        }
-    }
-    Ok(changed)
+    lib.db
+        .assign_initial_categories(game.fixed_categories(), |target| {
+            game.category_kind_for_target(target)
+        })
+        .map_err(|e| e.to_string())
 }
 
 /// 阶段一：在库锁内收集角色 Mod 的基础字段与缩略图目录（纯数据，不做 IO 重的图像工作）。

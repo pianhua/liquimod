@@ -55,6 +55,21 @@ impl Database {
         Ok((self.conn.total_changes(), external_changes))
     }
 
+    /// 目录遍历不持有 SQLite 写锁。提交前在事务内检查快照，避免覆盖其他连接的变更。
+    pub(crate) fn apply_scan<T>(
+        &self,
+        revision: (u64, i64),
+        apply: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let tx = self.conn.unchecked_transaction()?;
+        if self.migration_revision()? != revision {
+            return Err(std::io::Error::other("扫描期间仓库已发生变化，请重新扫描").into());
+        }
+        let result = apply()?;
+        tx.commit()?;
+        Ok(result)
+    }
+
     pub(crate) fn verify_file(path: &Path) -> Result<()> {
         let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         Self { conn }.verify_integrity()
@@ -105,6 +120,7 @@ impl Database {
                mod_id INTEGER NOT NULL,
                PRIMARY KEY (preset_id, mod_id)
              );
+             CREATE INDEX IF NOT EXISTS preset_entries_by_mod ON preset_entries(mod_id);
              CREATE TABLE IF NOT EXISTS categories (
                id INTEGER PRIMARY KEY,
                name TEXT NOT NULL UNIQUE,
@@ -131,25 +147,18 @@ impl Database {
                 Err(e) => return Err(e.into()),
             }
         }
-        conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+        conn.execute_batch(
+            "PRAGMA foreign_keys = ON;
+             CREATE INDEX IF NOT EXISTS mods_external_source ON mods(source_path)
+             WHERE storage_kind = 'external';",
+        )?;
         let db = Self { conn };
         db.ensure_default_categories_for(categories)?;
         Ok(db)
     }
 
     pub fn upsert_mod(&self, character: &str, name: &str, rel_path: &str) -> Result<i64> {
-        self.conn.execute(
-            "INSERT INTO mods (character, name, rel_path, installed_at)
-             VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(character, name) DO UPDATE SET rel_path = excluded.rel_path",
-            rusqlite::params![character, name, rel_path, now_unix()],
-        )?;
-        let id = self.conn.query_row(
-            "SELECT id FROM mods WHERE character = ?1 AND name = ?2",
-            rusqlite::params![character, name],
-            |r| r.get(0),
-        )?;
-        Ok(id)
+        self.insert_mod(character, name, rel_path, None)
     }
 
     pub fn insert_external_mod(
@@ -158,16 +167,49 @@ impl Database {
         name: &str,
         source_path: &str,
     ) -> Result<i64> {
-        self.conn.execute(
-            "INSERT INTO mods (character, name, rel_path, installed_at, storage_kind, source_path)
-             VALUES (?1, ?2, '', ?3, 'external', ?4)",
-            rusqlite::params![character, name, now_unix(), source_path],
+        self.insert_mod(character, name, "", Some(source_path))
+    }
+
+    fn insert_mod(
+        &self,
+        character: &str,
+        name: &str,
+        rel_path: &str,
+        source_path: Option<&str>,
+    ) -> Result<i64> {
+        // SQLite 默认会复用已删除的最大 rowid。由下一候选编号开始，只跳过
+        // 预设仍引用的连续编号，避免旧快照中孤立的大编号耗尽可用范围。
+        let mut stmt = self.conn.prepare_cached(
+            "WITH RECURSIVE candidate(id) AS (
+               SELECT COALESCE(MAX(id), 0) + 1 FROM mods
+               UNION ALL
+               SELECT id + 1 FROM candidate
+               WHERE EXISTS (SELECT 1 FROM preset_entries WHERE mod_id = candidate.id)
+             )
+             INSERT INTO mods (id, character, name, rel_path, installed_at, storage_kind, source_path)
+             VALUES (
+               (SELECT MAX(id) FROM candidate),
+               ?1, ?2, ?3, ?4, CASE WHEN ?5 IS NULL THEN 'managed' ELSE 'external' END, ?5
+             )
+             ON CONFLICT(character, name) DO UPDATE SET rel_path = excluded.rel_path
+             WHERE mods.storage_kind = 'managed' AND excluded.storage_kind = 'managed'
+             RETURNING id",
         )?;
-        Ok(self.conn.last_insert_rowid())
+        stmt.query_row(
+            rusqlite::params![character, name, rel_path, now_unix(), source_path],
+            |row| row.get(0),
+        )
+        .map_err(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => LiquiModError::DestinationExists {
+                character: character.to_owned(),
+                name: name.to_owned(),
+            },
+            other => LiquiModError::Db(other),
+        })
     }
 
     pub fn find_external_source(&self, source_path: &str) -> Result<Option<ModEntry>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare_cached(
             "SELECT id, character, name, rel_path, enabled, installed_at, size_bytes, file_count, category_id, note, cover_image, is_favorite, sort_order, active_variant, storage_kind, source_path FROM mods WHERE storage_kind = 'external' AND source_path = ?1",
         )?;
         let mut rows = stmt.query([source_path])?;
@@ -183,7 +225,24 @@ impl Database {
         name: &str,
         source_path: &str,
     ) -> Result<i64> {
+        self.index_external_mod(character, name, source_path)
+            .map(|(id, _)| id)
+    }
+
+    /// 返回数据库编号和是否为新收录的源，避免扫描时重复按路径查询。
+    pub(crate) fn index_external_mod(
+        &self,
+        character: &str,
+        name: &str,
+        source_path: &str,
+    ) -> Result<(i64, bool)> {
         if let Some(existing) = self.find_external_source(source_path)? {
+            if existing.character == character
+                && existing.name == name
+                && existing.rel_path.is_empty()
+            {
+                return Ok((existing.id, false));
+            }
             if self.name_taken(character, name, existing.id)? {
                 return Err(LiquiModError::DestinationExists {
                     character: character.to_owned(),
@@ -194,7 +253,7 @@ impl Database {
                 "UPDATE mods SET character = ?1, name = ?2, rel_path = '', source_path = ?3 WHERE id = ?4",
                 rusqlite::params![character, name, source_path, existing.id],
             )?;
-            return Ok(existing.id);
+            return Ok((existing.id, false));
         }
         if self.name_taken(character, name, -1)? {
             return Err(LiquiModError::DestinationExists {
@@ -203,6 +262,7 @@ impl Database {
             });
         }
         self.insert_external_mod(character, name, source_path)
+            .map(|id| (id, true))
     }
 
     pub fn external_path_taken(&self, source_path: &str) -> Result<bool> {
@@ -261,10 +321,12 @@ impl Database {
     }
 
     pub fn update_stats(&self, id: i64, size_bytes: i64, file_count: i64) -> Result<()> {
-        self.conn.execute(
-            "UPDATE mods SET size_bytes = ?2, file_count = ?3 WHERE id = ?1",
-            rusqlite::params![id, size_bytes, file_count],
-        )?;
+        self.conn
+            .prepare_cached(
+                "UPDATE mods SET size_bytes = ?2, file_count = ?3
+             WHERE id = ?1 AND (size_bytes != ?2 OR file_count != ?3)",
+            )?
+            .execute(rusqlite::params![id, size_bytes, file_count])?;
         Ok(())
     }
 
@@ -686,6 +748,40 @@ impl Database {
         Ok(())
     }
 
+    /// 同一安装目标只做一次分类判断，写入时也必须满足未分类条件。
+    pub fn assign_initial_categories(
+        &self,
+        defaults: &[(&'static str, &'static str, i64)],
+        kind_for: impl Fn(&str) -> Option<&'static str>,
+    ) -> Result<usize> {
+        let tx = self.conn.unchecked_transaction()?;
+        let targets = tx
+            .prepare("SELECT DISTINCT character FROM mods WHERE category_id IS NULL")?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut changed = 0;
+        {
+            let mut assign = tx.prepare(
+                "UPDATE mods SET category_id = ?2 WHERE character = ?1 AND category_id IS NULL",
+            )?;
+            for target in targets {
+                let Some(kind) = kind_for(&target) else {
+                    continue;
+                };
+                let mut id = self.category_id_by_kind(kind)?;
+                if id.is_none() {
+                    self.ensure_default_categories_for(defaults)?;
+                    id = self.category_id_by_kind(kind)?;
+                }
+                if let Some(id) = id {
+                    changed += assign.execute(rusqlite::params![target, id])?;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(changed)
+    }
+
     pub fn set_mod_category(&self, mod_id: i64, category_id: Option<i64>) -> Result<()> {
         if let Some(cid) = category_id {
             let exists: i64 = self.conn.query_row(
@@ -711,6 +807,25 @@ impl Database {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scan_rejects_a_stale_snapshot_from_another_connection() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("library.db");
+        let db = Database::open(&path).unwrap();
+        let id = db.upsert_mod("A", "m", "mods/A/m").unwrap();
+        let other = Database::open(&path).unwrap();
+        let revision = db.migration_revision().unwrap();
+        other.set_mod_note(id, Some("new note")).unwrap();
+        let result = db.apply_scan(revision, || db.remove_mod(id));
+        assert!(result.is_err());
+        assert_eq!(db.get_mod(id).unwrap().note.as_deref(), Some("new note"));
+        db.apply_scan(db.migration_revision().unwrap(), || {
+            db.update_stats(id, 42, 1)
+        })
+        .unwrap();
+        assert_eq!(other.get_mod(id).unwrap().size_bytes, 42);
+    }
 
     #[test]
     fn upsert_list_and_remove() {
@@ -776,6 +891,52 @@ mod tests {
         let db = Database::open_in_memory().unwrap();
         db.add_password("").unwrap();
         assert!(db.list_passwords().unwrap().is_empty());
+    }
+
+    #[test]
+    fn stale_preset_outliers_do_not_exhaust_new_mod_ids() {
+        let db = Database::open_in_memory().unwrap();
+        let preset = db.save_preset("old", &[1, 2, i64::MAX]).unwrap();
+        let id = db.upsert_mod("A", "new", "mods/A/new").unwrap();
+        assert_eq!(id, 3);
+        assert_eq!(db.preset_mod_ids(preset).unwrap(), vec![1, 2, i64::MAX]);
+        assert_eq!(db.upsert_mod("A", "new", "mods/A/new").unwrap(), id);
+    }
+
+    #[test]
+    fn managed_and_external_inserts_cannot_take_over_each_others_rows() {
+        let db = Database::open_in_memory().unwrap();
+        db.upsert_mod("A", "managed", "mods/A/managed").unwrap();
+        db.insert_external_mod("A", "external", "source").unwrap();
+        let before = db.list_mods().unwrap();
+        assert!(matches!(
+            db.upsert_mod("A", "external", "mods/A/external"),
+            Err(LiquiModError::DestinationExists { .. })
+        ));
+        assert!(matches!(
+            db.insert_external_mod("A", "managed", "other"),
+            Err(LiquiModError::DestinationExists { .. })
+        ));
+        assert_eq!(db.list_mods().unwrap(), before);
+    }
+
+    #[test]
+    fn external_mod_skips_ids_reserved_by_presets() {
+        let db = Database::open_in_memory().unwrap();
+        let first = db.upsert_mod("A", "old", "mods/A/old").unwrap();
+        let second = db.insert_external_mod("A", "other", "external").unwrap();
+        db.save_preset("first", &[first]).unwrap();
+        db.save_preset("second", &[second]).unwrap();
+        db.remove_mod(second).unwrap();
+        db.remove_mod(first).unwrap();
+
+        let new = db.insert_external_mod("B", "new", "new-source").unwrap();
+        assert!(![first, second].contains(&new));
+        assert_eq!(
+            db.get_mod(new).unwrap().storage_kind,
+            ModStorageKind::External
+        );
+        db.verify_integrity().unwrap();
     }
 
     #[test]
@@ -978,6 +1139,37 @@ mod tests {
         db.move_category(c, 1).unwrap();
         assert_eq!(user_names(), vec!["B", "A", "C"]);
         let _ = a;
+    }
+
+    #[test]
+    fn initial_categories_group_targets_and_preserve_manual_assignments() {
+        let db = Database::open_in_memory().unwrap();
+        let manual = db.create_category("manual").unwrap();
+        let first = db.upsert_mod("npc", "first", "mods/npc/first").unwrap();
+        db.set_mod_category(first, Some(manual)).unwrap();
+        db.upsert_mod("npc", "second", "mods/npc/second").unwrap();
+        db.insert_external_mod("npc", "external", "source").unwrap();
+        let calls = std::cell::Cell::new(0);
+        let assign = || {
+            db.assign_initial_categories(&Database::FIXED_TYPES, |target| {
+                assert_eq!(target, "npc");
+                calls.set(calls.get() + 1);
+                Some("npc")
+            })
+            .unwrap()
+        };
+        assert_eq!(assign(), 2);
+        let revision = db.migration_revision().unwrap();
+        assert_eq!(assign(), 0);
+        assert_eq!(calls.get(), 1);
+        assert_eq!(db.migration_revision().unwrap(), revision);
+        let npc = db.category_id_by_kind("npc").unwrap().unwrap();
+        for entry in db.list_mods().unwrap() {
+            assert_eq!(
+                entry.category_id,
+                Some(if entry.id == first { manual } else { npc })
+            );
+        }
     }
 
     #[test]
