@@ -288,6 +288,37 @@ test("键盘导航按实时列数移动，末行和输入控件不越界", async
   await expect(rows.first()).toHaveClass(/lm-selected/);
 });
 
+test("启用项定位保留筛选和勾选，显式清除后从空结果返回同一 Mod", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 600 });
+  await button(page, /^黄泉 ·/).click();
+  const search = page.getByRole("searchbox");
+  const target = page.getByRole("listitem", { name: "Summer Skin" });
+  await page.getByRole("separator", { name: /调节详情面板宽度/ }).press("End");
+  await search.fill("Summer");
+  await button(page, "定位已启用 Mod").press("Enter");
+  await expect(target).toBeFocused();
+  await expect(search).toHaveValue("Summer");
+  await expectNoOverflow(page);
+
+  await target.locator(".lm-choose").click({ modifiers: ["Control"] });
+  await search.fill("没有匹配项");
+  const reveal = button(page, "筛选外 1 项已启用，清除筛选并定位");
+  await expect(reveal).toBeInViewport({ ratio: 1 });
+  await expectNoOverflow(page);
+  await reveal.click();
+  await expect(search).toHaveValue("");
+  await expect(target).toBeFocused();
+  await expect(target).toBeInViewport({ ratio: 1 });
+
+  await button(page, "卡片网格视图").click();
+  await button(page, "定位已启用 Mod").click();
+  await expect(target).toBeFocused();
+  await expect(target.getByRole("switch")).toBeChecked();
+  await expect(button(page, "关闭详情")).toBeHidden();
+  await expect(page.getByRole("toolbar", { name: "批量操作栏" })).toContainText("已选中 1 项");
+  await expectNoOverflow(page);
+});
+
 test("最小窗口连续多选不会打开抽屉，筛选后提示仍选中的隐藏项", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 600 });
   await button(page, /^黄泉 ·/).click();

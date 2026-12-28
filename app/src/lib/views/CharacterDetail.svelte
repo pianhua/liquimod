@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import {
     api,
     isTauri,
@@ -21,7 +21,7 @@
   import ModRow from "$lib/components/ModRow.svelte";
   import ModGalleryCard from "$lib/components/ModGalleryCard.svelte";
   import ModDetailPane from "$lib/components/ModDetailPane.svelte";
-  import EnabledFilterChips from "$lib/components/EnabledFilterChips.svelte";
+  import ModFilterBar from "$lib/components/ModFilterBar.svelte";
   import PageHeading from "$lib/components/PageHeading.svelte";
   import EmptyState from "$lib/components/EmptyState.svelte";
   import CollectionStatus from "$lib/components/CollectionStatus.svelte";
@@ -33,7 +33,7 @@
   import { open } from "@tauri-apps/plugin-dialog";
   import { toast, toastError } from "$lib/toast.svelte";
   import { trackPointerDrag } from "$lib/pointerDrag";
-  import { navigateGrid } from "$lib/gridNavigation";
+  import { navigateGrid, rememberModFocus } from "$lib/gridNavigation";
   import { pushEscHandler } from "$lib/esc";
   import { enqueueInstalls } from "$lib/install.svelte";
   import ReassignCharacterModal from "$lib/components/ReassignCharacterModal.svelte";
@@ -45,6 +45,7 @@
 
   let {
     character,
+    initialScrollTop,
     workspaceActive = true,
     categories,
     game = "hsr",
@@ -64,6 +65,7 @@
     onapplied,
   }: {
     character: CharacterSummary;
+    initialScrollTop?: number;
     /** 设置和诊断打开时，保活列表不参与窗口快捷键和 Esc 分发。 */
     workspaceActive?: boolean;
     categories: CategoryDto[];
@@ -243,9 +245,11 @@
   let overlay = $derived(viewMode === "gallery" || narrow);
 
   function setViewMode(mode: "gallery" | "list") {
+    const changed = viewMode !== mode;
     viewMode = mode;
     // 与预览一致：切到网格或窄窗时收起面板，避免自动盖住列表；宽窗列表再进入时停靠展开
     detailPaneOpen = mode === "list" && !narrow;
+    if (changed && selectedMod) void revealRow(selectedMod.id);
     try {
       localStorage.setItem("liquimod_character_detail_view_mode", mode);
     } catch {}
@@ -281,6 +285,8 @@
   let sortMenuOpen = $state(false);
   let refreshSeq = 0;
   let loadedKey: string | null = null;
+  let loadedRevision = -1;
+  let resetOnLoad = false;
 
   let splitWidth = $state(0);
   const maxDetailWidth = $derived(
@@ -326,6 +332,19 @@
     shown.find((m) => m.id === selectedModId) ?? (shown.length > 0 ? shown[0] : null)
   );
 
+  $effect(() => {
+    if (overlay && detailPaneOpen && !selectedMod) detailPaneOpen = false;
+  });
+
+  // 搜索或筛选可能使详情改为展示第一条结果。仅在条件改变时跟随，避免刷新抢走滚动位置。
+  $effect(() => {
+    void query;
+    void enabledFilter;
+    untrack(() => {
+      if (selectedMod) void revealRow(selectedMod.id);
+    });
+  });
+
   const sortChoices: { value: ModSort; label: string }[] = [
     { value: "custom", label: "自定义拖拽" },
     { value: "recent", label: "最新安装" },
@@ -339,17 +358,36 @@
       id: `sort-${o.value}`,
       label: o.label,
       chosen: o.value === sort,
-      action: () => (sort = o.value),
+      action: () => {
+        if (sort === o.value) return;
+        sort = o.value;
+        if (selectedMod) void revealRow(selectedMod.id);
+      },
     })),
   );
 
   function currentKey(): string {
-    return JSON.stringify([libraryRoot, character.internal_name, categoryId ?? null]);
+    return JSON.stringify([libraryRoot, game, assetKind, character.internal_name, categoryId ?? null]);
   }
 
   function firstSelection(list: ModDto[]): number | null {
     const firstEnabled = list.find((m) => m.enabled);
     return (firstEnabled ?? list[0])?.id ?? null;
+  }
+
+  async function revealRow(id: number, focus = false) {
+    const key = currentKey();
+    await tick();
+    if (!workspaceActive || key !== currentKey() || selectedMod?.id !== id || draggingModId !== null) return;
+    const row = listContainerEl?.querySelector<HTMLElement>(`[data-mod-id="${id}"]`);
+    if (focus) row?.focus({ preventScroll: true });
+    row?.scrollIntoView?.({ block: focus ? "center" : "nearest", inline: "nearest" });
+  }
+
+  function locateMod(id: number) {
+    // 定位只移动焦点，不打开遮罩详情，也不改变批量勾选或 Shift 选择起点。
+    selectedModId = id;
+    void revealRow(id, true);
   }
 
   function pendingFor(id: number): boolean {
@@ -370,6 +408,8 @@
   }
 
   async function refreshMods(opts: { reset?: boolean } = {}) {
+    // 首次读取被更新的索引请求取代时，初始化责任随之交给最新的响应。
+    if (opts.reset) resetOnLoad = true;
     const seq = ++refreshSeq;
     const key = currentKey();
     loadingMods = true;
@@ -379,16 +419,26 @@
       // 晚到的旧请求不得覆盖当前角色/分类，也不得重新打开用户关闭的抽屉
       if (seq !== refreshSeq || key !== currentKey()) return;
       const list = Array.isArray(next) ? next : [];
+      const reset = resetOnLoad;
+      resetOnLoad = false;
       mods = list;
       if (list.length === 0) {
         selectedModId = null;
         detailPaneOpen = false;
         return;
       }
-      if (opts.reset) {
-        selectedModId = firstSelection(list);
+      if (reset) {
+        selectedModId = firstSelection(shown) ?? firstSelection(list);
         // 停靠（列表 + 宽窗）初始展开；窄窗或网格模式不自动盖住列表
         detailPaneOpen = !overlay;
+        if (initialScrollTop != null) {
+          await tick();
+          if (seq === refreshSeq && key === currentKey() && listContainerEl) {
+            listContainerEl.scrollTop = initialScrollTop;
+          }
+        } else if (detailPaneOpen && selectedMod) {
+          void revealRow(selectedMod.id);
+        }
       } else if (selectedModId == null || !list.some((m) => m.id === selectedModId)) {
         selectedModId = firstSelection(list);
       }
@@ -531,6 +581,7 @@
     } else {
       toastError(`已移动 ${success} 个 Mod 分类，${failed} 个失败`);
     }
+    if (success) onconfigured();
     await refreshMods();
   }
 
@@ -570,14 +621,16 @@
       );
     }
     clearSelection();
+    if (managedSuccess || externalSuccess) onconfigured();
     await refreshMods();
   }
 
   // 首次进入与切换角色/分类时加载；旧请求由 refreshSeq + key 校验作废
   $effect(() => {
     const key = currentKey();
-    // 成功安装、撤销、索引刷新和外部连接都会通知已挂载的详情页。
-    void libraryRevision;
+    // 汇总刷新会替换角色对象。只有范围或仓库版本改变时才重新读取整个 Mod 列表。
+    if (loadedKey === key && loadedRevision === libraryRevision) return;
+    loadedRevision = libraryRevision;
     if (loadedKey === key) {
       void refreshMods();
       return;
@@ -615,19 +668,26 @@
   async function toggle(mod: ModDto, next: boolean) {
     // 调用中按 ID 禁止重复提交；所有交互入口采用与开关相同的限制。
     if (pendingModIds.has(mod.id) || disabledReasonFor(mod)) return;
+    const key = currentKey();
+    const restore = rememberModFocus(listContainerEl, mod.id);
     error = "";
     setPending(mod.id, true);
     try {
       await api.setModEnabled(mod.id, next);
+      if (key !== currentKey()) return;
       mod.enabled = next;
       onconfigured();
       await refreshMods();
     } catch (e) {
+      if (key !== currentKey()) return;
       error = String(e);
       // 失败时重取后端真值，开关恢复真实状态
       await refreshMods();
     } finally {
       setPending(mod.id, false);
+      await tick();
+      const focused = restore?.(workspaceActive && key === currentKey());
+      if (focused != null) selectedModId = focused;
     }
   }
 
@@ -648,6 +708,7 @@
     try {
       await api.renameMod(mod.id, name);
       mod.name = name;
+      onconfigured();
       return true;
     } catch (e) {
       error = String(e);
@@ -922,12 +983,18 @@
   );
 
   async function toggleFavoriteMod(mod: ModDto) {
+    const key = currentKey();
+    const restore = rememberModFocus(listContainerEl, mod.id);
     try {
       const next = await api.toggleFavoriteMod(mod.id);
+      if (key !== currentKey()) return;
       mod.is_favorite = next;
       toast(next ? `已将「${mod.name}」标为喜爱并置顶` : `已取消「${mod.name}」的喜爱`);
     } catch (e) {
       toastError(String(e));
+    } finally {
+      await tick();
+      restore?.(workspaceActive && key === currentKey());
     }
   }
 
@@ -1091,6 +1158,8 @@
         clearSelection();
         return;
       }
+      // 原生 disabled 在等待 IPC 时会使开关短暂失焦，不能把连续按键转发给另一项。
+      if (target === document.body && pendingModIds.size) return;
       const single = checkedModList[0] ?? selectedMod;
       if (e.key === " " && single && checkedModIds.size <= 1) {
         // 焦点在按钮/开关上时保留原生 Space 激活，不再误切换“选中行”
@@ -1363,12 +1432,20 @@
       bind:this={dragOverlayHostEl}
       class="lm-collection"
       data-drag-overlay-host
-      inert={overlay && detailPaneOpen ? true : undefined}
+      inert={overlay && detailPaneOpen && selectedMod ? true : undefined}
     >
-      <div class="lm-filters">
-        <EnabledFilterChips bind:value={enabledFilter} />
-        <small>{shown.length} / {mods.length}</small>
-      </div>
+      {#key currentKey()}
+        <ModFilterBar
+          {mods}
+          {shown}
+          {sort}
+          bind:query
+          bind:enabledFilter
+          selectedId={selectedMod?.id}
+          disabled={draggingModId !== null || !workspaceActive}
+          onlocate={locateMod}
+        />
+      {/key}
 
       {#if error}
         <p class="lm-detail-error" role="alert">{error}</p>
@@ -1690,6 +1767,7 @@
       onReassigned={(target, result) => {
         const succeededIds = result ? result.succeeded : (reassignMods?.map((m) => m.id) ?? []);
         if (succeededIds.length > 0) {
+          onconfigured();
           const succeeded = new Set(succeededIds);
           mods = mods.filter((m) => !succeeded.has(m.id));
           if (selectedModId != null && succeeded.has(selectedModId)) {

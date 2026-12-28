@@ -407,6 +407,7 @@
 
 <div
   class="lm-inspector"
+  data-inspected-mod={mod?.id}
   class:lm-overlay={overlay}
   style={width ? `width: ${width}px` : undefined}
 >

@@ -11,6 +11,44 @@
 .lm-split { overflow: clip; }
 .lm-collection { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .lm-collection .lm-filters, .lm-inspector > .lm-caption { height: 51px; }
+.lm-mod-filters { container: mod-filters / inline-size; }
+.lm-mod-navigation {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lm-mod-navigation small { margin-right: 4px; }
+.lm-locate, .lm-reveal-enabled {
+  border-radius: 8px;
+  height: 30px;
+  padding: 0 8px;
+  gap: 5px;
+  color: var(--lm-accent);
+  font-size: 12px;
+}
+.lm-locate { background: color-mix(in srgb, var(--lm-accent) 8%, transparent); }
+.lm-locate:hover { background: var(--lm-selected); }
+.lm-reveal-enabled:hover { background: var(--lm-hover); }
+.lm-locate svg, .lm-reveal-enabled svg { width: 15px; height: 15px; }
+.lm-reveal-enabled { color: var(--lm-warn); gap: 1px; }
+@container mod-filters (max-width: 520px) {
+  .lm-mod-navigation:has(.lm-reveal-enabled) small,
+  .lm-mod-navigation:has(.lm-reveal-enabled) .lm-locate span { display: none; }
+}
+@container mod-filters (max-width: 400px) {
+  .lm-mod-navigation { gap: 3px; }
+  .lm-mod-navigation button { padding-inline: 5px; }
+  .lm-mod-navigation:has(.lm-locate) small,
+  .lm-mod-navigation:has(.lm-reveal-enabled) .lm-locate b { display: none; }
+}
+@container mod-filters (max-width: 320px) {
+  .lm-collection .lm-elements { gap: 8px; }
+  .lm-mod-navigation:has(.lm-reveal-enabled) button { padding-inline: 3px; }
+  .lm-mod-navigation:has(.lm-locate) .lm-reveal-enabled svg { display: none; }
+  .lm-locate:has(b) span { display: none; }
+}
 .lm-modscroll { padding-top: 15px; }
 
 .lm-gallery {
@@ -33,6 +71,10 @@
 .lm-listing .lm-modrow:is(.lm-selected, .lm-checked) { background: var(--lm-selected); }
 .lm-modrow.lm-selected::after {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lm-accent) 38%, transparent);
+}
+.lm-modrow.lm-selected:focus::after { animation: lm-row-focus .65s ease-out; }
+@keyframes lm-row-focus {
+  from { box-shadow: inset 0 0 0 2px var(--lm-accent); }
 }
 .lm-listing .lm-modrow:hover:not(.lm-selected, .lm-checked) { background: var(--lm-hover); }
 .lm-choose {

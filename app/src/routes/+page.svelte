@@ -311,6 +311,7 @@
     const navigation = ++navigationVersion;
     showSettings = s.panel === "settings";
     showDiagnostics = s.panel === "diagnostics";
+    scrollMem.set(viewKey(s.view), s.scroll);
     view = s.view;
     viewMods = [];
     query = s.query;
@@ -329,7 +330,9 @@
     const from = back ? backStack : forwardStack;
     const to = back ? forwardStack : backStack;
     if (!from.length) return;
-    to.push(snapshot());
+    const current = snapshot();
+    scrollMem.set(viewKey(current.view), current.scroll);
+    to.push(current);
     const next = from.pop();
     if (!next) return;
     await applySnapshot(next);
@@ -435,7 +438,10 @@
     query = viewSearchMemory.get(viewKey(v)) ?? "";
     await refresh();
     await tick();
-    if (navigation === navigationVersion) applyScroll(scrollMem.get(viewKey(v)) ?? 0);
+    // 详情页自己加载 Mod，在条目挂载后恢复位置。父页先完成时列表可能仍为空。
+    if (navigation === navigationVersion && v.kind !== "character" && v.kind !== "weapon") {
+      applyScroll(scrollMem.get(viewKey(v)) ?? 0);
+    }
   }
 
   function resetGameScopedState() {
@@ -452,6 +458,7 @@
     homeCharacters = [];
     categories = [];
     query = "";
+    scrollMem.clear();
     gridFilters.clear();
     weaponFilters.clear();
     viewSearchMemory.clear();
@@ -1475,6 +1482,7 @@
       {:else if view.kind === "character" && selectedCharacter}
         <CharacterDetail
           character={selectedCharacter}
+          initialScrollTop={scrollMem.get(viewKey(view))}
           workspaceActive={!showSettings && !showDiagnostics}
           {categories}
           game={activeGame}
@@ -1494,6 +1502,7 @@
       {:else if view.kind === "weapon" && selectedWeapon && selectedWeaponAsCharacter}
         <CharacterDetail
           character={selectedWeaponAsCharacter}
+          initialScrollTop={scrollMem.get(viewKey(view))}
           workspaceActive={!showSettings && !showDiagnostics}
           {categories}
           game={activeGame}

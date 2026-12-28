@@ -454,7 +454,8 @@
   @container (max-width: 520px) {
     /* 详情栏展开后将操作放在第二行，标题和开关始终可见。 */
     .lm-modrow:has(.lm-rowactions):is(:hover, :focus-within) .lm-choose { padding-right: 0; }
-    .lm-rowactions { top: auto; bottom: 9px; }
+    /* 操作区必须完全位于行中线以下，避免悬停时截走原本落在标题区的单击。 */
+    .lm-rowactions { top: auto; bottom: 6px; height: 28px; }
     .lm-modrow:has(.lm-rowactions):is(:hover, :focus-within) .lm-rowtext > small { visibility: hidden; }
     .lm-rowtext { min-height: 56px; }
   }

@@ -96,6 +96,7 @@
 <div
   role="listitem"
   tabindex="0"
+  data-mod-id={mod.id}
   aria-label={mod.name}
   class="lm-modrow lm-modcard"
   onkeydown={onCardKeydown}
@@ -236,7 +237,7 @@
   .lm-modcard:hover {
     box-shadow: 0 0 0 1px var(--lm-border), 0 4px 16px #0001;
   }
-  .lm-modcard:focus-visible {
+  .lm-modcard:focus {
     outline: 2px solid var(--lm-accent);
     outline-offset: -2px;
   }

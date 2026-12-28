@@ -43,6 +43,10 @@ for (const theme of ["light", "dark"] as const) {
     const preview = button("预览 preview.png");
     await expect(preview).toBeVisible();
     await audit(page, "Mod 详情");
+    await button("未启用").click();
+    await audit(page, "筛选外的启用项");
+    await button("筛选外 1 项已启用，清除筛选并定位").click();
+    await audit(page, "定位已启用 Mod");
     const list = page.getByRole("region", { name: "Mod 列表" });
     await list.press("Control+a");
     const bar = page.getByRole("toolbar", { name: "批量操作栏" });

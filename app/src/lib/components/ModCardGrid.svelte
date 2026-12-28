@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import type { CategoryDto, ModDto } from "$lib/api";
   import {
     filterMods,
@@ -7,7 +8,8 @@
     type ModSort,
   } from "$lib/view";
   import ModCard from "./ModCard.svelte";
-  import { cardNavigation } from "$lib/gridNavigation";
+  import ModFilterBar from "./ModFilterBar.svelte";
+  import { cardNavigation, rememberModFocus } from "$lib/gridNavigation";
   import InlineNotice from "./InlineNotice.svelte";
   import EmptyState from "./EmptyState.svelte";
 
@@ -35,7 +37,7 @@
     catLabelOf: (m: ModDto) => string;
     gameRunning?: boolean;
     mutationLocked?: boolean;
-    ontoggle: (m: ModDto, next: boolean) => void;
+    ontoggle: (m: ModDto, next: boolean) => void | Promise<void>;
     onrename: (m: ModDto, name: string) => Promise<boolean>;
     onuninstall: (m: ModDto) => Promise<void>;
     onopen: (m: ModDto) => void;
@@ -49,11 +51,24 @@
     mods.filter((m) => m.storage_kind === "external" && m.source_available === false).length,
   );
 
-  const filterOptions: [EnabledFilter, string][] = [
-    ["all", "全部"],
-    ["on", "已启用"],
-    ["off", "未启用"],
-  ];
+  let container: HTMLDivElement;
+
+  async function locateMod(id: number) {
+    await tick();
+    const card = container?.querySelector<HTMLElement>(`[data-mod-id="${id}"]`);
+    card?.focus({ preventScroll: true });
+    card?.scrollIntoView?.({ block: "center", inline: "nearest" });
+  }
+
+  async function toggleMod(mod: ModDto, enabled: boolean) {
+    const restore = rememberModFocus(container, mod.id);
+    try {
+      await ontoggle(mod, enabled);
+    } finally {
+      await tick();
+      restore?.();
+    }
+  }
 </script>
 
 <div class="flex flex-col flex-1 min-h-0">
@@ -66,23 +81,9 @@
       />
     </div>
   {/if}
-  <div class="lm-filters" role="group" aria-label="Mod 状态筛选">
-    <div class="lm-elements">
-      {#each filterOptions as [value, label] (value)}
-        <button
-          type="button"
-          class="lm-el"
-          aria-pressed={enabledFilter === value}
-          onclick={() => (enabledFilter = value)}
-        >
-          {label}
-        </button>
-      {/each}
-    </div>
-    <small>{shown.length} / {mods.length}</small>
-  </div>
+  <ModFilterBar {mods} {shown} {sort} bind:query bind:enabledFilter onlocate={locateMod} />
 
-  <div class="lm-scroll lm-modscroll">
+  <div class="lm-scroll lm-modscroll" bind:this={container}>
     {#if shown.length > 0}
       <div class="lm-gallery" role="list" use:cardNavigation={".lm-modcard"}>
         {#each shown as m (m.id)}
@@ -91,7 +92,7 @@
             {categories}
             catLabel={catLabelOf(m)}
             mutationLocked={locked}
-            ontoggle={(next) => ontoggle(m, next)}
+            ontoggle={(next) => toggleMod(m, next)}
             onrename={(name) => onrename(m, name)}
             onuninstall={() => onuninstall(m)}
             onopen={() => onopen(m)}

@@ -24,6 +24,22 @@ function props(mods: ModDto[]) {
 }
 
 describe("ModCardGrid", () => {
+  it("分类卡片按当前顺序定位启用项，筛选外的项目只在显式点击后出现", async () => {
+    const p = props([mod(1, "夜景", true, 50), mod(2, "春日", true, 100), mod(3, "大剑", false, 80)]);
+    render(ModCardGrid, { props: p });
+    const locate = screen.getByRole("button", { name: "定位已启用 Mod" });
+    await fireEvent.click(locate);
+    expect(screen.getByRole("listitem", { name: "春日" })).toHaveFocus();
+    await fireEvent.click(locate);
+    expect(screen.getByRole("listitem", { name: "夜景" })).toHaveFocus();
+    await fireEvent.click(screen.getByRole("button", { name: "未启用" }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    await fireEvent.click(screen.getByRole("button", { name: "筛选外 2 项已启用，清除筛选并定位" }));
+    expect(screen.getByRole("listitem", { name: "春日" })).toHaveFocus();
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    expect(p.ontoggle).not.toHaveBeenCalled();
+  });
+
   it("渲染卡片与副行信息", () => {
     render(ModCardGrid, { props: props([mod(1, "大剑", false, 100)]) });
     expect(screen.getByText("大剑")).toBeTruthy();
