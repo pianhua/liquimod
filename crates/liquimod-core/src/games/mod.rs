@@ -6,6 +6,12 @@ use std::sync::{Arc, OnceLock, RwLock};
 pub mod genshin;
 pub mod hsr;
 pub(crate) mod matching;
+mod resources;
+
+/// 只显式开放经过支持的运行组件，未知标识不能继承默认游戏的权限。
+pub fn supports_runtime(id: &str) -> bool {
+    matches!(id, "hsr" | "genshin")
+}
 
 pub type FixedCategoryDef = (&'static str, &'static str, i64);
 
@@ -67,7 +73,12 @@ impl GameRegistry {
     pub fn global() -> &'static GameRegistry {
         static REGISTRY: OnceLock<GameRegistry> = OnceLock::new();
         REGISTRY.get_or_init(|| Self {
-            adapters: vec![Box::new(hsr::Hsr::new()), Box::new(genshin::Genshin::new())],
+            adapters: vec![
+                Box::new(hsr::Hsr::new()),
+                Box::new(genshin::Genshin::new()),
+                Box::new(resources::Resources::zzz()),
+                Box::new(resources::Resources::wuwa()),
+            ],
         })
     }
 

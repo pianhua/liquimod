@@ -11,7 +11,7 @@ pub fn get_game_status(state: tauri::State<AppState>) -> GameStatusDto {
 pub async fn auto_detect_game_exe(
     state: tauri::State<'_, AppState>,
 ) -> Result<Option<String>, String> {
-    let game_id = lock_mutex(&state.config, "config")?.active_game.clone();
+    let game_id = runtime_config(&state)?.active_game.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let found = liquimod_core::discovery::auto_detect_game_exe_for(&game_id);
         Ok(found.map(|p| p.display().to_string()))
@@ -30,7 +30,7 @@ pub async fn launch_game(
     let refresh = std::sync::Arc::clone(&state.refresh);
     ensure_game_stopped(state.inner(), "以模组模式启动游戏")?;
     let (game_path, work_mode, delay_ms, data_root, game_id, pin, process_names) = {
-        let config = lock_mutex(&state.config, "config")?;
+        let config = runtime_config(&state)?;
         let game_path = config
             .game_exe
             .clone()
@@ -113,7 +113,7 @@ pub fn launch_game_native(
     state: tauri::State<AppState>,
 ) -> Result<liquimod_core::launcher::LaunchResult, String> {
     let _launch_guard = LaunchExclusiveGuard::acquire(state.inner(), "原版启动游戏")?;
-    let game_exe = lock_mutex(&state.config, "config")?.game_exe.clone();
+    let game_exe = runtime_config(&state)?.game_exe.clone();
     let Some(game_path) = game_exe else {
         return Err("未配置游戏主程序路径，请在设置中配置或点击自动探测".to_string());
     };
@@ -126,7 +126,7 @@ pub fn launch_official_launcher(
 ) -> Result<liquimod_core::launcher::LaunchResult, String> {
     let _launch_guard = LaunchExclusiveGuard::acquire(state.inner(), "打开官方启动器")?;
     let (game_exe, game_id) = {
-        let config = lock_mutex(&state.config, "config")?;
+        let config = runtime_config(&state)?;
         (config.game_exe.clone(), config.active_game.clone())
     };
 
@@ -148,7 +148,7 @@ pub fn launch_official_launcher(
 pub async fn trigger_refresh_game(state: tauri::State<'_, AppState>) -> Result<(), String> {
     let refresh = std::sync::Arc::clone(&state.refresh);
     let (process_names, pin, fallback_process) = {
-        let config = lock_mutex(&state.config, "config")?;
+        let config = runtime_config(&state)?;
         let pin = current_launch_pin(&config)?;
         let fallback = games::adapter(&config.active_game).default_target_hint();
         (

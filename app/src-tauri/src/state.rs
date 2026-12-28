@@ -52,6 +52,7 @@ impl AppState {
         if !Config::is_supported_game(&config.active_game) {
             config.active_game = "hsr".into();
         }
+        config.check_library_location(&Config::config_root(&config_path), &config.library_root)?;
         initialize_game_runtime_dirs(&config);
 
         let preferred_root = config.library_root.clone();
@@ -83,6 +84,7 @@ impl AppState {
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from("."));
         let fallback = Config::game_data_root(&fallback_base, &config.active_game).join("Library");
+        config.check_library_location(&fallback_base, &fallback)?;
         config.library_root = fallback.clone();
         initialize_game_runtime_dirs(&config);
         let library = Library::open_for(&fallback, categories)
@@ -117,6 +119,9 @@ impl AppState {
 /// 为当前活跃游戏准备托管数据目录、核心包、3DMigoto 工作区与云端资产根。
 pub(crate) fn initialize_game_runtime_dirs(config: &Config) {
     let game = liquimod_core::games::adapter(&config.active_game);
+    if !config.has_runtime() {
+        return;
+    }
     let data_root = config.data_root();
     match liquimod_core::migoto_sync::seed_bundled_packages(&data_root) {
         Ok(count) if count > 0 => tracing::info!(

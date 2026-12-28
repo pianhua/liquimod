@@ -39,6 +39,16 @@ async fn switch_game_inner(
 
     // 即使看门狗尚未刷新，也直接检查所有已支持游戏与配置的外部 exe 是否在运行。
     let mut process_names = all_known_game_process_names();
+    for id in [current.active_game.as_str(), target] {
+        if !games::supports_runtime(id) {
+            process_names.extend(
+                games::adapter(id)
+                    .process_names()
+                    .iter()
+                    .map(|s| s.to_string()),
+            );
+        }
+    }
     for exe in [current.game_exe.as_ref(), target_profile.game_exe.as_ref()]
         .into_iter()
         .flatten()
@@ -76,23 +86,27 @@ async fn switch_game_inner(
     let old_refresh = lock_mutex(&state.refresh, "refresh")?.take();
     drop(old_refresh);
 
+    let target_base = base_root.clone();
     let prepared = tauri::async_runtime::spawn_blocking(move || {
+        prepare_config.check_library_location(&target_base, &prepare_config.library_root)?;
         let game = games::adapter(&prepare_config.active_game);
         let data_root = prepare_config.data_root();
         if let Err(error) = std::fs::create_dir_all(&data_root) {
             return Err(format!("创建游戏数据目录失败：{error}"));
         }
-        if let Err(error) = liquimod_core::migoto_sync::seed_bundled_packages(&data_root) {
-            tracing::warn!(
-                "seed bundled packages for {} failed: {error}",
-                prepare_config.active_game
-            );
+        if prepare_config.has_runtime() {
+            if let Err(error) = liquimod_core::migoto_sync::seed_bundled_packages(&data_root) {
+                tracing::warn!(
+                    "seed bundled packages for {} failed: {error}",
+                    prepare_config.active_game
+                );
+            }
+            liquimod_core::migoto_sync::init_migoto_workspace_for(
+                &prepare_config.managed_migoto_dir(),
+                game.core_package_name(),
+            )
+            .map_err(|e| format!("初始化目标游戏 3DMigoto 工作区失败：{e}"))?;
         }
-        liquimod_core::migoto_sync::init_migoto_workspace_for(
-            &prepare_config.managed_migoto_dir(),
-            game.core_package_name(),
-        )
-        .map_err(|e| format!("初始化目标游戏 3DMigoto 工作区失败：{e}"))?;
         let categories = game.fixed_categories();
         let library = Library::open_for(&prepare_config.library_root, categories)
             .or_else(|_| Library::init_for(&prepare_config.library_root, categories))
@@ -149,12 +163,14 @@ async fn switch_game_inner(
         let mut library = lock_mutex(&state.library, "library")?;
         *library = new_library;
     }
-    let asset_root = next_config.data_root().join("GameAssets");
-    if let Err(error) = std::fs::create_dir_all(&asset_root) {
-        tracing::warn!("creating GameAssets directory after game switch failed: {error}");
+    if next_config.has_runtime() {
+        let asset_root = next_config.data_root().join("GameAssets");
+        if let Err(error) = std::fs::create_dir_all(&asset_root) {
+            tracing::warn!("creating GameAssets directory after game switch failed: {error}");
+        }
+        liquimod_core::games::set_asset_root_for(&next_config.active_game, asset_root);
+        games::adapter(&next_config.active_game).reload();
     }
-    liquimod_core::games::set_asset_root_for(&next_config.active_game, asset_root);
-    games::adapter(&next_config.active_game).reload();
     state.game_running.store(false, Ordering::Relaxed);
     if let Ok(mut cleanup) = lock_mutex(&state.deferred_runtime_cleanup, "deferred_runtime_cleanup")
     {
@@ -197,7 +213,7 @@ pub fn choose_mods_dir(
 ) -> Result<ConfigDto, String> {
     let _launch_guard = LaunchExclusiveGuard::acquire(state.inner(), "更改 Mods 目录")?;
     let dto = {
-        let mut config = lock_mutex(&state.config, "config")?;
+        let mut config = runtime_config(&state)?;
         let dto = set_mods_dir(&mut config, PathBuf::from(path))?;
         config
             .save_to(&state.config_path)
@@ -422,6 +438,10 @@ async fn migrate_storage_inner(
         let old_config = lock_mutex(&config, "config")?.clone();
         let game_id = old_config.active_game.clone();
         let game = games::adapter(&game_id);
+        old_config.check_library_location(
+            &Config::config_root(&config_path),
+            &target_root.join("Library"),
+        )?;
         let old_library_root = old_config.library_root.clone();
         let old_managed_migoto = old_config.managed_migoto_dir();
         let managed_migoto = old_config
@@ -551,10 +571,12 @@ async fn migrate_storage_inner(
             }
         };
 
-        if let Err(error) = liquimod_core::migoto_sync::seed_bundled_packages(&target_root) {
-            tracing::warn!("seed bundled packages after storage migration failed: {error}");
-        }
-        let deployment_warning = {
+        let deployment_warning = if !next_config.has_runtime() {
+            None
+        } else {
+            if let Err(error) = liquimod_core::migoto_sync::seed_bundled_packages(&target_root) {
+                tracing::warn!("seed bundled packages after storage migration failed: {error}");
+            }
             let asset_root = next_config.data_root().join("GameAssets");
             if let Err(error) = std::fs::create_dir_all(&asset_root) {
                 tracing::warn!(
@@ -647,7 +669,7 @@ pub async fn cleanup_previous_library(state: tauri::State<'_, AppState>) -> Resu
 
 #[tauri::command]
 pub fn set_auto_enable(state: tauri::State<AppState>, enabled: bool) -> Result<ConfigDto, String> {
-    let mut config = lock_mutex(&state.config, "config")?;
+    let mut config = runtime_config(&state)?;
     config.auto_enable = enabled;
     config
         .save_to(&state.config_path)
@@ -720,7 +742,7 @@ pub fn choose_game_exe(
     {
         return Err("请选择 .exe 可执行文件".to_string());
     }
-    let mut config = lock_mutex(&state.config, "config")?;
+    let mut config = runtime_config(&state)?;
     config.game_exe = Some(p);
     config
         .save_to(&state.config_path)
@@ -737,7 +759,7 @@ pub fn init_migoto_workspace(
     target_dir: String,
 ) -> Result<String, String> {
     let p = PathBuf::from(target_dir);
-    let game_id = lock_mutex(&state.config, "config")?.active_game.clone();
+    let game_id = runtime_config(&state)?.active_game.clone();
     let core = games::adapter(&game_id).core_package_name();
     let ini = liquimod_core::migoto_sync::init_migoto_workspace_for(&p, core)
         .map_err(|e| e.to_string())?;
@@ -749,7 +771,7 @@ pub async fn check_migoto_update(
     state: tauri::State<'_, AppState>,
 ) -> Result<liquimod_core::migoto_sync::MigotoReleaseInfo, String> {
     let (token, mirror, game_id) = {
-        let config = lock_mutex(&state.config, "config")?;
+        let config = runtime_config(&state)?;
         let t = if config.github_token.is_empty() {
             None
         } else {
@@ -782,7 +804,7 @@ pub async fn check_xxmi_update(
     state: tauri::State<'_, AppState>,
 ) -> Result<liquimod_core::migoto_sync::MigotoReleaseInfo, String> {
     let (token, mirror) = {
-        let config = lock_mutex(&state.config, "config")?;
+        let config = runtime_config(&state)?;
         (
             (!config.github_token.is_empty()).then(|| config.github_token.clone()),
             (!config.github_mirror.is_empty()).then(|| config.github_mirror.clone()),
@@ -798,7 +820,7 @@ pub fn get_core_package_status(
     state: tauri::State<AppState>,
 ) -> Result<Vec<liquimod_core::migoto_sync::PackageStatus>, String> {
     let (data_root, core) = {
-        let config = lock_mutex(&state.config, "config")?;
+        let config = runtime_config(&state)?;
         (
             config.data_root(),
             games::adapter(&config.active_game)
@@ -854,7 +876,7 @@ async fn install_latest_core_package(
     let _launch_guard = LaunchExclusiveGuard::acquire(state, "安装运行组件")?;
     ensure_game_stopped(state, "安装运行组件")?;
     let (data_root, token, mirror, config_path, configured_game) = {
-        let config = lock_mutex(&state.config, "config")?;
+        let config = runtime_config(state)?;
         if let Some(target) = &target {
             validate_core_install_target(target, &config.active_game)?;
         }
@@ -1049,14 +1071,14 @@ pub fn switch_to_managed_migoto(
     ensure_game_stopped(state.inner(), "切换托管 3DMigoto")?;
     let _launch_guard = LaunchExclusiveGuard::acquire(state.inner(), "切换托管 3DMigoto")?;
     let (def_dir, game_id) = {
-        let config = lock_mutex(&state.config, "config")?;
+        let config = runtime_config(&state)?;
         (config.managed_migoto_dir(), config.active_game.clone())
     };
     let core = games::adapter(&game_id).core_package_name();
     let _ = liquimod_core::migoto_sync::init_migoto_workspace_for(&def_dir, core)
         .map_err(|e| format!("初始化内置 3Dmigoto 失败：{e}"))?;
 
-    let mut cfg = lock_mutex(&state.config, "config")?;
+    let mut cfg = runtime_config(&state)?;
     let mods_dir = def_dir.join("Mods");
     cfg.mods_dir = Some(mods_dir);
     cfg.loader_exe = None;
@@ -1086,7 +1108,7 @@ pub async fn migrate_mods_from_old_migoto(
     ensure_game_stopped(state.inner(), "迁移旧版 3DMigoto Mods")?;
     let _launch_guard = LaunchExclusiveGuard::acquire(state.inner(), "迁移旧版 3DMigoto Mods")?;
     let library = std::sync::Arc::clone(&state.library);
-    let game_id = lock_mutex(&state.config, "config")?.active_game.clone();
+    let game_id = runtime_config(&state)?.active_game.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let game = games::adapter(&game_id);
         let p = PathBuf::from(old_dir);
@@ -1173,7 +1195,7 @@ pub fn set_work_mode(state: tauri::State<AppState>, mode: String) -> Result<Conf
     if !["play", "dev"].contains(&mode.as_str()) {
         return Err("工作模式只能是 play 或 dev".to_string());
     }
-    let mut config = lock_mutex(&state.config, "config")?;
+    let mut config = runtime_config(&state)?;
     config.work_mode = mode.clone();
 
     // 若已配置 3Dmigoto 目录，顺带实时更新 d3dx.ini
@@ -1201,7 +1223,7 @@ pub fn set_injection_delay(
     state: tauri::State<AppState>,
     delay_ms: u64,
 ) -> Result<ConfigDto, String> {
-    let mut config = lock_mutex(&state.config, "config")?;
+    let mut config = runtime_config(&state)?;
     config.injection_delay_ms = delay_ms.min(10000);
     config
         .save_to(&state.config_path)
@@ -1251,11 +1273,12 @@ pub fn import_3dmigoto_dir(
     state: tauri::State<AppState>,
     path: String,
 ) -> Result<ConfigDto, String> {
+    drop(runtime_config(&state)?);
     let p = PathBuf::from(path);
     let info = liquimod_core::d3d::inspect_migoto_dir(&p).map_err(|e| e.to_string())?;
 
     let dto = {
-        let mut config = lock_mutex(&state.config, "config")?;
+        let mut config = runtime_config(&state)?;
         if let Some(game_exe) = info.game_exe {
             config.game_exe = Some(game_exe);
         }

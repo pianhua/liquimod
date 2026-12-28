@@ -65,7 +65,7 @@ pub fn reconcile_and_diff_for_game(
         .map_err(|e| format!("Mod 库扫描失败：{e}"))?;
     // 扫描后统一归类（仅对未分类 Mod 赋初始分类）
     commands::sync_mod_categories(lib, game).map_err(|e| format!("分类对齐失败：{e}"))?;
-    if deploy {
+    if deploy && liquimod_core::games::supports_runtime(game.id()) {
         if let Some(dir) = mods_dir {
             liquimod_core::deploy::Deployer::new(lib, dir)
                 .reconcile()

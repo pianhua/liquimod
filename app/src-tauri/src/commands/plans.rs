@@ -152,6 +152,7 @@ pub async fn apply_plan(
     action: PlanAction,
     enabled: Vec<ModRef>,
 ) -> Result<ApplyResultDto, String> {
+    drop(runtime_config(&state)?);
     in_library(
         &state,
         Some(context),

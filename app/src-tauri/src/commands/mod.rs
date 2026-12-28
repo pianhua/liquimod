@@ -130,6 +130,7 @@ pub struct GameInfoDto {
     pub id: String,
     pub display_name: String,
     pub core_package: String,
+    pub supports_runtime: bool,
     pub asset_key: String,
     pub process_names: Vec<String>,
 }
@@ -144,6 +145,7 @@ pub fn game_info_dtos() -> Vec<GameInfoDto> {
             GameInfoDto {
                 id: game.id().to_string(),
                 display_name: game.display_name().to_string(),
+                supports_runtime: games::supports_runtime(id),
                 core_package: game.core_package_name().to_string(),
                 asset_key: game.asset_key().to_string(),
                 process_names: game
@@ -156,11 +158,23 @@ pub fn game_info_dtos() -> Vec<GameInfoDto> {
         .collect()
 }
 
-/// 所有已支持游戏的内置进程名（用于切换前确认没有任一方正在运行）。
+/// 仅在游戏已支持启动和部署时返回配置。资源管理档案不能走默认核心的回退逻辑。
+fn runtime_config(state: &AppState) -> Result<std::sync::MutexGuard<'_, Config>, String> {
+    let cfg = lock_mutex(&state.config, "config")?;
+    if !cfg.has_runtime() {
+        return Err("当前游戏仅支持资源管理，暂未开放启动、部署和热重载".into());
+    }
+    Ok(cfg)
+}
+
+/// 运行组件涉及的游戏进程。资源管理档案仅在该游戏是当前或切换目标时检查。
 pub fn all_known_game_process_names() -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     let registry = games::GameRegistry::global();
     for (id, _) in registry.list() {
+        if !games::supports_runtime(id) {
+            continue;
+        }
         for name in games::adapter(id).process_names() {
             if !names
                 .iter()

@@ -123,6 +123,7 @@ pub async fn set_mod_enabled(
     enabled: bool,
     target: Option<QuickTarget>,
 ) -> Result<(), String> {
+    drop(runtime_config(&state)?);
     let quick = window.label() == "quick";
     if quick && target.is_none() {
         return Err("请在小窗重新选择 Mod".into());
@@ -215,7 +216,7 @@ pub async fn set_mod_variant(
 ) -> Result<(), String> {
     ensure_game_stopped(state.inner(), "切换 Mod 变体")?;
     let library = std::sync::Arc::clone(&state.library);
-    let mods_dir = lock_mutex(&state.config, "config")?.mods_dir.clone();
+    let mods_dir = runtime_config(&state)?.mods_dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let lib = lock_mutex(&library, "library")?;
         let entry = lib.db.get_mod(id).map_err(|e| e.to_string())?;
@@ -410,7 +411,7 @@ pub async fn apply_preset(
 ) -> Result<ApplyResultDto, String> {
     ensure_game_stopped(state.inner(), "应用预设")?;
     let library = std::sync::Arc::clone(&state.library);
-    let mods_dir = lock_mutex(&state.config, "config")?.mods_dir.clone();
+    let mods_dir = runtime_config(&state)?.mods_dir.clone();
     let app2 = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let lib = lock_mutex(&library, "library")?;
@@ -433,14 +434,27 @@ pub async fn apply_preset(
 }
 
 #[tauri::command]
-pub async fn delete_preset(state: tauri::State<'_, AppState>, id: i64) -> Result<(), String> {
-    let library = std::sync::Arc::clone(&state.library);
-    tauri::async_runtime::spawn_blocking(move || {
-        let lib = lock_mutex(&library, "library")?;
+pub async fn delete_preset(
+    state: tauri::State<'_, AppState>,
+    id: i64,
+    context: Option<LibraryIdentity>,
+    expected: Option<liquimod_core::db::plans::Plan>,
+) -> Result<(), String> {
+    super::management::in_library(&state, context, None, move |lib, _| {
+        if let Some(plan) = expected {
+            if plan.id != id
+                || !lib
+                    .db
+                    .list_plans()
+                    .map_err(|e| e.to_string())?
+                    .contains(&plan)
+            {
+                return Err("预设已变化，请重新核对".into());
+            }
+        }
         lib.db.delete_preset(id).map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| format!("删除预设失败：{e}"))?
 }
 
 #[tauri::command]

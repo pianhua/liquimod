@@ -30,6 +30,8 @@ fn default_active_game() -> String {
 pub struct GameProfile {
     pub library_root: PathBuf,
     #[serde(default)]
+    pub storage_migrated: bool,
+    #[serde(default)]
     pub previous_library_root: Option<PathBuf>,
     #[serde(default)]
     pub mods_dir: Option<PathBuf>,
@@ -54,13 +56,15 @@ pub struct GameProfile {
 }
 
 impl GameProfile {
-    /// 新游戏的默认档案：崩铁沿用数据根，原神使用 `Games/genshin` 独立子根。
+    /// 崩铁沿用旧数据根，其余受支持的游戏使用独立子目录。
     pub fn for_game(base_root: &Path, game_id: &str) -> Self {
         let data_root = Config::game_data_root(base_root, game_id);
         Self {
             library_root: data_root.join("Library"),
+            storage_migrated: false,
             previous_library_root: None,
-            mods_dir: Some(data_root.join("3DMigoto").join("Mods")),
+            mods_dir: liquimod_core::games::supports_runtime(game_id)
+                .then(|| data_root.join("3DMigoto").join("Mods")),
             mod_sources: Vec::new(),
             auto_enable: false,
             character_category_name: default_character_category_name(),
@@ -153,7 +157,7 @@ impl Config {
     /// 指定游戏在应用便携根下的数据根目录。
     pub fn game_data_root(base_root: &Path, game_id: &str) -> PathBuf {
         match game_id {
-            "genshin" => base_root.join("Games").join("genshin"),
+            "genshin" | "zzz" | "wuwa" => base_root.join("Games").join(game_id),
             _ => base_root.to_path_buf(),
         }
     }
@@ -162,6 +166,7 @@ impl Config {
     pub fn snapshot_profile(&self) -> GameProfile {
         GameProfile {
             library_root: self.library_root.clone(),
+            storage_migrated: self.storage_migrated,
             previous_library_root: self.previous_library_root.clone(),
             mods_dir: self.mods_dir.clone(),
             mod_sources: self.mod_sources.clone(),
@@ -179,6 +184,7 @@ impl Config {
     /// 把游戏档案写回顶层活跃字段；全局设置保持不变。
     pub fn apply_profile(&mut self, profile: &GameProfile) {
         self.library_root = profile.library_root.clone();
+        self.storage_migrated = profile.storage_migrated;
         self.previous_library_root = profile.previous_library_root.clone();
         self.mods_dir = profile.mods_dir.clone();
         self.mod_sources = profile.mod_sources.clone();
@@ -209,6 +215,7 @@ impl Config {
             .unwrap_or_else(|| GameProfile::for_game(base_root, target));
         self.active_game = target.to_string();
         self.apply_profile(&next_profile);
+        self.normalize();
         Ok(())
     }
 
@@ -218,6 +225,65 @@ impl Config {
         }
         let active = self.active_game.clone();
         self.game_profiles.remove(&active);
+        // 手动修改或从旧配置载入的字段也不能绕过资源管理模式。
+        if !self.has_runtime() {
+            self.mods_dir = None;
+            self.loader_exe = None;
+            self.game_exe = None;
+            self.migoto_version = None;
+            self.auto_enable = false;
+            self.work_mode = default_work_mode();
+        }
+    }
+
+    pub fn has_runtime(&self) -> bool {
+        liquimod_core::games::supports_runtime(&self.active_game)
+    }
+
+    /// 比较已存在的最近父目录，防止大小写或 Junction 别名把新仓库放进另一游戏的库。
+    pub fn check_library_location(&self, base: &Path, candidate: &Path) -> Result<(), String> {
+        let comparable = |path: &Path| -> Result<PathBuf, String> {
+            if !path.is_absolute()
+                || path
+                    .components()
+                    .any(|p| p == std::path::Component::ParentDir)
+            {
+                return Err("仓库路径必须为完整的绝对路径".into());
+            }
+            let resolved = path
+                .ancestors()
+                .find_map(|p| {
+                    p.canonicalize()
+                        .ok()
+                        .and_then(|base| path.strip_prefix(p).ok().map(|tail| base.join(tail)))
+                })
+                .unwrap_or_else(|| path.to_path_buf());
+            #[cfg(windows)]
+            let resolved =
+                PathBuf::from(resolved.to_string_lossy().replace('/', "\\").to_lowercase());
+            Ok(resolved)
+        };
+        let target = comparable(candidate)?;
+        for (game, name) in liquimod_core::games::GameRegistry::global().list() {
+            if game == self.active_game {
+                continue;
+            }
+            let other = self.game_profiles.get(game);
+            let default = Self::game_data_root(base, game).join("Library");
+            // 始终保留其他游戏默认仓库的位置，即使对应档案尚未创建。
+            for path in std::iter::once(&default)
+                .chain(other.map(|p| &p.library_root))
+                .chain(other.and_then(|p| p.previous_library_root.as_ref()))
+            {
+                let other = comparable(path)?;
+                if target.starts_with(&other) || other.starts_with(&target) {
+                    return Err(format!(
+                        "所选目录与《{name}》仓库重叠，请为每个游戏使用独立目录"
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     fn is_portable_for(&self, root: &Path) -> bool {
@@ -227,7 +293,7 @@ impl Config {
             .mods_dir
             .as_deref()
             .is_some_and(|path| path.starts_with(game_root.join("3DMigoto")));
-        managed_library_portable && managed_migoto_portable
+        managed_library_portable && (!self.has_runtime() || managed_migoto_portable)
     }
 
     /// 已显式迁移到自定义存储根，或当前路径属于便携根时，直接沿用已加载配置。
@@ -247,7 +313,9 @@ impl Config {
         fallback.game_profiles.remove(&active);
         fallback.library_root = game_root.join("Library");
         fallback.previous_library_root = Some(loaded.library_root.clone());
-        fallback.mods_dir = Some(game_root.join("3DMigoto").join("Mods"));
+        fallback.mods_dir = fallback
+            .has_runtime()
+            .then(|| game_root.join("3DMigoto").join("Mods"));
         fallback.loader_exe = None;
         fallback
     }
@@ -444,7 +512,8 @@ impl Config {
 
         let legacy_migoto = legacy.managed_migoto_dir();
         let portable_migoto = game_root.join("3DMigoto");
-        if legacy_migoto.is_dir()
+        if legacy.has_runtime()
+            && legacy_migoto.is_dir()
             && legacy_migoto.canonicalize().ok() != portable_migoto.canonicalize().ok()
             && !portable_migoto.exists()
         {
@@ -456,7 +525,9 @@ impl Config {
         migrated.active_game = active.clone();
         migrated.game_profiles.remove(&active);
         migrated.library_root = portable_library;
-        migrated.mods_dir = Some(game_root.join("3DMigoto").join("Mods"));
+        migrated.mods_dir = migrated
+            .has_runtime()
+            .then(|| game_root.join("3DMigoto").join("Mods"));
         migrated.loader_exe = None;
         migrated.previous_library_root = Some(legacy_library);
         migrated.save_to(&Self::config_path())?;
@@ -489,8 +560,14 @@ impl Config {
                     .into_iter()
                     .map(|value| Self::resolve_path(&root, value))
                     .collect();
-                for profile in config.game_profiles.values_mut() {
+                for (game, profile) in &mut config.game_profiles {
                     Self::resolve_profile_paths(&root, profile);
+                    // 旧配置只在顶层记录迁移标志，保留已迁移到自定义位置的档案。
+                    if config.storage_migrated
+                        && profile.library_root != Self::game_data_root(&root, game).join("Library")
+                    {
+                        profile.storage_migrated = true;
+                    }
                 }
                 config.normalize();
                 config
@@ -571,6 +648,63 @@ mod tests {
         assert!(c.mod_sources.is_empty());
         assert_eq!(c.active_game, "hsr");
         assert!(c.game_profiles.is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn resource_profiles_reject_nested_junction_aliases_and_case_collisions() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path();
+        let hsr = base.join("Library");
+        let alias = base.join("alias");
+        std::fs::create_dir(&hsr).unwrap();
+        junction::create(&hsr, &alias).unwrap();
+        let mut c = Config::default_for_root(base);
+        c.switch_active_game("zzz", base).unwrap();
+        let nested = c.check_library_location(base, &alias.join("pending/Library"));
+        junction::delete(&alias).unwrap();
+        assert!(nested.is_err());
+        assert!(c
+            .check_library_location(base, &base.join("lIbRaRy"))
+            .is_err());
+        assert!(c
+            .check_library_location(base, &base.join("Library-two"))
+            .is_ok());
+    }
+
+    #[test]
+    fn resource_profiles_keep_storage_separate_across_restarts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path();
+        let path = base.join("config/config.json");
+        let mut c = Config::default_for_root(base);
+        c.auto_enable = true;
+        c.storage_migrated = true;
+        for id in ["zzz", "wuwa"] {
+            c.switch_active_game(id, base).unwrap();
+            assert_eq!(c.library_root, base.join("Games").join(id).join("Library"));
+            assert!(c.is_portable_for(base));
+            assert!(!c.storage_migrated && !c.auto_enable);
+            assert!(c.mods_dir.is_none() && c.game_exe.is_none());
+            assert!(c
+                .check_library_location(base, &base.join("Library"))
+                .is_err());
+            c.check_library_location(base, &c.library_root).unwrap();
+            c.favorite_characters.push(id.into());
+            c.mods_dir = Some(base.join("fake"));
+            c.auto_enable = true;
+            c.save_to(&path).unwrap();
+            c = Config::load_from(&path);
+            assert!(c.mods_dir.is_none() && !c.auto_enable);
+        }
+        assert!(c
+            .check_library_location(base, &base.join("Games/zzz/Library/mods/new"))
+            .is_err());
+        c.switch_active_game("zzz", base).unwrap();
+        assert_eq!(c.favorite_characters, ["zzz"]);
+        c.switch_active_game("hsr", base).unwrap();
+        assert!(c.mods_dir.is_some() && c.auto_enable && c.storage_migrated);
+        assert_eq!(c.library_root, base.join("Library"));
     }
 
     #[test]
