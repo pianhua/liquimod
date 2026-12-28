@@ -1,6 +1,8 @@
 mod commands;
 mod config;
 mod state;
+#[cfg(target_os = "windows")]
+mod taskbar_icon;
 
 use state::{lock_mutex, AppState};
 use std::sync::Arc;
@@ -304,10 +306,20 @@ pub fn run() {
         .with_max_level(tracing::Level::INFO)
         .init();
     tracing::info!("LiquiMod starting");
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_window_state::Builder::default().build());
+    #[cfg(target_os = "windows")]
+    let builder = builder.on_window_event(|window, event| {
+        if window.label() != "main" {
+            return;
+        }
+        if let tauri::WindowEvent::ScaleFactorChanged { scale_factor, .. } = event {
+            taskbar_icon::update(window, *scale_factor);
+        }
+    });
+    builder
         .setup(|app| {
             let app_state = match state::AppState::bootstrap() {
                 Ok(state) => state,
@@ -392,6 +404,10 @@ pub fn run() {
                 match app.get_webview_window("main") {
                     Some(window) => match window.hwnd() {
                         Ok(hwnd) => {
+                            taskbar_icon::update(
+                                &window.as_ref().window(),
+                                window.scale_factor().unwrap_or(1.0),
+                            );
                             let hwnd = HWND(hwnd.0 as _);
                             // SAFETY: hwnd 来自 tauri 校验过的主窗口，属性值按正确大小传入；
                             // 失败（如 Win10 不支持该属性）只记录日志，不影响启动。
