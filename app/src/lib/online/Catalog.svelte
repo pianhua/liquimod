@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import type { OnlineStore } from "./store.svelte";
   import TransferRow from "./TransferRow.svelte";
   import { IconLink } from "$lib/components/icons";
@@ -47,17 +47,42 @@
   }
 
   const locked = $derived(online.reading || rechecking || queue.busy);
+  const changed = $derived(!!catalog && online.loadedAddress !== online.address.trim());
+  let address: HTMLInputElement;
+  let search = $state<HTMLInputElement>();
+
+  function revert() {
+    if (locked) return;
+    online.address = online.loadedAddress;
+    online.catalogError = "";
+    address.focus();
+    address.select();
+  }
+
+  function cancelEdit(event: KeyboardEvent) {
+    if (event.key === "Escape" && changed && !locked && !event.isComposing) {
+      event.preventDefault();
+      revert();
+    }
+  }
   async function load(event: SubmitEvent) {
     event.preventDefault();
-    if (locked) return;
+    if (locked || !online.address.trim()) return;
     await online.load();
+    if (closed) return;
     if (!online.catalogError) onlyJobs = false;
+    await tick();
+    if (closed || (document.activeElement !== document.body && document.activeElement !== address)) return;
+    if (online.catalogError) address.focus();
+    else search?.focus();
   }
 </script>
 
 <form class="mg-toolbar location" onsubmit={load}>
-  <input class="lm-field" type="text" inputmode="url" bind:value={online.address}
-    autocomplete="off" spellcheck="false" maxlength="4096" disabled={online.reading}
+  <input class="lm-field" type="text" inputmode="url" bind:value={online.address} bind:this={address}
+    autocomplete="off" spellcheck="false" maxlength="4096" readonly={locked}
+    onkeydown={cancelEdit} oninput={() => online.catalogError = ""}
+    title={locked ? "请等待当前任务完成后再切换目录" : undefined}
     aria-label="HTTPS 目录地址" placeholder="https://example.org/catalog.json" />
   <button type="submit" class="lm-primary" disabled={locked || !online.address.trim()}>
     {online.reading ? "读取中…" : catalog && online.loadedAddress === online.address.trim() ? "刷新目录" : "读取目录"}
@@ -65,14 +90,23 @@
 </form>
 
 {#if online.catalogError}<p role="alert">{online.catalogError}</p>{/if}
-{#if catalog}
+{#if catalog && changed}
+  <div class="mg-scroll start previous">
+    <h3><IconLink size={18}/>{online.reading ? "正在读取新目录…" : "地址已更改"}</h3>
+    <p>上次读取的目录仍保留在本次会话中。新目录读取成功后会替换列表，已下载的文件会保留。</p>
+    <div class="mg-toolbar">
+      <small class="mg-cut" title={catalog.title}>{catalog.host} · {catalog.title}</small>
+      <button type="button" class="lm-outline" disabled={locked} onclick={revert}>返回原目录</button>
+    </div>
+  </div>
+{:else if catalog}
   <div class="mg-toolbar heading">
     <div role="group" aria-label="资源视图" class="modes">
       <button type="button" aria-pressed={!onlyJobs} onclick={() => onlyJobs = false}>目录 {catalog.items.length}</button>
       <button type="button" aria-pressed={onlyJobs} onclick={() => onlyJobs = true}>下载队列 {queue.jobs.length}</button>
     </div>
     {#if !onlyJobs}
-      <input class="lm-field" type="search" bind:value={online.query} aria-label="搜索资源" placeholder="搜索标题、作者或文件名" />
+      <input class="lm-field" type="search" bind:this={search} bind:value={online.query} aria-label="搜索资源" placeholder="搜索标题、作者或文件名" />
     {:else}
       <small role="status">进行中 {queue.count} · 已校验 {done}</small>
     {/if}
@@ -116,6 +150,9 @@
 
 <style>
   .location button { min-width: 88px; }
+  .location input:read-only { color: var(--lm-sub); }
+  .previous .mg-toolbar { margin-top: 18px; justify-content: space-between; }
+  .previous button { flex-shrink: 0; }
   .modes {
     display: flex; gap: 2px; padding: 3px; background: var(--lm-canvas);
     border: 1px solid var(--lm-line); border-radius: var(--lm-r);

@@ -27,7 +27,9 @@ function installTransport() {
         requests.push(command);
         switch (command) {
           case "check_app_update":
-            return { current: "0.2.0-beta.1", latest: "0.2.0-beta.2", include_preview: true, available: true,
+            return { current: "0.2.0-beta.1",
+              latest: Reflect.get(window, "sameVersion") ? "0.2.0-beta.1" : "0.2.0-beta.2",
+              include_preview: true, available: !Reflect.get(window, "sameVersion"),
               published: "2026-12-28", notes: "新增资源管理功能\n<<i>离线示例</i>>",
               files: [file("app1", "LiquiMod-Windows-x64.zip"), file("app2", "LiquiMod-Windows-x64-setup.exe")] };
           case "load_online_catalog":
@@ -113,6 +115,56 @@ test("退出资源面板后仍保留下载结果，单项复核后才打开导�
   await button(page, /^导入预览 流萤/).click();
   await expect(page.locator("dialog.import-review .entry")).toHaveCount(1);
   await expect(button(page, "确认导入")).toBeEnabled();
+});
+
+test("修改目录地址隐藏旧资源，读取失败仍可恢复原地址和搜索", async ({ page }) => {
+  await openCatalog(page);
+  const address = page.getByLabel("HTTPS 目录地址");
+  const search = page.getByLabel("搜索资源");
+  await expect(search).toBeFocused();
+  await search.fill("星河");
+  await address.fill("https://wrong.example.org/catalog.json");
+  await expect(button(page, /^下载 流萤/)).toHaveCount(0);
+  await address.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("与当前游戏不匹配");
+  await button(page, "返回原目录").click();
+  await expect(address).toHaveValue("https://mods.example.org/catalog.json");
+  await expect(address).toBeFocused();
+  await expect(search).toHaveValue("星河");
+  await expect(page.locator(".transfer")).toHaveCount(1);
+  await address.fill("https://example.org/changed.json");
+  await address.press("Escape");
+  await expect(button(page, /^下载 流萤/)).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("键盘下载、取消、重试和校验后焦点始终留在当前操作", async ({ page }) => {
+  await openCatalog(page);
+  const download = button(page, /^下载 流萤/);
+  await download.focus();
+  await page.keyboard.press("Enter");
+  await expect(button(page, /^取消下载 流萤/)).toBeFocused();
+  await expect(page.getByLabel("HTTPS 目录地址")).toHaveJSProperty("readOnly", true);
+  await page.keyboard.press("Enter");
+  await expect(button(page, /^重新下载 流萤/)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(button(page, /^导入预览 流萤/)).toBeFocused();
+  await expect(page.getByLabel("HTTPS 目录地址")).toHaveJSProperty("readOnly", false);
+  await page.keyboard.press("Enter");
+  await expect(page.locator("dialog.import-review .entry")).toHaveCount(1);
+});
+
+test("同版本号官方包标注手动重装风险，不自动下载", async ({ page }) => {
+  await page.goto("/");
+  await button(page, "设置").click();
+  await page.getByRole("tab", { name: "关于" }).click();
+  await page.evaluate(installTransport);
+  await page.evaluate(() => Reflect.set(window, "sameVersion", true));
+  await button(page, "检查更新").click();
+  await expect(page.getByText("与官方最新版本号相同")).toBeVisible();
+  await expect(page.getByText(/重新安装会替换本地构建/)).toBeVisible();
+  const calls: string[] = await page.evaluate(() => Reflect.get(window, "requests"));
+  expect(calls).not.toContain("download_online_file");
 });
 
 for (const theme of ["light", "dark"] as const) {

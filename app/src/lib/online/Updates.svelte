@@ -8,9 +8,10 @@
   const release = $derived(online.release);
   const queue = online.updates;
   const status = $derived(online.checking ? "正在访问官方发布页…"
+    : online.updateError && release ? "检查失败，以下为上次读取的结果"
     : !release ? "手动检查 GitHub 官方发布页"
     : release.available ? "可更新到 v" + release.latest
-    : release.latest === release.current ? "当前已是最新版本" : "当前版本高于公开版本");
+    : release.latest === release.current ? "与官方最新版本号相同" : "当前版本高于公开版本");
 </script>
 
 <section aria-label="软件更新" class="updates">
@@ -31,7 +32,9 @@
       <small>{release.published} · {release.include_preview ? "含测试版" : "仅正式版"}</small>
     </div>
     {#if release.files.length}
-      <p class="notice">下载后自动核对 SHA-256。请先退出游戏和 LiquiMod，再手动安装。</p>
+      <p class="notice">{release.available
+        ? "下载后自动核对 SHA-256。请先退出游戏和 LiquiMod，再手动安装。"
+        : "以下是同版本的官方包。重新安装会替换本地构建，请先备份配置和仓库。"}</p>
       {#each release.files as file (file.id)}
         {@const setup = file.name.endsWith(".exe")}
         <TransferRow {file} {queue} title={setup ? "安装程序" : "便携版"} disabled={online.checking}

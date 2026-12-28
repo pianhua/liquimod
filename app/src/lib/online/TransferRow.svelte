@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import { IconChevronRight, IconFolderOpen } from "$lib/components/icons";
   import { fmtSize } from "$lib/modFormat";
   import type { Offer } from "./client";
@@ -16,7 +16,7 @@
     blocked?: boolean;
   } = $props();
 
-  const subtitle = $derived((author ? author + " · " : "") + file.host);
+  const subtitle = $derived(file.host + (author ? " · " + author : ""));
   const job = $derived(queue.find(file));
   const phase = $derived(job?.phase);
   const busy = $derived(phase === "downloading" || phase === "cancelling");
@@ -27,10 +27,29 @@
   let closed = false;
   onDestroy(() => { closed = true; });
 
-  async function review() {
-    if (!job || blocked || disabled || !preview) return;
+  const ready = $derived(phase === "ready" || phase === "checking");
+  const cancel = $derived(busy || phase === "queued");
+  const pending = $derived(phase === "cancelling" || phase === "checking");
+  const action = $derived(cancel ? "取消" : ready ? (preview ? "导入预览" : expanded ? "收起说明" : "安装说明")
+    : retry ? "重新下载" : queue.count ? "加入队列" : "下载");
+  let primary: HTMLButtonElement;
+
+  async function activate() {
+    if (pending) return;
+    if (cancel && job) return queue.cancel(job);
+    if (disabled) return;
+    if (!ready) return queue.enqueue(file);
+    if (!preview) { expanded = !expanded; return; }
+    if (!job || blocked) return;
     const path = await queue.verify(job, false);
-    if (path && !closed) preview(path);
+    if (path && !closed && !blocked && !disabled) preview(path);
+  }
+
+  async function reveal() {
+    if (disabled || !job || phase !== "ready") return;
+    await queue.verify(job, true);
+    await tick();
+    if (!closed && document.activeElement === document.body) primary?.focus({ preventScroll: true });
   }
 </script>
 
@@ -41,7 +60,7 @@
       <IconChevronRight size={14}/>
       <span>
         <strong title={title}>{title}</strong>
-        <small title={file.host}>{subtitle}</small>
+        <small title={subtitle}><bdi>{file.host}</bdi>{#if author}<span> · {author}</span>{/if}</small>
       </span>
     </button>
     <small class="size">{fmtSize(file.bytes)}</small>
@@ -55,27 +74,19 @@
       {:else if phase === "ready"}{job?.cached ? "已复核" : "已校验"}{/if}
     </small>
     <div class="controls">
-      {#if job && (phase === "ready" || phase === "checking")}
-        <button type="button" class="lm-icon" disabled={disabled || phase === "checking"}
-          title="复核后在文件夹中显示" aria-label={"定位文件 " + title} onclick={() => job && queue.verify(job, true)}>
+      {#if ready}
+        <button type="button" class="lm-icon" disabled={disabled} aria-disabled={pending}
+          title="复核后在文件夹中显示" aria-label={"定位文件 " + title} onclick={reveal}>
           <IconFolderOpen size={16}/>
         </button>
-        {#if preview}
-          <button type="button" class="lm-primary" aria-label={"导入预览 " + title}
-            disabled={blocked || disabled || phase === "checking"} onclick={review}>导入预览</button>
-        {:else}
-          <button type="button" class="lm-outline" aria-expanded={expanded} disabled={disabled}
-            onclick={() => expanded = !expanded}>{expanded ? "收起说明" : "安装说明"}</button>
-        {/if}
-      {:else if job && (busy || phase === "queued")}
-        <button type="button" class="lm-plain" aria-label={"取消下载 " + title} disabled={phase === "cancelling"}
-          onclick={() => job && queue.cancel(job)}>取消</button>
-      {:else}
-        <button type="button" class="lm-outline" aria-label={(retry ? "重新下载 " : queue.count ? "加入队列 " : "下载 ") + title}
-          disabled={disabled} onclick={() => queue.enqueue(file)}>
-          {retry ? "重新下载" : queue.count ? "加入队列" : "下载"}
-        </button>
       {/if}
+      <!-- 同一按钮贯穿排队、取消、重试和预览，异步切换时保留键盘焦点。 -->
+      <button type="button" bind:this={primary}
+        class={cancel ? "lm-plain" : ready && preview ? "lm-primary" : "lm-outline"}
+        aria-label={ready && !preview ? undefined : (cancel ? "取消下载" : action) + " " + title}
+        aria-expanded={ready && !preview ? expanded : undefined}
+        disabled={!cancel && (disabled || (ready && !!preview && blocked))}
+        aria-disabled={pending || undefined} onclick={activate}>{action}</button>
     </div>
   </div>
   {#if busy && job}
@@ -113,6 +124,8 @@
   strong, .details small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   strong { color: var(--lm-ink); font-size: 14px; font-weight: 500; }
   .details small { margin-top: 2px; }
+  .details bdi { white-space: normal; overflow-wrap: anywhere; }
+  .controls button[aria-disabled=true] { cursor: progress; opacity: .65; }
   small { font-size: 12px; color: var(--lm-sub); }
   .size, .status { text-align: right; font-variant-numeric: tabular-nums; }
   .success { color: var(--lm-accent); }
