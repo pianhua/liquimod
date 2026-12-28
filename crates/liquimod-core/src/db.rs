@@ -105,6 +105,7 @@ impl Database {
                mod_id INTEGER NOT NULL,
                PRIMARY KEY (preset_id, mod_id)
              );
+             CREATE INDEX IF NOT EXISTS preset_entries_by_mod ON preset_entries(mod_id);
              CREATE TABLE IF NOT EXISTS categories (
                id INTEGER PRIMARY KEY,
                name TEXT NOT NULL UNIQUE,
@@ -138,18 +139,7 @@ impl Database {
     }
 
     pub fn upsert_mod(&self, character: &str, name: &str, rel_path: &str) -> Result<i64> {
-        self.conn.execute(
-            "INSERT INTO mods (character, name, rel_path, installed_at)
-             VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(character, name) DO UPDATE SET rel_path = excluded.rel_path",
-            rusqlite::params![character, name, rel_path, now_unix()],
-        )?;
-        let id = self.conn.query_row(
-            "SELECT id FROM mods WHERE character = ?1 AND name = ?2",
-            rusqlite::params![character, name],
-            |r| r.get(0),
-        )?;
-        Ok(id)
+        self.insert_mod(character, name, rel_path, None)
     }
 
     pub fn insert_external_mod(
@@ -158,12 +148,45 @@ impl Database {
         name: &str,
         source_path: &str,
     ) -> Result<i64> {
-        self.conn.execute(
-            "INSERT INTO mods (character, name, rel_path, installed_at, storage_kind, source_path)
-             VALUES (?1, ?2, '', ?3, 'external', ?4)",
-            rusqlite::params![character, name, now_unix(), source_path],
+        self.insert_mod(character, name, "", Some(source_path))
+    }
+
+    fn insert_mod(
+        &self,
+        character: &str,
+        name: &str,
+        rel_path: &str,
+        source_path: Option<&str>,
+    ) -> Result<i64> {
+        // SQLite 默认会复用已删除的最大 rowid。由下一候选编号开始，只跳过
+        // 预设仍引用的连续编号，避免旧快照中孤立的大编号耗尽可用范围。
+        let mut stmt = self.conn.prepare_cached(
+            "WITH RECURSIVE candidate(id) AS (
+               SELECT COALESCE(MAX(id), 0) + 1 FROM mods
+               UNION ALL
+               SELECT id + 1 FROM candidate
+               WHERE EXISTS (SELECT 1 FROM preset_entries WHERE mod_id = candidate.id)
+             )
+             INSERT INTO mods (id, character, name, rel_path, installed_at, storage_kind, source_path)
+             VALUES (
+               (SELECT MAX(id) FROM candidate),
+               ?1, ?2, ?3, ?4, CASE WHEN ?5 IS NULL THEN 'managed' ELSE 'external' END, ?5
+             )
+             ON CONFLICT(character, name) DO UPDATE SET rel_path = excluded.rel_path
+             WHERE mods.storage_kind = 'managed' AND excluded.storage_kind = 'managed'
+             RETURNING id",
         )?;
-        Ok(self.conn.last_insert_rowid())
+        stmt.query_row(
+            rusqlite::params![character, name, rel_path, now_unix(), source_path],
+            |row| row.get(0),
+        )
+        .map_err(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => LiquiModError::DestinationExists {
+                character: character.to_owned(),
+                name: name.to_owned(),
+            },
+            other => LiquiModError::Db(other),
+        })
     }
 
     pub fn find_external_source(&self, source_path: &str) -> Result<Option<ModEntry>> {
@@ -776,6 +799,52 @@ mod tests {
         let db = Database::open_in_memory().unwrap();
         db.add_password("").unwrap();
         assert!(db.list_passwords().unwrap().is_empty());
+    }
+
+    #[test]
+    fn stale_preset_outliers_do_not_exhaust_new_mod_ids() {
+        let db = Database::open_in_memory().unwrap();
+        let preset = db.save_preset("old", &[1, 2, i64::MAX]).unwrap();
+        let id = db.upsert_mod("A", "new", "mods/A/new").unwrap();
+        assert_eq!(id, 3);
+        assert_eq!(db.preset_mod_ids(preset).unwrap(), vec![1, 2, i64::MAX]);
+        assert_eq!(db.upsert_mod("A", "new", "mods/A/new").unwrap(), id);
+    }
+
+    #[test]
+    fn managed_and_external_inserts_cannot_take_over_each_others_rows() {
+        let db = Database::open_in_memory().unwrap();
+        db.upsert_mod("A", "managed", "mods/A/managed").unwrap();
+        db.insert_external_mod("A", "external", "source").unwrap();
+        let before = db.list_mods().unwrap();
+        assert!(matches!(
+            db.upsert_mod("A", "external", "mods/A/external"),
+            Err(LiquiModError::DestinationExists { .. })
+        ));
+        assert!(matches!(
+            db.insert_external_mod("A", "managed", "other"),
+            Err(LiquiModError::DestinationExists { .. })
+        ));
+        assert_eq!(db.list_mods().unwrap(), before);
+    }
+
+    #[test]
+    fn external_mod_skips_ids_reserved_by_presets() {
+        let db = Database::open_in_memory().unwrap();
+        let first = db.upsert_mod("A", "old", "mods/A/old").unwrap();
+        let second = db.insert_external_mod("A", "other", "external").unwrap();
+        db.save_preset("first", &[first]).unwrap();
+        db.save_preset("second", &[second]).unwrap();
+        db.remove_mod(second).unwrap();
+        db.remove_mod(first).unwrap();
+
+        let new = db.insert_external_mod("B", "new", "new-source").unwrap();
+        assert!(![first, second].contains(&new));
+        assert_eq!(
+            db.get_mod(new).unwrap().storage_kind,
+            ModStorageKind::External
+        );
+        db.verify_integrity().unwrap();
     }
 
     #[test]

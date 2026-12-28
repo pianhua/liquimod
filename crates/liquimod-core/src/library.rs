@@ -276,6 +276,17 @@ impl Library {
         if !is_valid_segment(name) {
             return Err(crate::error::LiquiModError::InvalidName(name.into()));
         }
+        // 同名合并只适用于托管目录，外部条目必须在复制或替换任何文件前拒绝。
+        if self
+            .db
+            .find_mod(character, name)?
+            .is_some_and(|m| m.storage_kind == ModStorageKind::External)
+        {
+            return Err(crate::error::LiquiModError::DestinationExists {
+                character: character.into(),
+                name: name.into(),
+            });
+        }
         let dest = self.layout.mod_dir(character, name);
         let src_canon = src.canonicalize()?;
         let dest_canon = canonicalize_allow_missing(&dest)?;

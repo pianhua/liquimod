@@ -487,6 +487,28 @@ mod tests {
     }
 
     #[test]
+    fn install_cannot_reuse_an_external_mods_index_entry() {
+        let (tmp, library) = setup();
+        let source = tempfile::tempdir().unwrap();
+        std::fs::write(source.path().join("mod.ini"), b"external").unwrap();
+        let entry = library
+            .add_external_folder(source.path(), "Firefly", "Same")
+            .unwrap();
+        let archive = tmp.path().join("Same.zip");
+        write_zip(&archive, &[("mod.ini", b"managed")], None);
+
+        let error = install_archive(&library.db, &library, &archive, "Firefly", None).unwrap_err();
+        assert!(matches!(error, LiquiModError::DestinationExists { .. }));
+        assert_eq!(library.list().unwrap(), vec![entry]);
+        assert_eq!(
+            std::fs::read(source.path().join("mod.ini")).unwrap(),
+            b"external"
+        );
+        assert!(!library.layout.mod_dir("Firefly", "Same").exists());
+        assert!(library.db.pending_ops().unwrap().is_empty());
+    }
+
+    #[test]
     fn existing_destination_is_rejected_and_preserved() {
         let (tmp, library) = setup();
         let archive = tmp.path().join("ExistingMod.zip");
