@@ -967,6 +967,8 @@
     return [
       ...managedImportOptions(gameRunning, requestImport),
       { id: "external", label: "连接外部目录", disabled: !!locked, reason: locked, action: connectExternalDir },
+      { id: "import-divider", label: "", divider: true },
+      { id: "online", label: "在线资源", action: () => management.open("online") },
     ];
   });
 
@@ -1811,7 +1813,12 @@
 
 {#if management.section && management.scope}
   <Management store={management} scope={management.scope} {gameRunning} {gameName} names={displayNames}
-    onchanged={refreshLibrary} onlocate={locateMod} />
+    onchanged={refreshLibrary} onlocate={locateMod}
+    onpreview={(paths) => {
+      if (!canImport()) return;
+      management.section = null;
+      openBatch(paths, null);
+    }} />
 {/if}
 
 {#if tagStore.dialog}

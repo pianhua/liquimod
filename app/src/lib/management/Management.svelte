@@ -2,8 +2,9 @@
   import { supportsRuntime } from "$lib/games";
   import { onMount, tick } from "svelte";
   import { api, type LibraryIdentity, type ModIndexDto } from "$lib/api";
-  import { IconClose, IconTrash, IconLayers, IconGrid, IconBroom, IconBookmark, IconKeyboard } from "$lib/components/icons";
+  import { IconClose, IconTrash, IconLayers, IconGrid, IconBroom, IconBookmark, IconKeyboard, IconLink } from "$lib/components/icons";
   import { tools, type ManagementStore, type Section } from "./store.svelte";
+  import Catalog from "$lib/online/Catalog.svelte";
   import Keys from "./Keys.svelte";
   import Recycle from "./Recycle.svelte";
   import Tidy from "./Tidy.svelte";
@@ -11,9 +12,10 @@
   import Groups from "./Groups.svelte";
   import "./tools.css";
 
-  let { store, scope, gameName, gameRunning, names, onchanged, onlocate }: {
+  let { store, scope, gameName, gameRunning, names, onchanged, onlocate, onpreview }: {
     store: ManagementStore; scope: LibraryIdentity; gameName: string; gameRunning: boolean;
     names: ReadonlyMap<string, string>; onchanged: () => Promise<void>;
+    onpreview: (paths: string[]) => void;
     onlocate: (m: ModIndexDto) => void;
   } = $props();
 
@@ -83,6 +85,7 @@
       <button type="button" class="lm-plain" aria-current={tool.id === store.section ? "page" : undefined}
         disabled={store.busy} onclick={() => switchTo(tool.id)}>
         {#if tool.id === "bin"}<IconTrash size={16} />
+        {:else if tool.id === "online"}<IconLink size={16}/>
         {:else if tool.id === "outfits"}<IconGrid size={16}/>
         {:else if tool.id === "tidy"}<IconBroom size={16}/>
         {:else if tool.id === "keys"}<IconKeyboard size={16}/>
@@ -102,6 +105,8 @@
     {#key current.id}
       {#if current.id === "bin"}
         <Recycle {store} {scope} {gameRunning} {names} onchanged={changed} bind:this={recycle}/>
+      {:else if current.id === "online"}
+        <Catalog online={store.online} blocked={gameRunning} {onpreview}/>
       {:else if current.id === "keys"}
         <Keys {store} {scope} {names} bind:this={keys}/>
       {:else if current.id === "tidy"}

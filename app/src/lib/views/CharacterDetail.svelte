@@ -150,6 +150,7 @@
     }
   }
 
+  const management = currentManagement();
   let importOptions = $derived<MenuOption[]>([
     ...managedImportOptions(gameRunning, onimportaction),
     {
@@ -159,6 +160,10 @@
       reason: gameRunning ? "游戏运行期间暂不支持连接外部目录" : undefined,
       action: () => void handleConnectFolder(),
     },
+    ...(management ? [
+      { id: "import-divider", label: "", divider: true },
+      { id: "import-online", label: "在线资源", action: () => management.open("online") },
+    ] : []),
   ]);
 
   const resourceOnly = $derived(!supportsRuntime(game));
@@ -275,7 +280,6 @@
   let batchUninstallOpen = $state(false);
   let confirmationKey = $state("");
   const tagStore = currentTags();
-  const management = currentManagement();
   let sort = $state<ModSort>("recent");
   let selectedModId = $state<number | null>(null);
   let detailWidth = $state(getInitialDetailWidth());

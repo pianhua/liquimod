@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Updates from "$lib/online/Updates.svelte";
   import { onMount } from "svelte";
   import tide from "$lib/assets/brand/tide.png?url";
   import wordmark from "$lib/assets/brand/wordmark-on-dark.svg?url";
@@ -26,7 +27,8 @@
     <h2>LiquiMod</h2>
     {#if version}<small>v{version}</small>{/if}
   </div>
-  <p>为《崩坏：星穹铁道》与《原神》整理角色、武器、外观和 Mod。</p>
+  <p>管理《崩坏：星穹铁道》《原神》《绝区零》《鸣潮》的 Mod 与外观。</p>
+  <Updates />
   <div class="lm-story">
     <img src={lian} alt="" draggable="false" />
     <div>

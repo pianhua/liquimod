@@ -1,3 +1,4 @@
+import { OnlineStore } from "$lib/online/store.svelte";
 import { getContext, setContext } from "svelte";
 import { api, type DiagnosticsCenterDto, type LibraryIdentity, type ModGroup, type ModIndexDto, type ModRef } from "$lib/api";
 
@@ -7,6 +8,7 @@ export const tools = [
   { id: "tidy", label: "智能整理", hint: "按文件名和内容检查角色归属。只分析托管目录，散落文件留在原处。" },
   { id: "plans", label: "预设管理", hint: "独立编辑成员和备注，导入或导出 JSON 清单。应用前可预览整个仓库的启停变化。" },
   { id: "keys", label: "按键管理", hint: "检索 INI 按键，查看同键占用。别名只保存在当前仓库，不改写 Mod 文件。" },
+  { id: "online", label: "在线资源", hint: "仅从你信任的 HTTPS 目录获取资源，校验后可进入导入预览。" },
   { id: "bin", label: "回收站", hint: "托管 Mod 在这里保留，恢复后保持停用。断开外部连接不占用回收站。" },
 ] as const;
 export type Section = typeof tools[number]["id"];
@@ -33,6 +35,7 @@ export class ManagementStore {
     }
     this.conflicts = { hits, revision };
   }
+  readonly online = new OnlineStore();
   scope = $state.raw<LibraryIdentity | null>(null);
   groups = $state.raw<ModGroup[]>([]);
   filters = $derived(this.groups.map((g): GroupFilter => ({ ...g, ids: new Set(g.mod_ids) })));
@@ -61,6 +64,7 @@ export class ManagementStore {
   async sync(scope: LibraryIdentity | null) {
     const seq = ++this.request;
     if (scope?.game !== this.scope?.game || scope?.library_root !== this.scope?.library_root) {
+      this.online.setScope(scope);
       this.scope = scope;
       this.conflicts = undefined;
       this.section = null;
