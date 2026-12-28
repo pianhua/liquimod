@@ -287,7 +287,7 @@
   </details>
 {/snippet}
 
-<div class="flex flex-col flex-1 min-h-0">
+<div class="diag-page flex flex-col flex-1 min-h-0">
   <PageHeading title="诊断中心" back={onback}>
     {#snippet meta()}{gameName}{/snippet}
     {#snippet actions()}
@@ -576,60 +576,50 @@
 </Dialog>
 
 <style>
+  /* 页头和正文取同一个容器宽度，超宽窗口下同步收窄，滚动条仍贴着窗口边缘。 */
+  .diag-page {
+    container-type: inline-size;
+    --diag-edge: max(var(--lm-edge), (100cqi - 1200px) / 2);
+  }
+  .diag-page :global(.lm-heading) { padding-inline: var(--diag-edge); }
   .diag-shell {
     container-type: inline-size;
-    max-width: 1050px;
-    margin: 0 auto;
-    padding: 10px var(--lm-edge) 44px;
+    padding: 0 calc(var(--diag-edge) - var(--lm-scrollbar)) 40px var(--diag-edge);
   }
   .diag-overview {
     --tone: var(--lm-accent);
-    position: relative;
-    overflow: hidden;
     display: flex;
     align-items: center;
-    gap: 20px;
-    padding: 24px 28px;
-    border: 1px solid color-mix(in srgb, var(--tone) 20%, transparent);
-    border-radius: 16px;
-    background: linear-gradient(110deg, color-mix(in srgb, var(--tone) 11%, var(--lm-panel)), var(--lm-panel));
-    box-shadow: var(--lm-card-shadow);
+    gap: 16px;
+    padding: 20px;
+    border: 1px solid var(--lm-line);
+    border-radius: var(--lm-card-radius);
+    background: var(--lm-panel);
   }
   .diag-attention { --tone: var(--lm-warn); }
   .diag-unknown { --tone: var(--lm-info); }
-  .diag-overview:not(.diag-attention, .diag-unknown)::before {
-    content: "";
-    position: absolute;
-    inset: 0 -4% 0 48%;
-    background: url("../assets/brand/tideline.svg") right center / auto 98% no-repeat;
-    mask-image: linear-gradient(to right, transparent, black 70%);
-    opacity: .64;
-    pointer-events: none;
-  }
   .diag-overview-symbol {
     display: grid;
     flex: none;
     place-items: center;
-    width: 48px;
-    height: 48px;
-    border-radius: 50%;
-    background: color-mix(in srgb, var(--tone) 15%, var(--lm-panel));
+    width: 40px;
+    height: 40px;
+    border-radius: var(--lm-r);
+    background: color-mix(in srgb, var(--tone) 12%, var(--lm-panel));
     color: var(--tone);
-    box-shadow: 0 0 0 6px color-mix(in srgb, var(--tone) 8%, transparent);
-    border: 1px solid color-mix(in srgb, var(--tone) 32%, transparent);
   }
-  .diag-overview-symbol :global(svg) { width: 26px; height: 26px; }
-  .diag-overview-copy { flex: 1; min-width: 0; position: relative; }
-  .diag-overview h2 { margin-bottom: 3px; font-size: 18px; font-weight: 650; }
-  .diag-conflict-hint { display: inline-block; margin-inline-start: 9px; color: var(--lm-sub); }
+  .diag-overview-symbol :global(svg) { width: 24px; height: 24px; }
+  .diag-overview-copy { flex: 1; min-width: 0; }
+  .diag-overview h2 { margin-bottom: 4px; }
+  .diag-conflict-hint { display: inline-block; margin-inline-start: 8px; color: var(--lm-sub); }
   .diag-sections {
     position: sticky;
     top: 0;
     z-index: 1;
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
-    margin-block: 17px 20px;
+    gap: 24px;
+    margin-block: 12px 20px;
     border-bottom: 1px solid var(--lm-line);
     background: var(--lm-canvas);
   }
@@ -638,10 +628,8 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    padding-inline: 15px;
-    min-height: 42px;
+    min-height: 48px;
     color: var(--lm-sub);
-    border-radius: 7px 7px 0 0;
     border-bottom: 2px solid transparent;
     font-size: 13px;
   }
@@ -650,7 +638,7 @@
     color: var(--lm-accent);
     font-weight: 600;
   }
-  .diag-sections button:hover { background: var(--lm-hover); }
+  .diag-sections button:hover { color: var(--lm-ink); }
   .diag-sections small {
     background: var(--lm-control);
     color: var(--lm-text);
@@ -663,18 +651,18 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 9px 16px;
+    gap: 8px 16px;
   }
   .diag-panel-head { padding-bottom: 12px; border-bottom: 1px solid var(--lm-line); }
-  .diag-panel h3 { font-size: 16px; font-weight: 630; }
-  .diag-panel-head p, .diag-row p { margin-top: 3px; }
+  .diag-panel h3 { font-size: 16px; line-height: 24px; }
+  .diag-panel-head p, .diag-row p { margin-top: 4px; }
   .diag-row { padding-block: 12px; border-bottom: 1px solid var(--lm-line); }
   .diag-row > div { min-width: 0; }
   .diag-row .diag-check { flex: 1; }
   .diag-check > div { min-width: 0; }
-  .diag-row strong { font-size: 13px; font-weight: 625; }
+  .diag-row strong { font-size: 14px; }
   .diag-row :is(p, code), .diag-notice p { overflow-wrap: anywhere; }
-  .diag-check { display: flex; gap: 9px; align-items: start; }
+  .diag-check { display: flex; gap: 8px; align-items: start; }
   .diag-check > :global(svg) { flex: none; margin-top: 3px; }
   .diag-check .diag-guide { color: var(--lm-text); }
   .diag-actions, .diag-badges {
@@ -682,17 +670,17 @@
     align-items: center;
     justify-content: flex-end;
     flex-wrap: wrap;
-    gap: 5px 8px;
+    gap: 8px;
   }
   .diag-actions > button { flex: none; }
   .diag-actions > small, .diag-badges > small { white-space: nowrap; }
   .diag-notice {
     display: flex;
     align-items: start;
-    gap: 9px;
-    padding: 11px 13px;
-    margin-top: 10px;
-    border-radius: 8px;
+    gap: 8px;
+    padding: 12px 16px;
+    margin-top: 12px;
+    border-radius: var(--lm-r);
     background: var(--lm-panel);
   }
   .diag-notice > :global(svg) { flex: none; margin-top: 1px; }
@@ -704,7 +692,7 @@
   .diag-details { border-bottom: 1px solid var(--lm-line); }
   .diag-details[open] { border: 0; }
   .diag-details summary:hover { color: var(--lm-accent); }
-  .diag-details .diag-row { padding-inline: 14px; background: var(--lm-panel); }
+  .diag-details .diag-row { padding-inline: 16px; background: var(--lm-panel); }
   .diag-details .diag-row:first-of-type { border-radius: 12px 12px 0 0; }
   .diag-details .diag-row:last-child { border-bottom: 0; border-radius: 0 0 12px 12px; }
   .diag-details .diag-row:only-of-type { border-radius: 12px; }
@@ -712,27 +700,27 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: 39px;
-    padding: 6px 3px;
+    min-height: 40px;
+    padding: 8px 0;
     cursor: pointer;
     font-size: 13px;
   }
   summary::-webkit-details-marker { display: none; }
   .diag-details summary > :global(svg), .diag-conflict summary > :global(svg) { margin-left: auto; flex: none; color: var(--lm-sub); }
   details[open] > summary > :global(svg) { transform: rotate(180deg); }
-  .diag-location { margin-top: 13px; }
-  .diag-location p { margin: 3px 0 8px; }
+  .diag-location { margin-top: 12px; }
+  .diag-location p { margin: 4px 0 8px; }
   .diag-tools {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding-block: 13px 6px;
+    padding-block: 12px 8px;
   }
   .diag-search { display: flex; flex: 1 1 180px; max-width: 235px; position: relative; align-items: center; }
   .diag-search > :global(svg) { position: absolute; left: 10px; color: var(--lm-sub); pointer-events: none; }
-  .diag-search .lm-field { height: 34px; padding-left: 32px; font-size: 12px; }
+  .diag-search .lm-field { padding-left: 32px; font-size: 12px; }
   .diag-mod { border-bottom: 1px solid var(--lm-line); }
   .diag-mod .diag-row { border: 0; align-items: start; }
   .diag-remedy {
@@ -758,7 +746,8 @@
   @keyframes diag-spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { :global(.diag-spin) { animation: none; } }
   @container (max-width: 530px) {
-    .diag-overview { flex-wrap: wrap; padding: 13px; }
+    .diag-overview { flex-wrap: wrap; padding: 16px; }
+    .diag-sections { gap: 0 16px; }
     .diag-overview .lm-primary { margin-inline-start: 56px; }
     .diag-panel-head, .diag-row { flex-wrap: wrap; }
     .diag-row .diag-badges { justify-content: flex-start; }

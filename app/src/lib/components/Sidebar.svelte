@@ -16,7 +16,6 @@
     IconSword,
     IconWings,
   } from "$lib/components/icons";
-  import OrbitArt from "./OrbitArt.svelte";
   import MenuPopover, { type MenuOption } from "./MenuPopover.svelte";
 
   let {
@@ -267,7 +266,6 @@
   </div>
 
   <div class="lm-launcher">
-    <OrbitArt id="lm-orbit-nav" />
     <div class="lm-launch-sky" aria-hidden="true"></div>
     <b>{gameName}</b>
     <button

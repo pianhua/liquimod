@@ -405,11 +405,11 @@
     transition: opacity .14s;
   }
   .lm-checkmod {
-    left: 7px;
-    top: 7px;
-    width: 25px;
-    height: 25px;
-    border-radius: 7px;
+    left: 8px;
+    top: 8px;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
     border: 1px solid var(--lm-control-border);
     background: var(--lm-raise);
     box-shadow: 0 2px 6px #07142424;

@@ -184,12 +184,12 @@
   }
   .lm-cardcheck {
     position: absolute;
-    top: 9px;
-    right: 42px;
+    top: 8px;
+    right: 44px;
     z-index: 2;
-    width: 26px;
-    height: 26px;
-    border-radius: 6px;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--lm-r);
     display: inline-flex;
     align-items: center;
     justify-content: center;

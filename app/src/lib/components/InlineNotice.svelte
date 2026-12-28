@@ -40,9 +40,9 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 10px;
-    padding: 7px 12px;
-    border-radius: 10px;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: var(--lm-r);
     border: 1px solid color-mix(in srgb, var(--notice-tone) 24%, transparent);
     background: color-mix(in srgb, var(--notice-tone) 8%, transparent);
     color: var(--lm-text);
@@ -80,7 +80,7 @@
     gap: 2px;
     flex: 1;
     min-width: 0;
-    line-height: 1.45;
+    line-height: 20px;
   }
   .lm-notice-body b {
     color: var(--notice-tone);
@@ -89,19 +89,19 @@
   }
   .lm-notice-body span {
     color: var(--lm-text);
-    font-size: 12.5px;
+    font-size: 12px;
     overflow-wrap: anywhere;
   }
   .lm-notice-actions {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     flex: none;
     margin-left: auto;
   }
   .lm-notice-actions :global(.lm-outline) {
-    height: 29px;
-    padding: 0 10px;
+    height: 28px;
+    padding: 0 12px;
     font-size: 12px;
     border-color: color-mix(in srgb, var(--notice-tone) 28%, transparent);
     color: var(--notice-tone);

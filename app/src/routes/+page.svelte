@@ -1463,7 +1463,7 @@
         </div>
       {/if}
       {#if waitingForCollection}
-        <PageHeading title={view.kind === "favorites" ? "我的收藏" : charGridTitle} library />
+        <PageHeading title={view.kind === "favorites" ? "我的收藏" : charGridTitle} />
         <div class="lm-scroll lm-library">
           <CollectionStatus
             label={isWeaponGrid ? "武器图鉴" : isCharGrid ? "角色列表" : "分类内容"}

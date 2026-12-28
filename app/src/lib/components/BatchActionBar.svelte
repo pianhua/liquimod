@@ -165,7 +165,7 @@
   /* 由列表实际宽度决定密度，给最后一行和详情面板留出完整的点击区域。 */
   .lm-batch-wrap {
     flex: none;
-    margin: 6px 12px 14px;
+    margin: 8px 12px 16px;
     container-type: inline-size;
     display: flex;
     justify-content: center;
@@ -176,11 +176,11 @@
     align-items: center;
     justify-content: center;
     gap: 2px;
-    padding: 5px;
+    padding: 4px;
     max-width: 100%;
     background: var(--lm-raise);
     border: 1px solid var(--lm-border);
-    border-radius: 15px;
+    border-radius: var(--lm-card-radius);
     box-shadow: var(--lm-shadow);
     white-space: nowrap;
   }

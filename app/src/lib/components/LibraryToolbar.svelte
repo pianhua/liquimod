@@ -58,7 +58,7 @@
   );
 </script>
 
-<PageHeading {title} library>
+<PageHeading {title}>
   {#snippet meta()}
     <span>{rows.length} {unit} · {modTotal} 个 Mod</span>
     <span class="lm-library-enabled" class:lm-idle={enabledTotal === 0}>{enabledTotal} 已启用</span>
