@@ -136,6 +136,63 @@ mod tests {
         assert_eq!(result.items[0].file.host, "example.org");
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn generated_catalog_round_trips_without_copying_files_or_overwriting_output() {
+        use sha2::{Digest, Sha256};
+        use std::{fs, os::windows::process::CommandExt, path::Path, process::Command};
+
+        let source = tempfile::tempdir().unwrap();
+        let root = source.path();
+        let name = "安比 100% #1.zip";
+        let data = b"local archive fixture";
+        fs::write(root.join(name), data).unwrap();
+        fs::write(root.join("private.ini"), b"private").unwrap();
+        fs::create_dir(root.join("child")).unwrap();
+        fs::write(root.join("child/secret.zip"), b"private").unwrap();
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/build_catalog.ps1");
+        let generate = || {
+            Command::new("powershell.exe")
+                .creation_flags(0x08000000) // CREATE_NO_WINDOW
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                ])
+                .arg(&script)
+                .args(["-Game", "zzz", "-Title", "测试目录", "-InputDirectory"])
+                .arg(root)
+                .output()
+                .unwrap()
+        };
+        let result = generate();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let output = root.join("catalog.json");
+        let bytes = fs::read(&output).unwrap();
+        let url = Url::parse("https://example.org/assets/catalog.json").unwrap();
+        let catalog = parse(&url, &bytes, "zzz").unwrap();
+        assert_eq!(catalog.title, "测试目录");
+        assert_eq!(catalog.items.len(), 1);
+        let file = &catalog.items[0].file;
+        assert_eq!(file.name, name);
+        assert_eq!(file.bytes, data.len() as u64);
+        assert_eq!(file.sha256, format!("{:x}", Sha256::digest(data)));
+        assert_eq!(
+            file.url.path(),
+            "/assets/%E5%AE%89%E6%AF%94%20100%25%20%231.zip"
+        );
+        assert_eq!(fs::read(root.join(name)).unwrap(), data);
+        assert_eq!(fs::read_dir(root).unwrap().count(), 4);
+        assert!(!generate().status.success());
+        assert_eq!(fs::read(output).unwrap(), bytes);
+    }
+
     #[test]
     fn rejects_mismatched_and_ambiguous_catalogs() {
         let mut wrong = sample();
