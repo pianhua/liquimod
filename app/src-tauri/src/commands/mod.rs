@@ -4,6 +4,7 @@ mod explorer;
 mod imports;
 mod launch;
 mod library;
+mod tags;
 
 use crate::config::Config;
 use crate::state::{lock_mutex, AppState};
@@ -22,6 +23,19 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::Ordering, Mutex};
 use tauri::Emitter;
+
+/// 所有跨异步边界的仓库操作按游戏和实际数据根一起校验。
+#[derive(serde::Deserialize)]
+pub struct LibraryIdentity {
+    game: String,
+    library_root: String,
+}
+
+impl LibraryIdentity {
+    fn matches(&self, config: &Config) -> bool {
+        self.game == config.active_game && Path::new(&self.library_root) == config.library_root
+    }
+}
 
 fn refresh_helper_path() -> Option<PathBuf> {
     let current_exe = std::env::current_exe().ok()?;
@@ -287,6 +301,7 @@ pub struct ModIndexDto {
     pub character: String,
     pub category_id: Option<i64>,
     pub enabled: bool,
+    pub is_favorite: bool,
     pub storage_kind: String,
 }
 
@@ -1085,6 +1100,7 @@ pub use imports::*;
 pub use launch::*;
 pub(crate) use library::open_in_explorer;
 pub use library::*;
+pub use tags::*;
 
 #[cfg(test)]
 mod tests {

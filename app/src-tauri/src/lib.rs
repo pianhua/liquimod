@@ -476,6 +476,8 @@ pub fn run() {
             commands::list_category_mods,
             commands::list_all_mods,
             commands::list_mod_index,
+            commands::list_tags,
+            commands::edit_tags,
             commands::list_uncategorized_mods,
             commands::set_theme,
             commands::set_character_category_name,

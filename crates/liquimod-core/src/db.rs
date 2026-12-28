@@ -1,3 +1,5 @@
+pub mod tags;
+
 use crate::error::{LiquiModError, Result};
 use crate::models::{Category, ModEntry, ModStorageKind, Preset, PresetMod, PresetPreview};
 use rusqlite::Connection;
@@ -149,6 +151,17 @@ impl Database {
         }
         conn.execute_batch(
             "PRAGMA foreign_keys = ON;
+             CREATE TABLE IF NOT EXISTS tags (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               name TEXT NOT NULL,
+               name_key TEXT NOT NULL UNIQUE
+             );
+             CREATE TABLE IF NOT EXISTS mod_tags (
+               mod_id INTEGER NOT NULL REFERENCES mods(id) ON DELETE CASCADE,
+               tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+               PRIMARY KEY (mod_id, tag_id)
+             ) WITHOUT ROWID;
+             CREATE INDEX IF NOT EXISTS mod_tags_by_tag ON mod_tags(tag_id, mod_id);
              CREATE INDEX IF NOT EXISTS mods_external_source ON mods(source_path)
              WHERE storage_kind = 'external';",
         )?;

@@ -8,14 +8,8 @@ use std::collections::BTreeSet;
 use std::sync::{atomic::AtomicBool, Arc, MutexGuard};
 
 #[derive(Deserialize)]
-pub struct ImportContext {
-    game: String,
-    library_root: String,
-}
-
-#[derive(Deserialize)]
 pub struct InstallReview {
-    pub context: ImportContext,
+    pub context: LibraryIdentity,
     pub stamp: String,
 }
 
@@ -39,15 +33,11 @@ impl ImportState {
     // Config → Library。等待库锁期间可能已经切换游戏或开始运行。
     fn current(
         &self,
-        context: Option<&ImportContext>,
+        context: Option<&LibraryIdentity>,
     ) -> Result<(Config, MutexGuard<'_, Library>), String> {
         let cfg = lock_mutex(&self.config, "config")?.clone();
         let lib = lock_mutex(&self.library, "library")?;
-        if lib.layout.root != cfg.library_root
-            || context.is_some_and(|ctx| {
-                ctx.game != cfg.active_game || Path::new(&ctx.library_root) != cfg.library_root
-            })
-        {
+        if lib.layout.root != cfg.library_root || context.is_some_and(|ctx| !ctx.matches(&cfg)) {
             return Err("游戏或仓库已切换，请重新选择导入文件".into());
         }
         if self.running.load(Ordering::Relaxed) {
@@ -68,7 +58,7 @@ impl ImportState {
 
     pub(super) fn for_source(
         &self,
-        context: Option<&ImportContext>,
+        context: Option<&LibraryIdentity>,
         path: &Path,
     ) -> Result<(Config, MutexGuard<'_, Library>), String> {
         if !path.is_absolute() {
@@ -110,7 +100,7 @@ impl ImportState {
         Ok((cfg, lib))
     }
 
-    fn passwords(&self, context: &ImportContext, path: &Path) -> Result<Vec<String>, String> {
+    fn passwords(&self, context: &LibraryIdentity, path: &Path) -> Result<Vec<String>, String> {
         let folder = path.is_dir();
         let (_, lib) = self.for_source(Some(context), path)?;
         if folder {
@@ -172,7 +162,7 @@ impl ImportState {
 #[tauri::command]
 pub async fn preview_install(
     state: tauri::State<'_, AppState>,
-    context: ImportContext,
+    context: LibraryIdentity,
     path: String,
     password: Option<String>,
 ) -> Result<Option<ImportPreview>, String> {
@@ -192,7 +182,7 @@ pub async fn preview_install(
 // 每批读取一次。包括离线外部索引，以及尚未进入索引的磁盘同名项。
 fn import_destinations(
     imports: &ImportState,
-    context: &ImportContext,
+    context: &LibraryIdentity,
 ) -> Result<BTreeSet<(String, String)>, String> {
     let (_, lib) = imports.current(Some(context))?;
     let mut occupied: BTreeSet<_> = lib
@@ -230,7 +220,7 @@ fn import_destinations(
 #[tauri::command]
 pub async fn list_import_destinations(
     state: tauri::State<'_, AppState>,
-    context: ImportContext,
+    context: LibraryIdentity,
 ) -> Result<BTreeSet<(String, String)>, String> {
     let imports = ImportState::from(state.inner());
     tauri::async_runtime::spawn_blocking(move || import_destinations(&imports, &context))
@@ -244,9 +234,9 @@ mod tests {
     use crate::commands::tests::app_state_for_game_guard;
     use std::fs;
 
-    fn setup() -> (tempfile::TempDir, ImportState, ImportContext) {
+    fn setup() -> (tempfile::TempDir, ImportState, LibraryIdentity) {
         let (root, state) = app_state_for_game_guard();
-        let ctx = ImportContext {
+        let ctx = LibraryIdentity {
             game: "hsr".into(),
             library_root: root.path().display().to_string(),
         };

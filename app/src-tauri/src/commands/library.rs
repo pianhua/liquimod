@@ -645,6 +645,7 @@ pub async fn list_mod_index(state: tauri::State<'_, AppState>) -> Result<Vec<Mod
                 character: m.character,
                 category_id: m.category_id,
                 enabled: m.enabled,
+                is_favorite: m.is_favorite,
                 storage_kind: m.storage_kind.as_str().to_string(),
             })
             .collect();

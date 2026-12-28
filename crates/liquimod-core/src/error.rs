@@ -14,6 +14,8 @@ pub enum LiquiModError {
     InvalidName(String),
     #[error("{0}")]
     ImportReview(&'static str),
+    #[error("{0}")]
+    Tag(&'static str),
     #[error("mod destination already exists: {character}/{name}; choose a different name")]
     DestinationExists { character: String, name: String },
     #[error("unsupported archive format: {0}")]
