@@ -449,6 +449,8 @@ pub fn run() {
             commands::list_mods,
             commands::set_mod_enabled,
             commands::set_mod_variant,
+            commands::list_import_destinations,
+            commands::preview_install,
             commands::install_mod,
             commands::connect_external_mod,
             commands::uninstall_mod,

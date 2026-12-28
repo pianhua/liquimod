@@ -5,6 +5,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 
 pub mod genshin;
 pub mod hsr;
+pub(crate) mod matching;
 
 pub type FixedCategoryDef = (&'static str, &'static str, i64);
 
@@ -124,8 +125,8 @@ pub fn asset_root_for(game_id: &str) -> PathBuf {
 }
 
 const MAX_DEPTH: usize = 8;
-const MAX_FILE_BYTES: u64 = 256 * 1024;
-const MAX_TOTAL_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_FILE_BYTES: u64 = 256 * 1024;
+pub(crate) const MAX_TOTAL_BYTES: usize = 4 * 1024 * 1024;
 
 fn score_target(
     corpus: &str,

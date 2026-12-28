@@ -265,6 +265,15 @@ impl Database {
             .map(|id| (id, true))
     }
 
+    /// 只读取外部路径，避免批量核对来源时逐项装载整个 Mod 列表或访问离线磁盘。
+    pub fn external_paths(&self) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT source_path FROM mods WHERE storage_kind = 'external' AND source_path IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn external_path_taken(&self, source_path: &str) -> Result<bool> {
         let count: i64 = self.conn.query_row(
             "SELECT COUNT(*) FROM mods WHERE storage_kind = 'external' AND source_path = ?1",

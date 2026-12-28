@@ -214,14 +214,22 @@ pub async fn install_mod(
     path: String,
     character: Option<String>,
     password: Option<String>,
+    review: Option<InstallReview>,
 ) -> Result<InstallResultDto, String> {
     ensure_game_stopped(state.inner(), "安装 Mod")?;
-    let library = std::sync::Arc::clone(&state.library);
-    let cfg = lock_mutex(&state.config, "config")?.clone();
-    let app2 = app.clone();
-    let game = games::adapter(&cfg.active_game);
+    let imports = imports::ImportState::from(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        let lib = lock_mutex(&library, "library")?;
+        if let Some(review) = review {
+            return imports.install_reviewed(
+                &review,
+                Path::new(&path),
+                character.as_deref().ok_or("请选择安装目标")?,
+                password.as_deref(),
+                Some(&app),
+            );
+        }
+        let (cfg, lib) = imports.for_source(None, Path::new(&path))?;
+        let game = games::adapter(&cfg.active_game);
         let result = install_entry(
             &lib,
             game,
@@ -231,7 +239,7 @@ pub async fn install_mod(
         );
         if let Ok(InstallResultDto::Installed { mod_id, .. }) = &result {
             let mod_id = *mod_id;
-            maybe_auto_enable(&lib, &cfg, mod_id, Some(&app2));
+            maybe_auto_enable(&lib, &cfg, mod_id, Some(&app));
             tracing::info!("installed mod {mod_id}");
         }
         result

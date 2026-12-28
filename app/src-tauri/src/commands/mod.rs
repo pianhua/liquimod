@@ -1,6 +1,7 @@
 mod config;
 mod diagnostics;
 mod explorer;
+mod imports;
 mod launch;
 mod library;
 
@@ -891,6 +892,14 @@ pub fn install_entry(
     } else {
         return Err("不支持的内容：请拖入 Mod 文件夹或压缩包文件 (zip/7z/rar)".to_string());
     };
+    finish_install(lib, game, outcome)
+}
+
+fn finish_install(
+    lib: &Library,
+    game: &dyn Game,
+    outcome: Result<InstallOutcome, LiquiModError>,
+) -> Result<InstallResultDto, String> {
     match outcome {
         Ok(InstallOutcome::Installed {
             mod_id,
@@ -1072,6 +1081,7 @@ pub fn read_log_tail(log_dir: &Path, max_bytes: u64) -> Result<String, String> {
 pub use config::*;
 pub use diagnostics::*;
 pub use explorer::*;
+pub use imports::*;
 pub use launch::*;
 pub(crate) use library::open_in_explorer;
 pub use library::*;
@@ -1082,7 +1092,7 @@ mod tests {
     use liquimod_core::games::hsr::Hsr;
     use std::fs;
 
-    fn app_state_for_game_guard() -> (tempfile::TempDir, AppState) {
+    pub(super) fn app_state_for_game_guard() -> (tempfile::TempDir, AppState) {
         let temp = tempfile::tempdir().unwrap();
         let library = Library::init(temp.path()).unwrap();
         let config = Config {

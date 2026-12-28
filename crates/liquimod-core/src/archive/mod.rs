@@ -1,5 +1,6 @@
 pub mod detect;
 pub mod install;
+pub mod preview;
 pub mod rar;
 pub mod sevenz;
 pub mod zip_extract;
@@ -211,20 +212,17 @@ pub fn resolve_content_root(dir: &Path) -> Result<PathBuf> {
     let mut current = dir.to_path_buf();
 
     for _ in 0..MAX_CONTENT_ROOT_DEPTH {
-        let entries = std::fs::read_dir(&current)?.collect::<std::io::Result<Vec<_>>>()?;
-        if entries.len() != 1 {
-            break;
-        }
-
-        let Some(entry) = entries.into_iter().next() else {
+        // 有第二个条目就不是单层包装，无需先把整个用户目录收集到内存里。
+        let mut entries = std::fs::read_dir(&current)?;
+        let Some(entry) = entries.next().transpose()? else {
             break;
         };
-        let path = entry.path();
-        let metadata = std::fs::symlink_metadata(&path)?;
-        if metadata.file_type().is_symlink() {
+        if entries.next().transpose()?.is_some() {
             break;
         }
-        if is_junction(&path)? || !metadata.is_dir() {
+        let path = entry.path();
+        let metadata = std::fs::symlink_metadata(&path)?;
+        if crate::safe_path::is_link(&metadata) || !metadata.is_dir() {
             break;
         }
         current = path;
@@ -299,7 +297,7 @@ fn extract_recursive_inner(
 
         if *nested_count >= MAX_NESTED_ARCHIVES {
             report.nested_warnings.push(format!(
-                "nested archive count limit reached; skipping {}",
+                "嵌套包数量达到上限，保留「{}」原包",
                 warning_path(&path)
             ));
             continue;
@@ -320,14 +318,14 @@ fn extract_recursive_inner(
                 Err(LiquiModError::WrongPassword(_)) => {
                     let _ = std::fs::remove_dir_all(&nested_dest);
                     report.nested_warnings.push(format!(
-                        "nested archive has a wrong password; leaving {} in place",
+                        "「{}」密码不正确，保留内层压缩包",
                         warning_path(&path)
                     ));
                 }
                 Err(LiquiModError::PasswordRequired(_)) => {
                     let _ = std::fs::remove_dir_all(&nested_dest);
                     report.nested_warnings.push(format!(
-                        "nested archive requires a password; leaving {} in place",
+                        "「{}」需要密码，保留内层压缩包",
                         warning_path(&path)
                     ));
                 }
@@ -338,7 +336,7 @@ fn extract_recursive_inner(
             }
         } else {
             report.nested_warnings.push(format!(
-                "nested archive depth limit reached; skipping {}",
+                "嵌套层级达到上限，保留「{}」原包",
                 warning_path(&path)
             ));
         }
@@ -547,7 +545,7 @@ mod tests {
         assert!(report
             .nested_warnings
             .iter()
-            .any(|warning| warning.contains("depth limit")));
+            .any(|warning| warning.contains("嵌套层级达到上限")));
     }
 
     #[test]
@@ -589,7 +587,7 @@ mod tests {
         assert!(report
             .nested_warnings
             .iter()
-            .any(|warning| warning.contains("archive count limit")));
+            .any(|warning| warning.contains("嵌套包数量达到上限")));
     }
 
     #[test]
