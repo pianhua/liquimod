@@ -3,7 +3,11 @@
   import type { CategoryDto, ModDto } from "$lib/api";
   import CategoryMenu from "./CategoryMenu.svelte";
   import ModPreview from "./ModPreview.svelte";
-  import { IconFolderOpen, IconPencil, IconTrash } from "$lib/components/icons";
+  import TagLine from "./TagLine.svelte";
+  import { currentTags } from "$lib/tagStore.svelte";
+  import { IconFolderOpen, IconPencil, IconTag, IconTrash } from "$lib/components/icons";
+
+  const tagStore = currentTags();
 
   let {
     mod,
@@ -160,6 +164,16 @@
             <span class="lm-badge lm-warning" title="外部源目录当前不可访问">离线</span>
           {/if}
           <span class="lm-badge">{catLabel}</span>
+          {#if tagStore}
+            <button type="button" class="tags" aria-label={"编辑标签 " + mod.name}
+              title="编辑标签" onclick={() => tagStore.openEdit([mod])}>
+              {#if tagStore.byMod.has(mod.id)}
+                <TagLine id={mod.id} compact />
+              {:else}
+                <IconTag size={13} /> 标签
+              {/if}
+            </button>
+          {/if}
         </div>
       {/if}
     </div>
@@ -275,6 +289,9 @@
     right: 13px;
     bottom: 20px;
   }
+  .lm-modcard-foot .lm-badge { max-width: 52%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tags { min-width: 0; height: 24px; font-size: 12px; padding: 0 4px; border-radius: 4px; color: var(--lm-sub); }
+  .tags:hover { background: var(--lm-hover); color: var(--lm-accent); }
   .lm-card-actions {
     position: absolute;
     top: 8px;

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { currentTags } from "$lib/tagStore.svelte";
   import {
     api,
     type CategoryDto,
@@ -19,6 +20,7 @@
   import { pushEscHandler } from "$lib/esc";
   import {
     IconFolderOpen,
+    IconTag,
     IconTrash,
     IconPencil,
     IconPackage,
@@ -403,6 +405,7 @@
     const c = categories.find((x) => x.id === mod.category_id);
     return c ? c.name : "未分类";
   });
+  const tagStore = currentTags();
 </script>
 
 <div
@@ -498,6 +501,26 @@
             detail="恢复该目录或盘符后，Mod 才能再次启用。"
           />
         </div>
+      {/if}
+
+      {#if tagStore}
+        {@const tags = tagStore.byMod.get(mod.id)}
+        <section class="mod-tags">
+          <h3>
+            <span>标签</span>
+            <button class="lm-plain" type="button" onclick={() => tagStore.openEdit([mod])}>
+              <IconTag size={14} />
+              {tags?.length ? "编辑标签" : "添加标签"}
+            </button>
+          </h3>
+          {#if tags?.length}
+            <div class="tag-list">
+              {#each tags as tag (tag.id)}<span>{tag.name}</span>{/each}
+            </div>
+          {:else if tagStore.error}
+            <small>无法读取标签</small>
+          {/if}
+        </section>
       {/if}
 
       {#if mod.variants && mod.variants.length > 0}
@@ -704,6 +727,13 @@
 {/if}
 
 <style>
+  .mod-tags h3 { margin: -4px 0; }
+  .mod-tags button { height: 28px; padding-inline: 8px; margin-right: -8px; font-size: 12px; color: var(--lm-accent); }
+  .tag-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .tag-list span {
+    max-width: 100%; padding: 3px 8px; border-radius: 5px; background: var(--lm-hover);
+    font-size: 12px; color: var(--lm-text); overflow-wrap: anywhere;
+  }
   .lm-inspector.lm-overlay {
     max-width: 100%;
   }

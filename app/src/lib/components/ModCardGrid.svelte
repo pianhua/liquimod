@@ -1,5 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { currentTags } from "$lib/tagStore.svelte";
+  import { emptyConditions, type ModConditions } from "$lib/tags";
   import type { CategoryDto, ModDto } from "$lib/api";
   import {
     filterMods,
@@ -19,6 +21,7 @@
     sort = $bindable("recent"),
     query = $bindable(),
     enabledFilter = $bindable("all"),
+    conditions = $bindable(emptyConditions()),
     catLabelOf,
     gameRunning = false,
     mutationLocked = false,
@@ -34,6 +37,7 @@
     sort?: ModSort;
     query: string;
     enabledFilter: EnabledFilter;
+    conditions?: ModConditions;
     catLabelOf: (m: ModDto) => string;
     gameRunning?: boolean;
     mutationLocked?: boolean;
@@ -45,7 +49,8 @@
     onmenu?: (e: MouseEvent, m: ModDto) => void;
   } = $props();
 
-  let shown = $derived(sortMods(filterMods(mods, query, enabledFilter), sort));
+  const tagStore = currentTags();
+  let shown = $derived(sortMods(filterMods(mods, query, enabledFilter, conditions, tagStore?.byMod), sort));
   let locked = $derived(gameRunning || mutationLocked);
   let offlineCount = $derived(
     mods.filter((m) => m.storage_kind === "external" && m.source_available === false).length,
@@ -81,7 +86,8 @@
       />
     </div>
   {/if}
-  <ModFilterBar {mods} {shown} {sort} bind:query bind:enabledFilter onlocate={locateMod} />
+  <ModFilterBar {mods} {shown} {sort} bind:query bind:enabledFilter bind:conditions onlocate={locateMod}
+    onedittags={tagStore ? () => tagStore.openEdit(shown) : undefined} />
 
   <div class="lm-scroll lm-modscroll" bind:this={container}>
     {#if shown.length > 0}
@@ -116,6 +122,8 @@
             onclick={() => {
               query = "";
               enabledFilter = "all";
+              conditions = emptyConditions();
+              if (shown.length) void locateMod(shown[0].id);
             }}
           >清除筛选</button>
         {/if}

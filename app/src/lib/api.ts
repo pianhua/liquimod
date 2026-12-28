@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { readonly, writable } from "svelte/store";
 import { weaponTypeLabel } from "./elements";
+import { mockTagCatalog } from "./mockTags";
 
 export interface ConfigDto {
   active_game: string;
@@ -146,8 +147,22 @@ export interface ModIndexDto {
   character: string;
   category_id: number | null;
   enabled: boolean;
+  is_favorite?: boolean;
   storage_kind: "managed" | "external";
 }
+
+export interface ModTag {
+  id: number;
+  name: string;
+  mod_ids: number[];
+}
+
+export type TagTarget = Pick<ModDto, "id" | "name" | "installed_at">;
+export type TagEdit =
+  | { kind: "create"; name: string }
+  | { kind: "rename"; id: number; before: string; name: string }
+  | { kind: "delete"; id: number; before: string; mod_ids: number[] }
+  | { kind: "assign"; mods: TagTarget[]; add: number[]; remove: number[]; create: string[] };
 
 export interface StorageInfoDto {
   storage_root: string;
@@ -235,10 +250,12 @@ export type InstallResult =
   | { status: "installed"; mod_id: number; name: string; character: string; warnings: string[] }
   | { status: "needs_password" };
 
-export interface ImportContext {
+export interface LibraryIdentity {
   game: "hsr" | "genshin";
   library_root: string;
 }
+
+export type ImportContext = LibraryIdentity;
 
 export interface ImportCandidate {
   target: string;
@@ -667,6 +684,14 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         return structuredClone(mockMods.filter((m) => m.category_id === Number(args?.categoryId))) as T;
       case "list_all_mods":
         return structuredClone(mockMods) as T;
+      case "list_tags":
+      case "edit_tags": {
+        const context = args?.context as LibraryIdentity;
+        if (context.game !== mockConfig.active_game || context.library_root !== mockConfig.library_root) {
+          throw "游戏或仓库已切换，请重新打开标签";
+        }
+        return mockTagCatalog(context, args?.edit as TagEdit | undefined) as T;
+      }
       case "list_mod_index":
         return structuredClone(mockMods.map((m) => ({
           id: m.id,
@@ -674,6 +699,7 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
           character: (m as ModDto & { character?: string }).character ?? (m.path.includes("/Firefly/") ? "Firefly" : "Others"),
           category_id: m.category_id,
           enabled: m.enabled,
+          is_favorite: m.is_favorite ?? false,
           storage_kind: m.storage_kind ?? "managed",
         }))) as T;
       case "list_uncategorized_mods":
@@ -1047,6 +1073,8 @@ export const api = {
   listCategoryMods: (categoryId: number) => call<ModDto[]>("list_category_mods", { categoryId }),
   listAllMods: () => call<ModDto[]>("list_all_mods"),
   listModIndex: () => call<ModIndexDto[]>("list_mod_index"),
+  listTags: (context: LibraryIdentity) => call<ModTag[]>("list_tags", { context }),
+  editTags: (context: LibraryIdentity, edit: TagEdit) => call<ModTag[]>("edit_tags", { context, edit }),
   listUncategorizedMods: () => call<ModDto[]>("list_uncategorized_mods"),
   readLog: () => call<string>("read_log"),
   chooseGameExe: (path: string) => call<ConfigDto>("choose_game_exe", { path }),

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
+  import { currentTags } from "$lib/tagStore.svelte";
+  import { emptyConditions, type ModConditions } from "$lib/tags";
   import {
     api,
     isTauri,
@@ -57,6 +59,9 @@
     warnMultipleEnabled = true,
     gameRunning = false,
     query = $bindable(""),
+    enabledFilter = $bindable("all"),
+    conditions = $bindable(emptyConditions()),
+    onfavoritechange,
     onback,
     onconfigured,
     libraryRoot = "",
@@ -82,6 +87,9 @@
     warnMultipleEnabled?: boolean;
     gameRunning?: boolean;
     query?: string;
+    enabledFilter?: EnabledFilter;
+    conditions?: ModConditions;
+    onfavoritechange?: () => void;
     onback: () => void;
     onconfigured: () => void;
     libraryRoot?: string;
@@ -189,6 +197,8 @@
   function clearFilters() {
     query = "";
     enabledFilter = "all";
+    conditions = emptyConditions();
+    if (selectedMod) locateMod(selectedMod.id);
   }
 
   function handleEmptyImport(e: MouseEvent) {
@@ -259,7 +269,7 @@
   let singleUninstallOpen = $state(false);
   let batchUninstallOpen = $state(false);
   let confirmationKey = $state("");
-  let enabledFilter = $state<EnabledFilter>("all");
+  const tagStore = currentTags();
   let sort = $state<ModSort>("recent");
   let selectedModId = $state<number | null>(null);
   let detailWidth = $state(getInitialDetailWidth());
@@ -288,7 +298,7 @@
   });
   let effectiveWidth = $derived(Math.max(300, Math.min(maxDetailWidth, detailWidth)));
 
-  let shown = $derived(sortMods(filterMods(mods, query, enabledFilter), sort));
+  let shown = $derived(sortMods(filterMods(mods, query, enabledFilter, conditions, tagStore?.byMod), sort));
   let enabledCount = $derived(mods.filter((mod) => mod.enabled).length);
   let offlineCount = $derived(mods.filter(isExternalOffline).length);
   let checkedModList = $derived(mods.filter((m) => checkedModIds.has(m.id)));
@@ -329,6 +339,7 @@
   $effect(() => {
     void query;
     void enabledFilter;
+    void conditions;
     untrack(() => {
       if (selectedMod) void revealRow(selectedMod.id);
     });
@@ -738,7 +749,7 @@
       await api.uninstallMod(mod.id);
       mods = mods.filter((m) => m.id !== mod.id);
       if (selectedModId === mod.id) {
-        const remaining = filterMods(mods, "", enabledFilter);
+        const remaining = filterMods(mods, "", enabledFilter, conditions, tagStore?.byMod);
         selectedModId = remaining.length > 0 ? remaining[0].id : null;
         if (mods.length === 0) detailPaneOpen = false;
       }
@@ -772,7 +783,7 @@
       if (targetCategoryId !== categoryId) {
         mods = mods.filter((m) => m.id !== mod.id);
         if (selectedModId === mod.id) {
-          const remaining = filterMods(mods, "", enabledFilter);
+          const remaining = filterMods(mods, "", enabledFilter, conditions, tagStore?.byMod);
           selectedModId = remaining.length > 0 ? remaining[0].id : null;
           if (mods.length === 0) detailPaneOpen = false;
         }
@@ -844,9 +855,15 @@
             action: () => void toggleGroup(checkedModList, false),
           },
           {
+            id: "batch-tags",
+            label: "批量编辑标签…",
+            icon: "tag",
+            action: () => tagStore?.openEdit(checkedModList, hiddenSelectionCount),
+          },
+          {
             id: "batch-move",
             label: `批量移动到分类…`,
-            icon: "🏷️",
+            icon: "category",
             children: batchCategoryItems,
           },
           { id: "d1", label: "", divider: true },
@@ -918,6 +935,12 @@
           action: () => openModDir(mod),
         },
         {
+          id: "edit-tags",
+          label: "编辑标签…",
+          icon: "tag",
+          action: () => tagStore?.openEdit([mod]),
+        },
+        {
           id: "reassign",
           label: assetKind === "weapon" ? "重新分配武器…" : "重新分配角色…",
           icon: "detail",
@@ -929,7 +952,7 @@
         {
           id: "move",
           label: "移动到分类…",
-          icon: "tag",
+          icon: "category",
           children: categoryItems,
         },
         {
@@ -978,6 +1001,7 @@
       const next = await api.toggleFavoriteMod(mod.id);
       if (key !== currentKey()) return;
       mod.is_favorite = next;
+      onfavoritechange?.();
       toast(next ? `已将「${mod.name}」标为喜爱并置顶` : `已取消「${mod.name}」的喜爱`);
     } catch (e) {
       toastError(String(e));
@@ -1397,6 +1421,7 @@
           {sort}
           bind:query
           bind:enabledFilter
+          bind:conditions
           selectedId={selectedMod?.id}
           disabled={draggingModId !== null || !workspaceActive}
           onlocate={locateMod}
@@ -1541,6 +1566,7 @@
         destructiveLocked={gameRunning}
         onEnableAll={() => void toggleGroup(checkedModList, true)}
         onDisableAll={() => void toggleGroup(checkedModList, false)}
+        onEditTags={tagStore ? () => tagStore.openEdit(checkedModList, hiddenSelectionCount) : undefined}
         onMoveCategory={batchMoveCategory}
         onReassignCharacter={() => {
           if (checkedModList.length) reassignMods = checkedModList;
@@ -1727,7 +1753,7 @@
           const succeeded = new Set(succeededIds);
           mods = mods.filter((m) => !succeeded.has(m.id));
           if (selectedModId != null && succeeded.has(selectedModId)) {
-            const remaining = filterMods(mods, "", enabledFilter);
+            const remaining = filterMods(mods, "", enabledFilter, conditions, tagStore?.byMod);
             selectedModId = remaining.length > 0 ? remaining[0].id : null;
             if (mods.length === 0) detailPaneOpen = false;
           }

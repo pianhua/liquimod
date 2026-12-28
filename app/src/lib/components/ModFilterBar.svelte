@@ -2,6 +2,9 @@
   import type { ModDto } from "$lib/api";
   import { sortMods, type EnabledFilter, type ModSort } from "$lib/view";
   import EnabledFilterChips from "./EnabledFilterChips.svelte";
+  import TagFilter from "./TagFilter.svelte";
+  import ActiveFilters from "./ActiveFilters.svelte";
+  import { emptyConditions, type ModConditions } from "$lib/tags";
 
   let {
     mods,
@@ -9,6 +12,8 @@
     sort,
     query = $bindable(""),
     enabledFilter = $bindable("all"),
+    conditions = $bindable(emptyConditions()),
+    onedittags,
     selectedId,
     disabled = false,
     onlocate,
@@ -18,16 +23,19 @@
     sort: ModSort;
     query: string;
     enabledFilter: EnabledFilter;
+    conditions?: ModConditions;
+    onedittags?: () => void;
     selectedId?: number | null;
     disabled?: boolean;
     onlocate: (id: number) => void;
   } = $props();
 
   const shownEnabled = $derived(shown.filter((mod) => mod.enabled));
+  let filterMenu: ReturnType<typeof TagFilter>;
   const hiddenEnabledCount = $derived(mods.filter((mod) => mod.enabled).length - shownEnabled.length);
-  let last = $state<{ id: number; sort: ModSort; query: string; filter: EnabledFilter }>();
+  let last = $state.raw<{ id: number; sort: ModSort; query: string; filter: EnabledFilter; conditions: ModConditions }>();
   const locatedIndex = $derived.by(() => {
-    if (!last || last.sort !== sort || last.query !== query || last.filter !== enabledFilter) return -1;
+    if (!last || last.sort !== sort || last.query !== query || last.filter !== enabledFilter || last.conditions !== conditions) return -1;
     if (selectedId !== undefined && last.id !== selectedId) return -1;
     return shownEnabled.findIndex((mod) => mod.id === last?.id);
   });
@@ -41,18 +49,20 @@
       if (target) {
         query = "";
         enabledFilter = "all";
+        conditions = emptyConditions();
       }
     } else if (shownEnabled.length) {
       target = shownEnabled[(locatedIndex + 1) % shownEnabled.length];
     }
     if (!target) return;
-    last = { id: target.id, sort, query, filter: enabledFilter };
+    last = { id: target.id, sort, query, filter: enabledFilter, conditions };
     onlocate(target.id);
   }
 </script>
 
 <div class="lm-filters lm-mod-filters">
   <EnabledFilterChips bind:value={enabledFilter} />
+  <TagFilter bind:this={filterMenu} {mods} bind:conditions matched={shown.length} {disabled} {onedittags} />
   <div class="lm-mod-navigation">
     <small>{shown.length === mods.length ? `共 ${mods.length} 项` : `${shown.length} / ${mods.length}`}</small>
     {#if shownEnabled.length}
@@ -87,7 +97,8 @@
         title={`有 ${hiddenEnabledCount} 个已启用 Mod 不在当前结果中，点击清除筛选并定位`}
         onclick={() => locateEnabled(true)}
       >
-        筛选外 {hiddenEnabledCount} 项已启用
+        <span class="reveal-full">筛选外 {hiddenEnabledCount} 项已启用</span>
+        <span class="reveal-short">{hiddenEnabledCount} 项已启用</span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="m9 6 6 6-6 6" />
         </svg>
@@ -95,3 +106,12 @@
     {/if}
   </div>
 </div>
+<div class="summary">
+  <ActiveFilters bind:conditions onmore={() => filterMenu.toggle()} onempty={() => filterMenu.focusTrigger()}
+    onclear={() => { query = ""; enabledFilter = "all"; }} />
+</div>
+
+<style>
+  .summary { margin: 0 var(--lm-edge); flex: none; }
+  .summary:not(:empty) { padding-top: calc(var(--lm-gutter) - 4px); }
+</style>

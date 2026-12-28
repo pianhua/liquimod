@@ -4,6 +4,7 @@
     IconPower,
     IconPowerOff,
     IconTag,
+    IconFolderPlus,
     IconUser,
     IconTrash,
     IconClose,
@@ -23,6 +24,7 @@
     entityLabel = "角色",
     onEnableAll,
     onDisableAll,
+    onEditTags,
     onMoveCategory,
     onReassignCharacter,
     onRequestUninstall,
@@ -39,6 +41,7 @@
     entityLabel?: string;
     onEnableAll: () => void;
     onDisableAll: () => void;
+    onEditTags?: () => void;
     onMoveCategory: (categoryId: number | null) => void;
     onReassignCharacter: () => void;
     /** 所有入口共用父级确认弹窗，工具栏不直接执行卸载。 */
@@ -103,6 +106,18 @@
         <IconPowerOff size={16} />
         <span>禁用</span>
       </button>
+      {#if onEditTags}
+        <button
+          type="button"
+          class="lm-plain"
+          aria-label="批量编辑标签"
+          title="批量编辑标签"
+          onclick={onEditTags}
+        >
+          <IconTag size={16} />
+          <span>标签</span>
+        </button>
+      {/if}
       <button
         type="button"
         class="lm-plain"
@@ -113,7 +128,7 @@
         aria-expanded={showCategoryMenu}
         onclick={() => (showCategoryMenu = !showCategoryMenu)}
       >
-        <IconTag size={16} />
+        <IconFolderPlus size={16} />
         <span>分类</span>
       </button>
       <button
@@ -199,7 +214,7 @@
   }
   .lm-batch-count small { display: block; color: var(--lm-sub); font-size: 11px; }
   .lm-batch .lm-plain { padding: 0 8px; }
-  @container (max-width: 550px) {
+  @container (max-width: 618px) {
     .lm-batch .lm-plain { width: 34px; padding: 0; }
     .lm-plain span { display: none; }
   }

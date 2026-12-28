@@ -2,6 +2,7 @@
   import { fmtSize, fmtShortDate } from "$lib/modFormat";
   import type { CategoryDto, CharacterSummary, ModDto } from "$lib/api";
   import ModPreview from "./ModPreview.svelte";
+  import TagLine from "./TagLine.svelte";
   import Toggle from "./Toggle.svelte";
   import CategoryMenu from "./CategoryMenu.svelte";
   import {
@@ -257,8 +258,9 @@
               </small>
             {/if}
           </div>
-          <small title={`${fmtSize(mod.size_bytes)} · ${mod.file_count < 0 ? "—" : mod.file_count} 个文件`}>
-            {fmtSize(mod.size_bytes)} · {mod.file_count < 0 ? "—" : mod.file_count} 个文件 · {fmtShortDate(mod.installed_at)}
+          <small class="row-meta" title={`${fmtSize(mod.size_bytes)} · ${mod.file_count < 0 ? "—" : mod.file_count} 个文件`}>
+            <span>{fmtSize(mod.size_bytes)} · {mod.file_count < 0 ? "—" : mod.file_count} 个文件 · {fmtShortDate(mod.installed_at)}</span>
+            <TagLine id={mod.id} />
           </small>
           {#if mod.note}
             <small class="lm-rownote" title={`备注：${mod.note}`}>备注：{mod.note}</small>
@@ -381,6 +383,10 @@
 </div>
 
 <style>
+  .lm-rowtext > .row-meta { display: flex; align-items: center; }
+  .row-meta > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* 日期、文件数位数不同也从同一列起排标签，窄分栏按可用空间压缩。 */
+  .row-meta > span:first-child:not(:last-child) { flex: 0 0 min(164px, 56%); }
   .lm-row-confirm {
     flex: 1;
     display: flex;

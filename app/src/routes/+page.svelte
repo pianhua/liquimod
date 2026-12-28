@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
+  import { provideTags } from "$lib/tagStore.svelte";
+  import { emptyConditions } from "$lib/tags";
+  import TagDialog from "$lib/components/TagDialog.svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { open } from "@tauri-apps/plugin-dialog";
   import { listen } from "@tauri-apps/api/event";
@@ -72,6 +75,7 @@
   let weaponSort = $state<CharacterSortOption>("default");
   let compactLibrary = $state(false);
   let enabledFilter = $state<EnabledFilter>("all");
+  let conditions = $state.raw(emptyConditions());
   let showSettings = $state(false);
   let showDiagnostics = $state(false);
   let error = $state("");
@@ -94,9 +98,17 @@
   let charGridTitle = $derived(view.kind === "type" ? view.name : charCatName);
   let favCount = $derived(homeCharacters.filter((c) => c.is_favorite).length);
   let activeGame: "hsr" | "genshin" = $derived(config?.active_game === "genshin" ? "genshin" : "hsr");
+  const libraryIdentity = $derived(JSON.stringify([activeGame, config?.library_root]));
   provideLibrary({
-    get identity() { return JSON.stringify([activeGame, config?.library_root]); },
+    get identity() { return libraryIdentity; },
     get revision() { return indexRevision; },
+  });
+  const tagStore = provideTags();
+  $effect(() => {
+    // 仅切换仓库或索引刷新时重读，避免每次导航和保存偏好都重新传输标签。
+    void libraryIdentity;
+    void indexRevision;
+    untrack(() => void tagStore.sync(config ? { game: activeGame, library_root: config.library_root } : null));
   });
   let gameName = $derived(activeGame === "genshin" ? "原神" : "崩坏：星穹铁道");
   let weaponCategoryId = $derived(categories.find((c) => c.kind === "weapon")?.id ?? null);
@@ -435,6 +447,17 @@
 
   const viewSearchMemory = new Map<string, string>();
 
+  function resetModFilters() {
+    conditions = emptyConditions();
+    enabledFilter = "all";
+  }
+
+  const filterScope = $derived([libraryIdentity, viewKey(view)].join("|"));
+  $effect(() => {
+    void filterScope;
+    resetModFilters();
+  });
+
   $effect(() => {
     // 持续记录当前视图的搜索词
     viewSearchMemory.set(viewKey(view), query);
@@ -449,7 +472,10 @@
     viewSearchMemory.set(viewKey(view), query);
     view = v;
     viewMods = [];
-    if (initialQuery !== undefined) viewSearchMemory.set(viewKey(v), initialQuery);
+    if (initialQuery !== undefined) {
+      resetModFilters();
+      viewSearchMemory.set(viewKey(v), initialQuery);
+    }
     query = viewSearchMemory.get(viewKey(v)) ?? "";
     await refresh();
     await tick();
@@ -770,11 +796,10 @@
   }
 
   let batch = $state.raw<ImportBatch | null>(null);
-  let importIdentity = $derived(JSON.stringify([activeGame, config?.library_root]));
   let previousIdentity: string | undefined;
   $effect(() => {
-    if (previousIdentity && importIdentity !== previousIdentity) resetImports();
-    previousIdentity = importIdentity;
+    if (previousIdentity && libraryIdentity !== previousIdentity) resetImports();
+    previousIdentity = libraryIdentity;
   });
 
   function closeBatch() {
@@ -806,24 +831,24 @@
 
   function confirmBatch(entries: ReviewedInstall[]) {
     if (!batch || !entries.length || !canImport()) return;
-    const identity = importIdentity;
+    const identity = libraryIdentity;
     const context = batch.context;
     closeBatch();
-    void installReviewed(entries, context, () => identity === importIdentity, refreshLibrary);
+    void installReviewed(entries, context, () => identity === libraryIdentity, refreshLibrary);
   }
 
   async function selectSources(directory: boolean) {
     if (!canImport() || !requireTauri()) return;
     const target = installTarget;
     const origin = batch;
-    const identity = importIdentity;
+    const identity = libraryIdentity;
     try {
       const selected = await open({
         multiple: true, directory,
         title: directory ? "选择 Mod 文件夹" : "选择 Mod 压缩包",
         filters: directory ? undefined : [{ name: "Mod 压缩包", extensions: ["zip", "7z", "rar"] }],
       });
-      if (!selected || identity !== importIdentity || origin !== batch) return;
+      if (!selected || identity !== libraryIdentity || origin !== batch) return;
       routeImport(Array.isArray(selected) ? selected : [selected], target);
     } catch (e) {
       if (batch) batch.notice = String(e);
@@ -1161,9 +1186,15 @@
           action: () => openViewMod(mod),
         },
         {
+          id: "edit-tags",
+          label: "编辑标签…",
+          icon: "tag",
+          action: () => tagStore.openEdit([mod]),
+        },
+        {
           id: "move",
           label: "移动到分类…",
-          icon: "tag",
+          icon: "category",
           disabled: categoryItems.length === 0,
           reason: categoryItems.length === 0 ? "当前没有其他分类可移动" : undefined,
           children: categoryItems,
@@ -1542,6 +1573,9 @@
       {:else if view.kind === "character" && selectedCharacter}
         <CharacterDetail
           character={selectedCharacter}
+          bind:conditions
+          bind:enabledFilter
+          onfavoritechange={() => indexRevision++}
           initialScrollTop={scrollMem.get(viewKey(view))}
           workspaceActive={!showSettings && !showDiagnostics}
           {categories}
@@ -1563,6 +1597,9 @@
       {:else if view.kind === "weapon" && selectedWeapon && selectedWeaponAsCharacter}
         <CharacterDetail
           character={selectedWeaponAsCharacter}
+          bind:conditions
+          bind:enabledFilter
+          onfavoritechange={() => indexRevision++}
           initialScrollTop={scrollMem.get(viewKey(view))}
           workspaceActive={!showSettings && !showDiagnostics}
           {categories}
@@ -1622,6 +1659,7 @@
         </PageHeading>
         <ModCardGrid
           mods={viewMods}
+          bind:conditions
           {categories}
           {sort}
           bind:query
@@ -1708,6 +1746,12 @@
   onretry={loadModIndex}
   onnavigate={(v, filter) => void navigate(v, filter)}
 />
+
+{#if tagStore.dialog}
+  {#key tagStore.dialog}
+    <TagDialog store={tagStore} request={tagStore.dialog} />
+  {/key}
+{/if}
 
 {#if contextMenu}
   <ContextMenu

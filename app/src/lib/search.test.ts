@@ -73,6 +73,26 @@ describe("buildSearchResults", () => {
     }
   });
 
+  it("全局搜索支持标签并打开立绘、光锥和原神武器下的 Mod 详情", () => {
+    const tags = [{ id: 6, name: "Wallpaper", mod_ids: [10, 11] }];
+    const tagged = build({
+      query: " WALLpaper ", weapons, byMod: new Map([[10, tags], [11, tags]]),
+      mods: [{ ...mods[0], category_id: 1 }, { ...mods[1], character: "Verdict" }],
+    });
+    expect(tagged.map((row) => row.key)).toEqual(["mod:10", "mod:11"]);
+    expect(tagged[0].subtitle).toContain("Wallpaper");
+    expect(tagged[0].activation).toEqual({
+      kind: "navigate", view: { kind: "character", name: "Firefly", display: "流萤", categoryId: 1, categoryName: "光锥" },
+      filter: "夏日外观",
+    });
+    expect(tagged[1].activation).toEqual({
+      kind: "navigate", view: { kind: "weapon", name: "Verdict", display: "裁断", categoryId: 9, categoryName: "武器" },
+      filter: "场景天幕",
+    });
+    const portrait = build({ scope: "mod", categories: [{ ...categories[0], kind: "portrait", name: "立绘" }],
+      mods: [{ ...mods[0], category_id: 1 }] });
+    expect(portrait[0].activation).toMatchObject({ view: { kind: "character", categoryName: "立绘" } });
+  });
   it("Mod 结果携带所属角色或分类与筛选词", () => {
     const own = build({ query: "夏日", scope: "mod" });
     expect(own[0].title).toBe("夏日外观");

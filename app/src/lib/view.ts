@@ -1,4 +1,5 @@
 import type { ModDto } from "$lib/api";
+import { matchesConditions, type ModConditions, type TagIndex } from "./tags";
 
 export type View =
   | { kind: "home" } // 角色网格（虚拟「角色」大类）
@@ -62,13 +63,16 @@ export function filterMods(
   mods: ModDto[],
   query: string,
   enabledFilter: EnabledFilter = "all",
+  conditions?: ModConditions,
+  byMod?: TagIndex,
 ): ModDto[] {
   const q = query.trim().toLowerCase();
   return mods.filter((m) => {
     if (enabledFilter === "on" && !m.enabled) return false;
     if (enabledFilter === "off" && m.enabled) return false;
-    if (!q) return true;
-    return m.name.toLowerCase().includes(q);
+    const tags = byMod?.get(m.id) ?? [];
+    if (conditions && !matchesConditions(m, conditions, tags)) return false;
+    return !q || m.name.toLowerCase().includes(q) || tags.some((tag) => tag.name.toLowerCase().includes(q));
   });
 }
 
