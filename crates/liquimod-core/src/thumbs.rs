@@ -1,24 +1,55 @@
-//! Mod 预览图缩略：确定性缓存路径 thumbs/{id}.jpg，源新则重生。
+//! Mod 缩略图缓存。透明封面保留 PNG，普通图片使用 JPEG，源图更新时重建。
 
+use crate::safe_path::is_link as is_redirected;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 const IMAGE_EXTS: [&str; 7] = ["png", "jpg", "jpeg", "webp", "bmp", "gif", "avif"];
 const THUMB_LONG_EDGE: u32 = 384;
+const JPEG_SUFFIX: &str = ".lm2.jpg";
+const PNG_SUFFIX: &str = ".lm2.png";
+const CACHE_SUFFIXES: [&str; 3] = [JPEG_SUFFIX, PNG_SUFFIX, ".jpg"];
 
-// 缓存只能位于仓库自己的普通目录中。Windows Junction 和其他重解析点
-// 也可能将读写重定向到仓库外，不能只检查 is_dir()。
-fn is_redirected(metadata: &std::fs::Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
-        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
+/// 不放大小图。透明来源先预乘再缩小，避免透明区域的黑底混入边缘。
+fn thumbnail(img: image::DynamicImage) -> (image::DynamicImage, bool) {
+    let resize = img.width().max(img.height()) > THUMB_LONG_EDGE;
+    if !img.color().has_alpha() {
+        return (
+            if resize {
+                img.thumbnail(THUMB_LONG_EDGE, THUMB_LONG_EDGE)
+            } else {
+                img
+            },
+            false,
+        );
     }
-    #[cfg(not(windows))]
-    {
-        metadata.is_symlink()
+    let mut rgba = img.into_rgba8();
+    let transparent = rgba.pixels().any(|p| p[3] < 255);
+    if !resize {
+        return (rgba.into(), transparent);
     }
+    if transparent {
+        for pixel in rgba.pixels_mut() {
+            let alpha = u16::from(pixel[3]);
+            for channel in &mut pixel.0[..3] {
+                *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
+            }
+        }
+    }
+    let mut thumb = image::DynamicImage::from(rgba)
+        .thumbnail(THUMB_LONG_EDGE, THUMB_LONG_EDGE)
+        .into_rgba8();
+    if transparent {
+        for pixel in thumb.pixels_mut() {
+            let alpha = u16::from(pixel[3]);
+            if alpha != 0 && alpha != 255 {
+                for channel in &mut pixel.0[..3] {
+                    *channel = ((u16::from(*channel) * 255 + alpha / 2) / alpha).min(255) as u8;
+                }
+            }
+        }
+    }
+    (thumb.into(), transparent)
 }
 
 fn cache_dir(library_root: &Path) -> Option<PathBuf> {
@@ -110,50 +141,71 @@ pub fn ensure_thumbnail(
     let Some(thumb_dir) = cache_dir(library_root) else {
         return Ok(None);
     };
-    let dest = thumb_dir.join(format!("{mod_id}.jpg"));
-    match std::fs::symlink_metadata(&dest) {
-        Ok(m) if !m.is_file() || is_redirected(&m) => return Ok(None),
-        Ok(m) => {
-            if let (Ok(s), Ok(d)) = (
-                std::fs::metadata(&src).and_then(|m| m.modified()),
-                m.modified(),
-            ) {
-                if d >= s {
-                    return Ok(Some(dest));
+    // 旧版 jpg 已丢失透明度。只在看到原图并成功写入新缓存后再回收旧文件。
+    let jpeg = thumb_dir.join(format!("{mod_id}{JPEG_SUFFIX}"));
+    let png = thumb_dir.join(format!("{mod_id}{PNG_SUFFIX}"));
+    let source_time = std::fs::metadata(&src).and_then(|m| m.modified()).ok();
+    let mut fresh = None;
+    for path in [&jpeg, &png] {
+        match std::fs::symlink_metadata(path) {
+            Ok(m) if !m.is_file() || is_redirected(&m) => return Ok(None),
+            Ok(m) => {
+                if let (Some(s), Ok(d)) = (source_time, m.modified()) {
+                    if d >= s && m.len() > 0 && m.len() <= 1024 * 1024 {
+                        fresh = fresh.max(Some((d, path)));
+                    }
                 }
             }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e.into()),
+    }
+    if let Some((_, path)) = fresh {
+        return Ok(Some(path.to_owned()));
     }
     let img = match image::open(&src) {
         Ok(i) => i,
         Err(_) => return Ok(None), // 损坏图片不阻断列表
     };
-    let thumb = img.thumbnail(THUMB_LONG_EDGE, THUMB_LONG_EDGE);
-    let tmp = thumb_dir.join(format!("{mod_id}.jpg.{}.tmp", uuid::Uuid::new_v4()));
+    let (thumb, transparent) = thumbnail(img);
+    let (dest, other) = if transparent {
+        (png, jpeg)
+    } else {
+        (jpeg, png)
+    };
+    let tmp = thumb_dir.join(format!("{mod_id}.{}.tmp", uuid::Uuid::new_v4()));
     let file = std::fs::File::create_new(&tmp)?;
     let write_result = (|| -> std::io::Result<()> {
         use std::io::Write;
         let mut writer = std::io::BufWriter::new(file);
-        let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut writer, 80);
-        thumb
-            .to_rgb8()
-            .write_with_encoder(encoder)
-            .map_err(std::io::Error::other)?;
+        if transparent {
+            thumb
+                .write_with_encoder(image::codecs::png::PngEncoder::new(&mut writer))
+                .map_err(std::io::Error::other)?;
+        } else {
+            let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut writer, 80);
+            thumb
+                .into_rgb8()
+                .write_with_encoder(encoder)
+                .map_err(std::io::Error::other)?;
+        }
         writer.flush()
     })();
     if let Err(e) = write_result.and_then(|()| std::fs::rename(&tmp, &dest)) {
         remove_cache_file(&tmp);
         return Err(e.into());
     }
+    remove_cache_file(&other);
+    remove_cache_file(&thumb_dir.join(format!("{mod_id}.jpg")));
     Ok(Some(dest))
 }
 
 /// 删除缩略图缓存（mod 被移除时调用，防止 rowid 复用后串图）。不存在则静默。
 pub fn remove_thumbnail(library_root: &Path, mod_id: i64) {
     if let Some(dir) = cache_dir(library_root).filter(|_| mod_id > 0) {
-        remove_cache_file(&dir.join(format!("{mod_id}.jpg")));
+        for suffix in CACHE_SUFFIXES {
+            remove_cache_file(&dir.join(format!("{mod_id}{suffix}")));
+        }
     }
 }
 
@@ -168,7 +220,11 @@ pub fn gc_thumbnails(library_root: &Path, valid_ids: &HashSet<i64>) {
     };
     for entry in entries.flatten() {
         let name = entry.file_name();
-        let Some(stem) = name.to_str().and_then(|s| s.strip_suffix(".jpg")) else {
+        let Some(stem) = name.to_str().and_then(|s| {
+            CACHE_SUFFIXES
+                .iter()
+                .find_map(|suffix| s.strip_suffix(suffix))
+        }) else {
             continue;
         };
         // 只清理本模块生成的正整数编号，保留 02.jpg、+2.jpg 等其他文件。
@@ -184,6 +240,70 @@ pub fn gc_thumbnails(library_root: &Path, valid_ids: &HashSet<i64>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transparent_preview_replaces_legacy_cache_and_switches_back_to_jpeg() {
+        let lib = tempfile::tempdir().unwrap();
+        let source = tempfile::tempdir().unwrap();
+        let dir = lib.path().join("thumbs");
+        std::fs::create_dir(&dir).unwrap();
+        let original = source.path().join("preview.png");
+        let mut image = image::RgbaImage::from_pixel(8, 8, image::Rgba([29, 96, 140, 255]));
+        image.put_pixel(0, 0, image::Rgba([0, 0, 0, 0]));
+        image.put_pixel(1, 0, image::Rgba([29, 96, 140, 100]));
+        image.save(&original).unwrap();
+        let legacy = dir.join("2.jpg");
+        std::fs::write(&legacy, b"legacy opaque cache").unwrap();
+        let unrelated = dir.join("2.png");
+        std::fs::write(&unrelated, b"unrelated").unwrap();
+        let get = || {
+            ensure_thumbnail(lib.path(), source.path(), 2, None)
+                .unwrap()
+                .unwrap()
+        };
+        let path = get();
+        assert!(path.ends_with("2.lm2.png"));
+        assert!(!legacy.exists());
+        let thumb = image::open(&path).unwrap().to_rgba8();
+        assert_eq!(thumb.dimensions(), (8, 8));
+        assert_eq!(thumb.get_pixel(0, 0)[3], 0);
+        assert_eq!(thumb.get_pixel(1, 0)[3], 100);
+        assert_eq!(path, get());
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([10, 200, 233, 255]))
+            .save(&original)
+            .unwrap();
+        let opaque = get();
+        assert!(opaque.ends_with("2.lm2.jpg"));
+        assert!(!path.exists());
+        assert!(!image::open(&opaque).unwrap().color().has_alpha());
+        gc_thumbnails(lib.path(), &HashSet::new());
+        assert!(!opaque.exists());
+        assert_eq!(std::fs::read(unrelated).unwrap(), b"unrelated");
+    }
+
+    #[test]
+    fn downsampling_does_not_mix_black_transparent_pixels_into_the_edge() {
+        let image = image::RgbaImage::from_fn(THUMB_LONG_EDGE * 2, 2, |x, _| {
+            if x % 2 == 0 {
+                image::Rgba([0, 0, 0, 0])
+            } else {
+                image::Rgba([255, 200, 10, 255])
+            }
+        });
+        let (small, transparent) = thumbnail(image.into());
+        assert!(transparent);
+        let rgba = small.to_rgba8();
+        assert_eq!(rgba.dimensions(), (THUMB_LONG_EDGE, 1));
+        let edge = rgba.get_pixel(0, 0);
+        assert!((127..=128).contains(&edge[3]));
+        assert!(edge[0] >= 254 && edge[1] >= 198);
+    }
 
     #[test]
     fn remove_thumbnail_deletes_cache_and_tolerates_missing() {
@@ -313,7 +433,7 @@ mod tests {
         let source = tempfile::tempdir().unwrap();
         let dir = lib.path().join("thumbs");
         std::fs::create_dir(&dir).unwrap();
-        let dest = dir.join("1.jpg");
+        let dest = dir.join("1.lm2.jpg");
         std::fs::write(&dest, b"previous").unwrap();
         let file = std::fs::OpenOptions::new().write(true).open(&dest).unwrap();
         file.set_modified(std::time::UNIX_EPOCH).unwrap();
@@ -372,7 +492,7 @@ mod tests {
         let t1 = ensure_thumbnail(lib_dir.path(), mod_dir.path(), 7, None)
             .unwrap()
             .unwrap();
-        assert!(t1.ends_with("7.jpg"));
+        assert!(t1.ends_with("7.lm2.jpg"));
         let thumb = image::open(&t1).unwrap();
         assert_eq!(thumb.width(), 384);
         let mtime1 = std::fs::metadata(&t1).unwrap().modified().unwrap();

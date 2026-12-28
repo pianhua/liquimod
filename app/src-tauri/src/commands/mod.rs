@@ -811,8 +811,13 @@ pub fn thumb_data_url(
         .ok()
         .flatten()?;
     let bytes = std::fs::read(path).ok()?;
+    let mime = match image::guess_format(&bytes).ok()? {
+        image::ImageFormat::Png => "image/png",
+        image::ImageFormat::Jpeg => "image/jpeg",
+        _ => return None,
+    };
     Some(format!(
-        "data:image/jpeg;base64,{}",
+        "data:{mime};base64,{}",
         base64::engine::general_purpose::STANDARD.encode(bytes)
     ))
 }
@@ -1584,6 +1589,21 @@ mod tests {
         let lib = liquimod_core::library::Library::init(dir.path()).unwrap();
         let pid = lib.db.save_preset("p", &[]).unwrap();
         assert!(crate::commands::apply_preset_by_id(&lib, None, pid).is_err());
+    }
+
+    #[test]
+    fn preview_data_url_uses_the_encoded_format() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let data_url = |alpha| {
+            image::RgbaImage::from_pixel(8, 8, image::Rgba([12, 34, 56, alpha]))
+                .save(dir.path().join("preview.png"))
+                .unwrap();
+            crate::commands::thumb_data_url(root.path(), dir.path(), i64::from(alpha) + 1, None)
+                .unwrap()
+        };
+        assert!(data_url(90).starts_with("data:image/png;base64,iVBOR"));
+        assert!(data_url(255).starts_with("data:image/jpeg;base64,/9j/"));
     }
 
     #[test]
