@@ -28,7 +28,8 @@ pub async fn launch_game(
     let _launch_guard =
         LaunchExclusiveGuard::try_acquire(state.inner(), "已有模组启动任务正在进行，请稍候")?;
     let refresh = std::sync::Arc::clone(&state.refresh);
-    let (game_path, work_mode, delay_ms, data_root, game_id) = {
+    ensure_game_stopped(state.inner(), "以模组模式启动游戏")?;
+    let (game_path, work_mode, delay_ms, data_root, game_id, pin, process_names) = {
         let config = lock_mutex(&state.config, "config")?;
         let game_path = config
             .game_exe
@@ -44,14 +45,19 @@ pub async fn launch_game(
             config.injection_delay_ms,
             config.data_root(),
             config.active_game.clone(),
+            current_launch_pin(&config)?,
+            configured_game_process_names(&config),
         )
     };
-    let pin = lock_mutex(&state.config, "config").and_then(|config| current_launch_pin(&config))?;
     let Some(helper) = refresh_helper_path() else {
         return Err("未找到刷新 helper，无法启动注入游戏".to_string());
     };
 
     let task_result = tauri::async_runtime::spawn_blocking(move || {
+        let process_refs: Vec<&str> = process_names.iter().map(String::as_str).collect();
+        if is_game_running(&process_refs) {
+            return Err("检测到游戏已运行，请退出游戏后再以模组模式启动".to_string());
+        }
         // 普通权限 UI 先准备并同步托管运行时；提权 helper 只从钉扎 data-root
         // 解析运行时路径并执行 Hook 生命周期，不再在 helper 中接受任意 DLL 路径。
         let game = games::adapter(&game_id);
@@ -106,6 +112,7 @@ pub async fn launch_game(
 pub fn launch_game_native(
     state: tauri::State<AppState>,
 ) -> Result<liquimod_core::launcher::LaunchResult, String> {
+    let _launch_guard = LaunchExclusiveGuard::acquire(state.inner(), "原版启动游戏")?;
     let game_exe = lock_mutex(&state.config, "config")?.game_exe.clone();
     let Some(game_path) = game_exe else {
         return Err("未配置游戏主程序路径，请在设置中配置或点击自动探测".to_string());
@@ -117,6 +124,7 @@ pub fn launch_game_native(
 pub fn launch_official_launcher(
     state: tauri::State<AppState>,
 ) -> Result<liquimod_core::launcher::LaunchResult, String> {
+    let _launch_guard = LaunchExclusiveGuard::acquire(state.inner(), "打开官方启动器")?;
     let (game_exe, game_id) = {
         let config = lock_mutex(&state.config, "config")?;
         (config.game_exe.clone(), config.active_game.clone())

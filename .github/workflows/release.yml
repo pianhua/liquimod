@@ -62,65 +62,103 @@ jobs:
       - name: Rust Tests
         run: cargo test --locked --workspace
 
-      - name: Build LiquiMod App Release
-        run: cargo build --locked --release --features tauri/custom-protocol --manifest-path app/src-tauri/Cargo.toml
-
-      - name: Build NSIS Installer
-        working-directory: app
-        run: npx --no-install tauri build --bundles nsis
-
-      - name: Assemble Release Package
+      - name: Build and Assemble Windows Packages
         shell: pwsh
+        run: ./scripts/build_package.ps1 -SkipFrontend -OutputRoot dist-staging/release
+
+      - name: Verify Upgrade from 0.1.0-beta.4
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $packageDir = "dist/LiquiMod-Windows-x64"
-          New-Item -ItemType Directory -Force -Path $packageDir | Out-Null
-          Copy-Item -Path "target/release/XXMI Launcher.exe" -Destination $packageDir
-          Copy-Item -Path "target/release/liquimod-refresh-helper.exe" -Destination $packageDir
-          Copy-Item -Path "README.md" -Destination $packageDir
-          Copy-Item -Path "LICENSE" -Destination $packageDir
-          Copy-Item -Path "assets/builtin-core/Packages" -Destination "$packageDir/Packages" -Recurse -Force
-          $required = @(
-            "$packageDir/XXMI Launcher.exe",
-            "$packageDir/liquimod-refresh-helper.exe",
-            "$packageDir/README.md",
-            "$packageDir/LICENSE",
-            "$packageDir/Packages/SRMI/Manifest.json",
-            "$packageDir/Packages/XXMI/Manifest.json",
-            "$packageDir/Packages/GIMI/Manifest.json",
-            "$packageDir/Packages/GIMI/d3dx.ini",
-            "$packageDir/Packages/GIMI/Core/GIMI/main.ini"
-          )
-          foreach ($path in $required) {
-            if (-not (Test-Path $path)) { throw "Missing release package file: $path" }
+          $previous = Join-Path $env:RUNNER_TEMP "liquimod-beta4"
+          gh release download v0.1.0-beta.4 --repo "${{ github.repository }}" --dir $previous --pattern "LiquiMod-Windows-x64-setup.exe*"
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download the previous Windows installer." }
+          $old = Join-Path $previous "LiquiMod-Windows-x64-setup.exe"
+          $new = Resolve-Path "dist-staging/release/LiquiMod-Windows-x64-setup.exe"
+          foreach ($installer in @($old, $new.Path)) {
+            $expected = ((Get-Content -LiteralPath "$installer.sha256" -Raw).Trim() -split "\s+")[0]
+            if ((Get-FileHash -LiteralPath $installer).Hash -ne $expected) {
+              throw "Installer SHA256 mismatch: $installer"
+            }
           }
-          Compress-Archive -Path "$packageDir/*" -DestinationPath "LiquiMod-Windows-x64.zip" -Force
-          $hash = (Get-FileHash -Path "LiquiMod-Windows-x64.zip" -Algorithm SHA256).Hash
-          "$hash  LiquiMod-Windows-x64.zip" | Out-File -FilePath "LiquiMod-Windows-x64.zip.sha256" -Encoding utf8
-          $installer = Get-ChildItem -Path "target", "app/src-tauri/target" -Filter "*-setup.exe" -File -Recurse -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-          if (-not $installer) { throw "NSIS installer was not produced" }
-          Copy-Item $installer.FullName -Destination "LiquiMod-Windows-x64-setup.exe" -Force
-          $installerHash = (Get-FileHash -Path "LiquiMod-Windows-x64-setup.exe" -Algorithm SHA256).Hash
-          "$installerHash  LiquiMod-Windows-x64-setup.exe" | Out-File -FilePath "LiquiMod-Windows-x64-setup.exe.sha256" -Encoding utf8
+          # Tauri stamps the installed binary with its bundle type. Compare against
+          # the executable in the installer so the portable bundle stays independent.
+          $payload = Join-Path $env:RUNNER_TEMP "liquimod-installer-payload"
+          $sevenZip = Join-Path $env:ProgramFiles "7-Zip/7z.exe"
+          if (-not (Test-Path -LiteralPath $sevenZip -PathType Leaf)) {
+            $sevenZip = (Get-Command 7z -CommandType Application).Source
+          }
+          & $sevenZip x -y $new.Path "-o$payload" "XXMI Launcher.exe"
+          $expectedApp = Join-Path $payload "XXMI Launcher.exe"
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $expectedApp -PathType Leaf)) {
+            throw "Unable to read the candidate executable from the installer."
+          }
+          $installed = Join-Path $env:RUNNER_TEMP "liquimod-upgrade-test"
+          # NSIS requires the unquoted /D argument at the end of the command line.
+          $first = Start-Process -FilePath $old -ArgumentList "/S /D=$installed" -Wait -PassThru
+          $app = Join-Path $installed "XXMI Launcher.exe"
+          if ($first.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $app -PathType Leaf)) {
+            throw "Previous installer failed: $($first.ExitCode)"
+          }
+          $oldAppHash = (Get-FileHash -LiteralPath $app).Hash
+          $configDir = Join-Path $installed "config"
+          $library = Join-Path $installed "Library"
+          New-Item -ItemType Directory -Path $configDir, $library -Force | Out-Null
+          $configFile = Join-Path $configDir "config.json"
+          $markerFile = Join-Path $library "upgrade-test-marker.txt"
+          @{ theme = "dark"; library_root = $library } | ConvertTo-Json | Set-Content -LiteralPath $configFile
+          "retain during upgrade" | Set-Content -LiteralPath $markerFile
+          $configHash = (Get-FileHash -LiteralPath $configFile).Hash
+          $markerHash = (Get-FileHash -LiteralPath $markerFile).Hash
+          $upgrade = Start-Process -FilePath $new.Path -ArgumentList "/S /D=$installed" -Wait -PassThru
+          if ($upgrade.ExitCode -ne 0 -or (Get-FileHash -LiteralPath $app).Hash -eq $oldAppHash) {
+            throw "Candidate installer failed to replace the application: $($upgrade.ExitCode)"
+          }
+          if ((Get-FileHash -LiteralPath $app).Hash -ne (Get-FileHash -LiteralPath $expectedApp).Hash) {
+            throw "Installed application differs from the executable in the candidate installer."
+          }
+          if ((Get-FileHash -LiteralPath $configFile).Hash -ne $configHash -or
+              (Get-FileHash -LiteralPath $markerFile).Hash -ne $markerHash) {
+            throw "Installer upgrade altered preserved settings or library data."
+          }
+          foreach ($file in @("liquimod-refresh-helper.exe", "Packages/SRMI/Manifest.json", "Packages/GIMI/Manifest.json", "Packages/XXMI/Manifest.json")) {
+            if (-not (Test-Path -LiteralPath (Join-Path $installed $file) -PathType Leaf)) {
+              throw "Installed package missing $file."
+            }
+          }
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: LiquiMod-Windows-x64
           path: |
-            LiquiMod-Windows-x64.zip
-            LiquiMod-Windows-x64.zip.sha256
-            LiquiMod-Windows-x64-setup.exe
-            LiquiMod-Windows-x64-setup.exe.sha256
+            dist-staging/release/LiquiMod-Windows-x64.zip
+            dist-staging/release/LiquiMod-Windows-x64.zip.sha256
+            dist-staging/release/LiquiMod-Windows-x64-setup.exe
+            dist-staging/release/LiquiMod-Windows-x64-setup.exe.sha256
           retention-days: 14
+
+      - name: Extract Release Notes
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $heading = '## \[' + [regex]::Escape($version) + '\][^\r\n]*\r?\n'
+          $notes = [regex]::Match((Get-Content -LiteralPath CHANGELOG.md -Raw), "(?ms)^$heading(.*?)(?=^## \[|\z)")
+          if (-not $notes.Success -or -not $notes.Groups[1].Value.Trim()) {
+            throw "Missing release notes for $version."
+          }
+          $notes.Groups[1].Value.Trim() | Set-Content -LiteralPath dist-staging/release/RELEASE_NOTES.md -Encoding utf8
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            LiquiMod-Windows-x64.zip
-            LiquiMod-Windows-x64.zip.sha256
-            LiquiMod-Windows-x64-setup.exe
-            LiquiMod-Windows-x64-setup.exe.sha256
+            dist-staging/release/LiquiMod-Windows-x64.zip
+            dist-staging/release/LiquiMod-Windows-x64.zip.sha256
+            dist-staging/release/LiquiMod-Windows-x64-setup.exe
+            dist-staging/release/LiquiMod-Windows-x64-setup.exe.sha256
           prerelease: ${{ contains(github.ref_name, '-') }}
-          generate_release_notes: true
+          body_path: dist-staging/release/RELEASE_NOTES.md

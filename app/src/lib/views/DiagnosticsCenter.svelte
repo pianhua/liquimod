@@ -230,7 +230,7 @@
   function configurationTarget(id: string): "storage" | "runtime" | "components" | null {
     if (id === "library") return "storage";
     if (id === "mods_dir") return "runtime";
-    if (["gimi_core", "srmi_core"].includes(id)) return "components";
+    if (["gimi_core", "srmi_core", "xxmi_core"].includes(id)) return "components";
     return null;
   }
 

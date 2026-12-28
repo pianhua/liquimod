@@ -38,9 +38,26 @@ impl Database {
     }
 
     pub fn checkpoint(&self) -> Result<()> {
-        self.conn
-            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+        let busy: i64 = self
+            .conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE);", [], |row| row.get(0))?;
+        if busy != 0 {
+            return Err(std::io::Error::other("SQLite checkpoint busy; retry migration").into());
+        }
         Ok(())
+    }
+
+    /// Compare revisions from the same connection to detect local and external writes.
+    pub fn migration_revision(&self) -> Result<(u64, i64)> {
+        let external_changes = self
+            .conn
+            .query_row("PRAGMA data_version;", [], |row| row.get(0))?;
+        Ok((self.conn.total_changes(), external_changes))
+    }
+
+    pub(crate) fn verify_file(path: &Path) -> Result<()> {
+        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        Self { conn }.verify_integrity()
     }
 
     pub fn verify_integrity(&self) -> Result<()> {

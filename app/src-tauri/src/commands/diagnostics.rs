@@ -144,7 +144,10 @@ pub struct RepairDeploymentResultDto {
 fn collect_diagnostic_status(
     config: &crate::config::Config,
     library: &Library,
-) -> DiagnosticStatusDto {
+) -> Result<DiagnosticStatusDto, String> {
+    if config.library_root != library.layout.root {
+        return Err("当前 Mod 仓库正在切换，请重试。".to_owned());
+    }
     let helper_ready = refresh_helper_path().is_some();
     let mods_dir = config
         .mods_dir
@@ -174,7 +177,7 @@ fn collect_diagnostic_status(
         }
     }
 
-    DiagnosticStatusDto {
+    Ok(DiagnosticStatusDto {
         helper_ready,
         game_configured: config
             .game_exe
@@ -187,7 +190,7 @@ fn collect_diagnostic_status(
         filesystem,
         deploy_strategy,
         defender_command: liquimod_core::diagnostics::defender_exclusion_command(&exclusion_paths),
-    }
+    })
 }
 
 fn conflict_report_dtos(conflicts: Vec<liquimod_core::d3d::ModConflict>) -> Vec<ConflictReportDto> {
@@ -442,7 +445,7 @@ pub async fn get_diagnostic_status(
     let library = std::sync::Arc::clone(&state.library);
     tauri::async_runtime::spawn_blocking(move || {
         let lib = lock_mutex(&library, "library")?;
-        Ok(collect_diagnostic_status(&config, &lib))
+        collect_diagnostic_status(&config, &lib)
     })
     .await
     .map_err(|error| format!("诊断任务失败：{error}"))?
@@ -457,10 +460,7 @@ pub async fn get_settings_status(
     let library = std::sync::Arc::clone(&state.library);
     tauri::async_runtime::spawn_blocking(move || {
         let lib = lock_mutex(&library, "library")?;
-        if config.library_root != lib.layout.root {
-            return Err("当前 Mod 仓库正在切换，请重试。".to_owned());
-        }
-        let environment = collect_diagnostic_status(&config, &lib);
+        let environment = collect_diagnostic_status(&config, &lib)?;
         let pending = lib.db.pending_ops().map_err(|error| error.to_string())?;
         let (deployment, _) = collect_mod_diagnostics(&config, &lib, &environment, pending.len())?;
         let junction_supported = config.mods_dir.as_ref().is_some_and(|path| {
@@ -496,7 +496,7 @@ pub async fn get_diagnostics_center(
     let library = std::sync::Arc::clone(&state.library);
     tauri::async_runtime::spawn_blocking(move || {
         let lib = lock_mutex(&library, "library")?;
-        let environment = collect_diagnostic_status(&config, &lib);
+        let environment = collect_diagnostic_status(&config, &lib)?;
         let pending_operations = collect_pending_operations(&lib)?;
         let (deployment, mods) =
             collect_mod_diagnostics(&config, &lib, &environment, pending_operations.len())?;
@@ -523,15 +523,24 @@ pub async fn get_diagnostics_center(
 pub async fn repair_deployment(
     state: tauri::State<'_, AppState>,
 ) -> Result<RepairDeploymentResultDto, String> {
-    ensure_game_stopped(state.inner(), "修复 Mod 部署").map_err(|e| e.to_string())?;
+    ensure_game_stopped(state.inner(), "修复 Mod 部署")?;
+    let _launch_guard = LaunchExclusiveGuard::acquire(state.inner(), "修复 Mod 部署")?;
     let library = std::sync::Arc::clone(&state.library);
     let config = std::sync::Arc::clone(&state.config);
     tauri::async_runtime::spawn_blocking(move || {
-        let mods_dir = lock_mutex(&config, "config")?
-            .mods_dir
-            .clone()
-            .ok_or_else(|| "未配置 3Dmigoto Mods 目录，无法修复部署".to_string())?;
+        let (mods_dir, process_names) = {
+            let config = lock_mutex(&config, "config")?;
+            let mods_dir = config
+                .mods_dir
+                .clone()
+                .ok_or_else(|| "未配置 3Dmigoto Mods 目录，无法修复部署".to_string())?;
+            (mods_dir, configured_game_process_names(&config))
+        };
         let lib = lock_mutex(&library, "library")?;
+        let process_refs: Vec<&str> = process_names.iter().map(String::as_str).collect();
+        if is_game_running(&process_refs) {
+            return Err("检测到游戏已运行，请退出游戏后再修复 Mod 部署".to_string());
+        }
         let deployer = Deployer::new(&lib, &mods_dir);
         let before = deployer
             .inspect_status()

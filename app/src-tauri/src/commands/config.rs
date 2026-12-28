@@ -195,6 +195,7 @@ pub fn choose_mods_dir(
     state: tauri::State<AppState>,
     path: String,
 ) -> Result<ConfigDto, String> {
+    let _launch_guard = LaunchExclusiveGuard::acquire(state.inner(), "更改 Mods 目录")?;
     let dto = {
         let mut config = lock_mutex(&state.config, "config")?;
         let dto = set_mods_dir(&mut config, PathBuf::from(path))?;
@@ -427,22 +428,38 @@ async fn migrate_storage_inner(
             .mods_dir
             .as_deref()
             .and_then(Path::parent)
-            .is_some_and(|parent| parent == old_managed_migoto);
+            .is_some_and(|parent| {
+                normalized_for_compare(parent) == normalized_for_compare(&old_managed_migoto)
+            });
 
-        let report = {
-            let library_guard = lock_mutex(&library, "library")?;
-            liquimod_core::storage::migrate_library(&library_guard, &target_root)
+        if managed_migoto {
+            liquimod_core::storage::validate_managed_copy_target(
+                &old_managed_migoto,
+                &target_root.join("3DMigoto"),
+            )
+            .map_err(|e| format!("3DMigoto 迁移失败：{e}"))?;
         }
-        .map_err(|e| format!("仓库迁移失败：{e}"))?;
+        let (report, source_changes) = {
+            let library_guard = lock_mutex(&library, "library")?;
+            let source_changes = library_guard
+                .db
+                .migration_revision()
+                .map_err(|e| format!("读取原仓库版本失败：{e}"))?;
+            let report = liquimod_core::storage::migrate_library(&library_guard, &target_root)
+                .map_err(|e| format!("仓库迁移失败：{e}"))?;
+            (report, source_changes)
+        };
         let created_library_root = report.library_root.clone();
+        // Use the same canonical data root for the library and the runtime. Windows
+        // may spell the same chosen path as C:\... and \\?\C:\... respectively.
+        let target_root = report
+            .library_root
+            .parent()
+            .ok_or_else(|| "目标仓库缺少数据根目录".to_string())?
+            .to_path_buf();
         let new_managed_migoto = target_root.join("3DMigoto");
-        let new_migoto_owned = managed_migoto
-            && (!new_managed_migoto.exists()
-                || (new_managed_migoto.is_dir()
-                    && std::fs::read_dir(&new_managed_migoto)
-                        .map(|mut entries| entries.next().is_none())
-                        .unwrap_or(false)));
-        let cleanup_created = || {
+        let mut new_migoto_owned = false;
+        let cleanup_created = |new_migoto_owned| {
             let _ = std::fs::remove_dir_all(&created_library_root);
             if new_migoto_owned {
                 let _ = std::fs::remove_dir_all(&new_managed_migoto);
@@ -451,11 +468,14 @@ async fn migrate_storage_inner(
 
         let prepared = (|| -> Result<(Library, Config), String> {
             if managed_migoto {
+                let destination_was_absent = !new_managed_migoto.exists();
+                let source_exists = old_managed_migoto.is_dir();
                 liquimod_core::storage::copy_managed_directory(
                     &old_managed_migoto,
                     &new_managed_migoto,
                 )
                 .map_err(|error| format!("3DMigoto 迁移失败：{error}"))?;
+                new_migoto_owned = source_exists || destination_was_absent;
                 liquimod_core::migoto_sync::init_migoto_workspace_for(
                     &new_managed_migoto,
                     game.core_package_name(),
@@ -469,7 +489,7 @@ async fn migrate_storage_inner(
                 .verify_integrity()
                 .map_err(|e| format!("迁移后的数据库校验失败：{e}"))?;
             let mut next_config = old_config.clone();
-            next_config.previous_library_root = Some(old_library_root);
+            next_config.previous_library_root = Some(old_library_root.clone());
             next_config.library_root = report.library_root.clone();
             next_config.storage_migrated = true;
             if managed_migoto {
@@ -481,16 +501,33 @@ async fn migrate_storage_inner(
         let (new_library, prepared_config) = match prepared {
             Ok(value) => value,
             Err(error) => {
-                cleanup_created();
+                cleanup_created(new_migoto_owned);
                 return Err(error);
             }
         };
+        let process_names = configured_game_process_names(&old_config);
+        let process_refs: Vec<&str> = process_names.iter().map(String::as_str).collect();
 
         let commit = (|| -> Result<Config, String> {
+            if is_game_running(&process_refs) {
+                return Err("检测到游戏已运行，仓库未切换，请退出游戏后重试".to_string());
+            }
             let mut guard = lock_mutex(&config, "config")?;
             let mut merged = guard.clone();
-            if merged.active_game != game_id {
-                return Err("迁移期间游戏配置发生变化，请重试".to_string());
+            if merged.active_game != game_id
+                || merged.library_root != old_library_root
+                || merged.mods_dir != old_config.mods_dir
+            {
+                return Err("迁移期间仓库或游戏配置发生变化，请重试".to_string());
+            }
+            let mut library_guard = lock_mutex(&library, "library")?;
+            if library_guard
+                .db
+                .migration_revision()
+                .map_err(|e| format!("检查原仓库版本失败：{e}"))?
+                != source_changes
+            {
+                return Err("复制后原仓库发生变化，原数据已保留，请重试".to_string());
             }
             merged.previous_library_root = prepared_config.previous_library_root.clone();
             merged.library_root = prepared_config.library_root.clone();
@@ -503,13 +540,13 @@ async fn migrate_storage_inner(
                 .save_to(&config_path)
                 .map_err(|error| format!("保存新存储配置失败：{error}"))?;
             *guard = merged.clone();
+            *library_guard = new_library;
             Ok(merged)
         })();
         let next_config = match commit {
             Ok(config) => config,
             Err(error) => {
-                drop(new_library);
-                cleanup_created();
+                cleanup_created(new_migoto_owned);
                 return Err(error);
             }
         };
@@ -518,8 +555,6 @@ async fn migrate_storage_inner(
             tracing::warn!("seed bundled packages after storage migration failed: {error}");
         }
         let deployment_warning = {
-            let mut library_guard = lock_mutex(&library, "library")?;
-            *library_guard = new_library;
             let asset_root = next_config.data_root().join("GameAssets");
             if let Err(error) = std::fs::create_dir_all(&asset_root) {
                 tracing::warn!(
@@ -528,12 +563,17 @@ async fn migrate_storage_inner(
             }
             liquimod_core::games::set_asset_root_for(&next_config.active_game, asset_root);
             games::adapter(&next_config.active_game).reload();
-            next_config.mods_dir.as_deref().and_then(|mods_dir| {
-                Deployer::new(&library_guard, mods_dir)
-                    .reconcile()
-                    .err()
-                    .map(|e| format!("仓库已迁移，但部署对账需要稍后重试：{e}"))
-            })
+            if is_game_running(&process_refs) {
+                Some("检测到游戏已运行，仓库已迁移，请退出游戏后修复部署。".to_string())
+            } else {
+                let library_guard = lock_mutex(&library, "library")?;
+                next_config.mods_dir.as_deref().and_then(|mods_dir| {
+                    Deployer::new(&library_guard, mods_dir)
+                        .reconcile()
+                        .err()
+                        .map(|e| format!("仓库已迁移，但部署对账需要稍后重试：{e}"))
+                })
+            }
         };
         Ok(StorageMigrationDto {
             storage_root: target_root.display().to_string(),
@@ -545,14 +585,15 @@ async fn migrate_storage_inner(
         })
     })
     .await
-    .map_err(|e| format!("仓库迁移任务失败：{e}"))?;
+    .map_err(|e| format!("仓库迁移任务失败：{e}"));
     crate::start_watcher(app, state);
-    result
+    result?
 }
 
 #[tauri::command]
 pub async fn cleanup_previous_library(state: tauri::State<'_, AppState>) -> Result<u64, String> {
     ensure_game_stopped(state.inner(), "清理旧仓库")?;
+    let _launch_guard = LaunchExclusiveGuard::acquire(state.inner(), "清理旧仓库")?;
     let config = std::sync::Arc::clone(&state.config);
     let config_path = state.config_path.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -666,6 +707,7 @@ pub fn choose_game_exe(
     state: tauri::State<AppState>,
     path: String,
 ) -> Result<ConfigDto, String> {
+    let _launch_guard = LaunchExclusiveGuard::acquire(state.inner(), "更改游戏路径")?;
     let p = PathBuf::from(path);
     if !p.is_file() {
         return Err(format!("文件不存在：{}", p.display()));

@@ -1,5 +1,7 @@
+use crate::db::Database;
 use crate::error::{LiquiModError, Result};
 use crate::library::Library;
+use crate::paths::LibraryLayout;
 use std::path::{Path, PathBuf};
 
 const RESERVED_HEADROOM: u64 = 128 * 1024 * 1024;
@@ -76,9 +78,7 @@ pub fn migrate_library(source: &Library, data_root: &Path) -> Result<StorageMigr
                 "迁移校验失败：源 {source_files} 文件/{source_bytes} 字节，目标 {copied_files} 文件/{copied_bytes} 字节"
             )));
         }
-        let staged = Library::open(&staging_root)?;
-        staged.db.verify_integrity()?;
-        drop(staged);
+        Database::verify_file(&LibraryLayout::new(&staging_root).db_path())?;
         std::fs::rename(&staging_root, &final_root)?;
         Ok(StorageMigrationReport {
             library_root: final_root,
@@ -96,6 +96,7 @@ pub fn copy_managed_directory(source: &Path, destination: &Path) -> Result<()> {
     if !source.is_dir() {
         return Ok(());
     }
+    validate_managed_copy_target(source, destination)?;
     if destination.exists() {
         let empty = destination.is_dir() && std::fs::read_dir(destination)?.next().is_none();
         if empty {
@@ -126,6 +127,29 @@ pub fn copy_managed_directory(source: &Path, destination: &Path) -> Result<()> {
         let _ = std::fs::remove_dir_all(staging);
     }
     result
+}
+
+/// Check both existing paths and the existing ancestor of a new destination.
+pub fn validate_managed_copy_target(source: &Path, destination: &Path) -> Result<()> {
+    if !source.is_dir() {
+        return Ok(());
+    }
+    let source = source.canonicalize()?;
+    let absolute_destination = std::path::absolute(destination)?;
+    for ancestor in absolute_destination.ancestors() {
+        if ancestor.try_exists()? {
+            let resolved = ancestor.canonicalize()?.join(
+                absolute_destination
+                    .strip_prefix(ancestor)
+                    .expect("ancestor"),
+            );
+            if resolved.starts_with(&source) || source.starts_with(&resolved) {
+                return Err(invalid_input("目标托管 3DMigoto 目录不能与当前工作区重叠"));
+            }
+            return Ok(());
+        }
+    }
+    Err(invalid_input("目标托管 3DMigoto 目录缺少可用的父路径"))
 }
 
 fn copy_tree(source: &Path, destination: &Path, library_root: bool) -> Result<()> {
@@ -233,6 +257,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn managed_copy_rejects_nested_destination_without_touching_source() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("3DMigoto");
+        std::fs::create_dir(&source).unwrap();
+        let original = source.join("d3dx.ini");
+        std::fs::write(&original, b"keep").unwrap();
+        let nested = source.join("backup").join("3DMigoto");
+
+        assert!(copy_managed_directory(&source, &nested).is_err());
+        assert!(copy_managed_directory(&source, &source).is_err());
+        assert_eq!(std::fs::read(&original).unwrap(), b"keep");
+        assert!(!nested.parent().unwrap().exists());
+    }
+
+    #[test]
     fn migration_copies_and_verifies_library_without_ephemeral_dirs() {
         let source_dir = tempfile::tempdir().unwrap();
         let target_dir = tempfile::tempdir().unwrap();
@@ -268,5 +307,26 @@ mod tests {
         std::fs::create_dir_all(target_dir.path().join("Library")).unwrap();
         std::fs::write(target_dir.path().join("Library/owned.txt"), b"x").unwrap();
         assert!(migrate_library(&source, target_dir.path()).is_err());
+    }
+
+    #[test]
+    fn migration_does_not_inject_another_games_categories() {
+        let source_dir = tempfile::tempdir().unwrap();
+        let target_dir = tempfile::tempdir().unwrap();
+        let categories = [("weapon", "Weapon", 0)];
+        let source = Library::init_for(source_dir.path(), &categories).unwrap();
+
+        let report = migrate_library(&source, target_dir.path()).unwrap();
+        let copied = Library::open_for(&report.library_root, &categories).unwrap();
+        let names = |library: &Library| {
+            library
+                .db
+                .list_categories()
+                .unwrap()
+                .into_iter()
+                .map(|category| category.name)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(&copied), names(&source));
     }
 }
