@@ -171,6 +171,41 @@ describe("主窗口整合", () => {
     }
   });
 
+  it("单项启停和预设应用都会更新搜索索引，每次只重读一次详情", async () => {
+    const read = vi.spyOn(api, "listModIndex").mockResolvedValue([]);
+    const list = vi.spyOn(api, "listPresets").mockResolvedValue([{ id: 9, name: "截图", created_at: 1 }]);
+    const apply = vi.spyOn(api, "applyPreset").mockResolvedValue({ enabled: 0, disabled: 1 });
+    const showSearch = async (expected: number) => {
+      await fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+      const search = await screen.findByRole("combobox", { name: "全局搜索" });
+      expect(read).toHaveBeenCalledTimes(expected);
+      await fireEvent.keyDown(search, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("combobox", { name: "全局搜索" })).toBeNull());
+    };
+    const detailsRead = () => ipc.mock.calls.filter(([cmd]) => cmd === "list_mods").length;
+    try {
+      render(Page);
+      await screen.findByRole("button", { name: /^流萤/ });
+      await click(/^流萤/);
+      const toggle = (await screen.findAllByRole("switch", { name: "启用 原有外观" }))[0];
+      await showSearch(1);
+      await showSearch(1);
+      await fireEvent.click(toggle);
+      await waitFor(() => expect(toggle).toBeEnabled());
+      await showSearch(2);
+      expect(detailsRead()).toBe(2);
+      await click(/^预设$/);
+      await fireEvent.click(await screen.findByRole("button", { name: "截图 应用预设" }));
+      await waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
+      await showSearch(3);
+      expect(detailsRead()).toBe(3);
+    } finally {
+      read.mockRestore();
+      list.mockRestore();
+      apply.mockRestore();
+    }
+  });
+
   it("收藏请求期间不重复提交，保存失败时通知用户并保持原状", async () => {
     render(Page);
     const button = await screen.findByRole("button", { name: "收藏流萤" });

@@ -15,7 +15,7 @@ use liquimod_core::deploy::Deployer;
 use liquimod_core::error::LiquiModError;
 use liquimod_core::games::{self, CharacterInfo, Game};
 use liquimod_core::library::Library;
-use liquimod_core::models::ModStorageKind;
+use liquimod_core::models::{ModStorageKind, PresetPreview};
 use liquimod_core::refresh::{is_game_running, RefreshClient, HELPER_EXE};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -734,6 +734,31 @@ pub fn preset_dtos(db: &liquimod_core::db::Database) -> Result<Vec<PresetDto>, S
             })
             .collect()
     })
+}
+
+fn localize_preset_preview(mut preview: PresetPreview, game: &dyn Game) -> PresetPreview {
+    let characters = game.characters();
+    let weapons = game.weapons();
+    let names: std::collections::HashMap<_, _> = characters
+        .iter()
+        .map(|c| (c.internal_name.as_str(), c.display_name.as_str()))
+        .chain(
+            weapons
+                .iter()
+                .map(|w| (w.internal_name.as_str(), w.display_name.as_str())),
+        )
+        .collect();
+    for entry in preview
+        .enable
+        .iter_mut()
+        .chain(&mut preview.disable)
+        .chain(&mut preview.unchanged)
+    {
+        if let Some(name) = names.get(entry.character.as_str()) {
+            entry.character = (*name).to_owned();
+        }
+    }
+    preview
 }
 
 pub fn apply_preset_by_id(
@@ -1488,6 +1513,22 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].id, id);
         assert_eq!(list[0].name, "日常");
+    }
+
+    #[test]
+    fn preset_preview_localizes_known_names_without_sending_paths_or_snapshot_ids() {
+        let db = liquimod_core::db::Database::open_in_memory().unwrap();
+        let a = db.upsert_mod("Acheron", "one", "mods/Acheron/one").unwrap();
+        let b = db.upsert_mod("Custom", "two", "mods/Custom/two").unwrap();
+        db.set_enabled(b, true).unwrap();
+        let id = db.save_preset("p", &[a, i64::MAX]).unwrap();
+        let preview = localize_preset_preview(db.preview_preset(id, "p").unwrap(), Hsr::shared());
+        assert_eq!(preview.enable[0].character, "黄泉");
+        assert_eq!(preview.disable[0].character, "Custom");
+        let json = serde_json::to_string(&preview).unwrap();
+        assert!(!json.contains("mods/"));
+        assert!(!json.contains(&i64::MAX.to_string()));
+        assert_eq!(preview.missing, 1);
     }
 
     #[test]

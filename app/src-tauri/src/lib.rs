@@ -458,6 +458,7 @@ pub fn run() {
             commands::set_warn_multiple_mods,
             commands::read_log,
             commands::list_presets,
+            commands::preview_preset,
             commands::save_preset,
             commands::apply_preset,
             commands::delete_preset,

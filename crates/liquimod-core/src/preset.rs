@@ -126,7 +126,12 @@ mod tests {
         dep.enable(b).unwrap();
         dep.enable(c).unwrap();
         let pid = lib.db.save_preset("p", &[a, b]).unwrap();
+        let preview = lib.db.preview_preset(pid, "p").unwrap();
+        assert_eq!(preview.enable[0].name, "m1");
+        assert_eq!(preview.unchanged[0].name, "m2");
+        assert_eq!(preview.disable[0].name, "m3");
         let (en, dis) = apply_preset(&lib, mdir.path(), pid).unwrap();
+        assert_eq!((en, dis), (preview.enable.len(), preview.disable.len()));
         assert_eq!((en, dis), (1, 1)); // a 启用、c 停用，b 已就位
         assert!(lib.db.get_mod(a).unwrap().enabled);
         assert!(lib.db.get_mod(b).unwrap().enabled);

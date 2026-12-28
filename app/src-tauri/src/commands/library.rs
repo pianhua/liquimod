@@ -333,6 +333,27 @@ pub async fn list_presets(state: tauri::State<'_, AppState>) -> Result<Vec<Prese
 }
 
 #[tauri::command]
+pub async fn preview_preset(
+    state: tauri::State<'_, AppState>,
+    id: i64,
+    name: String,
+) -> Result<PresetPreview, String> {
+    let library = std::sync::Arc::clone(&state.library);
+    let game_id = lock_mutex(&state.config, "config")?.active_game.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let preview = {
+            let lib = lock_mutex(&library, "library")?;
+            lib.db
+                .preview_preset(id, &name)
+                .map_err(|e| e.to_string())?
+        };
+        Ok(localize_preset_preview(preview, games::adapter(&game_id)))
+    })
+    .await
+    .map_err(|e| format!("读取预设差异失败：{e}"))?
+}
+
+#[tauri::command]
 pub async fn save_preset(
     state: tauri::State<'_, AppState>,
     name: String,

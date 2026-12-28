@@ -115,6 +115,46 @@ test("滚动后进入详情再后退，恢复原位置及卡片焦点", async ({
   await expect.poll(() => library.evaluate((el) => el.scrollTop)).toBeCloseTo(top, 0);
 });
 
+test("预览对比整个仓库，Esc 逐层返回，只有点击应用才改变启用状态", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 600 });
+  await button(page, /^黄泉 ·/).click();
+  const list = page.getByRole("region", { name: "Mod 列表" });
+  const current = list.getByRole("switch", { name: "启用 Summer Skin" });
+  const next = list.getByRole("switch", { name: "启用 Battle FX+" });
+  await expect(current).toBeChecked();
+  await expect(next).not.toBeChecked();
+  await button(page, "预设").click();
+  const preview = button(page, "预览预设 截图模式");
+  await preview.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "预览预设 截图模式" });
+  await expect(dialog).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole("listitem")).toHaveCount(3);
+  await expect(dialog).toContainText("HD Textures");
+  const before = await dialog.evaluate((el) => el.clientHeight);
+  await button(page, "将停用 1").click();
+  await expect(dialog.getByRole("listitem")).toHaveText(/将停用\s*Summer Skin\s*流萤/);
+  expect(await dialog.evaluate((el) => el.clientHeight)).toBe(before);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(preview).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(button(page, "预设")).toBeFocused();
+  await expect(current).toBeChecked();
+  await expect(next).not.toBeChecked();
+
+  await button(page, "预设").click();
+  await button(page, "截图模式 应用预设").click();
+  await expect(next).toBeChecked();
+  await expect(current).not.toBeChecked();
+  await button(page, "预设").click();
+  await preview.click();
+  await expect(dialog).toContainText("当前启用状态与预设一致");
+  await expect(button(page, "保持启用 2")).toBeVisible();
+  await button(page, "返回预设").click();
+  await expect(preview).toBeFocused();
+  await expectNoOverflow(page);
+});
+
 test("预设浮层可点击，新建分类对话框归还焦点并显示通知", async ({ page }) => {
   await button(page, "预设").click();
   const field = page.locator(".lm-preset-input");

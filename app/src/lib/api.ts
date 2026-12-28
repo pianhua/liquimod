@@ -213,6 +213,19 @@ export interface PresetDto {
   created_at: number;
 }
 
+export interface PresetMod {
+  name: string;
+  character: string;
+  category: string | null;
+}
+
+export interface PresetPreviewDto {
+  enable: PresetMod[];
+  disable: PresetMod[];
+  unchanged: PresetMod[];
+  missing: number;
+}
+
 export interface ApplyResultDto {
   enabled: number;
   disabled: number;
@@ -299,6 +312,7 @@ const mockPresets: PresetDto[] = [
   { id: 1, name: "日常出战", created_at: 1755000000 },
   { id: 2, name: "截图模式", created_at: 1755100000 },
 ];
+const mockPresetMembers = new Map<number, number[]>([[1, [1]], [2, [2, 3]]]);
 
 const mockPasswords: string[] = ["1234"];
 const mockCoreVersions = new Map<string, string>();
@@ -364,6 +378,27 @@ const mockGames: GameInfoDto[] = [
 
 function activeCharacters(): CharacterSummary[] {
   return mockConfig.active_game === "genshin" ? mockGenshinCharacters : mockCharacters;
+}
+
+function mockPresetDiff(id: number, name: string): PresetPreviewDto {
+  const members = mockPresetMembers.get(id);
+  if (!members || !mockPresets.some((p) => p.id === id && p.name === name)) {
+    throw "预设已删除或已变更，请重新打开预设列表";
+  }
+  const wanted = new Set(members);
+  const diff: PresetPreviewDto = { enable: [], disable: [], unchanged: [], missing: 0 };
+  for (const mod of mockMods) {
+    const included = wanted.delete(mod.id);
+    if (!included && !mod.enabled) continue;
+    const key = mod.character ?? (mod.path.includes("/Firefly/") ? "Firefly" : "Others");
+    const character = activeCharacters().find((c) => c.internal_name === key)?.display_name
+      ?? mockGenshinWeapons.find((w) => w.internal_name === key)?.display_name ?? key;
+    const category = mockCategories.find((c) => c.id === mod.category_id)?.name ?? null;
+    const items = !included ? diff.disable : mod.enabled ? diff.unchanged : diff.enable;
+    items.push({ name: mod.name, character, category });
+  }
+  diff.missing = wanted.size;
+  return diff;
 }
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -488,18 +523,30 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
       }
       case "list_presets":
         return structuredClone(mockPresets) as T;
+      case "preview_preset":
+        return mockPresetDiff(Number(args?.id), String(args?.name)) as T;
       case "save_preset": {
-        const p = { id: Math.max(0, ...mockPresets.map((x) => x.id)) + 1, name: String(args?.name ?? "预设"), created_at: 1755000000 };
-        const i = mockPresets.findIndex((x) => x.name === p.name);
-        if (i >= 0) mockPresets[i] = { ...p, id: mockPresets[i].id };
+        const name = String(args?.name ?? "").trim();
+        if (!name) throw "预设名不能为空";
+        const i = mockPresets.findIndex((x) => x.name === name);
+        const id = mockPresets[i]?.id ?? Math.max(0, ...mockPresets.map((x) => x.id)) + 1;
+        const p = { id, name, created_at: Math.floor(Date.now() / 1000) };
+        if (i >= 0) mockPresets[i] = p;
         else mockPresets.push(p);
+        mockPresetMembers.set(id, mockMods.filter((m) => m.enabled).map((m) => m.id));
         return structuredClone(p) as T;
       }
-      case "apply_preset":
-        return { enabled: 2, disabled: 1 } as T;
+      case "apply_preset": {
+        const id = Number(args?.id);
+        const diff = mockPresetDiff(id, String(args?.name));
+        const wanted = new Set(mockPresetMembers.get(id));
+        for (const mod of mockMods) mod.enabled = wanted.has(mod.id);
+        return { enabled: diff.enable.length, disabled: diff.disable.length } as T;
+      }
       case "delete_preset": {
         const i = mockPresets.findIndex((x) => x.id === Number(args?.id));
         if (i >= 0) mockPresets.splice(i, 1);
+        mockPresetMembers.delete(Number(args?.id));
         return undefined as T;
       }
       case "list_passwords":
@@ -942,6 +989,8 @@ export const api = {
     call<InstallResult>("connect_external_mod", { path, character: character ?? null }),
   uninstallMod: (id: number) => call<void>("uninstall_mod", { id }),
   listPresets: () => call<PresetDto[]>("list_presets"),
+  previewPreset: (id: number, name: string) =>
+    call<PresetPreviewDto>("preview_preset", { id, name }),
   savePreset: (name: string) => call<PresetDto>("save_preset", { name }),
   applyPreset: (id: number, name: string) =>
     call<ApplyResultDto>("apply_preset", { id, name }),

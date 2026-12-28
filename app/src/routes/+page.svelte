@@ -19,6 +19,7 @@
   import { applyTheme, type ThemeChoice } from "$lib/theme";
   import { isExternalOffline, viewKey, type EnabledFilter, type ModSort, type View } from "$lib/view";
   import { dispatchEscape, notifyPopoverOpened } from "$lib/esc";
+  import { provideLibrary } from "$lib/libraryContext";
   import { enqueueInstalls, installJobs } from "$lib/install.svelte";
   import InstallOverlay from "$lib/components/InstallOverlay.svelte";
   import TitleBar from "$lib/components/TitleBar.svelte";
@@ -61,6 +62,7 @@
   let modIndexError = $state("");
   // 仅记录已请求或已缓存的版本。失败时允许下次打开重试，不触发响应式刷新。
   let requestedIndexRevision = -1;
+  let indexRevision = $state(0);
   let modIndexSeq = 0;
   let sort = $state<ModSort>("recent");
   let charSort = $state<CharacterSortOption>("default");
@@ -89,6 +91,10 @@
   let charGridTitle = $derived(view.kind === "type" ? view.name : charCatName);
   let favCount = $derived(homeCharacters.filter((c) => c.is_favorite).length);
   let activeGame: "hsr" | "genshin" = $derived(config?.active_game === "genshin" ? "genshin" : "hsr");
+  provideLibrary({
+    get identity() { return JSON.stringify([activeGame, config?.library_root]); },
+    get revision() { return indexRevision; },
+  });
   let gameName = $derived(activeGame === "genshin" ? "原神" : "崩坏：星穹铁道");
   let weaponCategoryId = $derived(categories.find((c) => c.kind === "weapon")?.id ?? null);
   // 角色与武器详情共用详情页内的配置提示和目录选择按钮。
@@ -413,9 +419,15 @@
     }
   }
 
+  // 详情内的操作已刷新本地列表，只需使搜索与预设快照失效并重读汇总。
+  function refreshSummaries() {
+    indexRevision++;
+    return refresh();
+  }
+
   function refreshLibrary() {
     libraryRevision++;
-    return refresh();
+    return refreshSummaries();
   }
 
   const viewSearchMemory = new Map<string, string>();
@@ -568,6 +580,7 @@
     try {
       await api.setModEnabled(m.id, next);
       m.enabled = next;
+      indexRevision++;
     } catch (e) {
       toastError(String(e));
     }
@@ -581,6 +594,7 @@
     try {
       await api.renameMod(m.id, name);
       m.name = name;
+      indexRevision++;
       return true;
     } catch (e) {
       toastError(String(e));
@@ -636,7 +650,7 @@
     }
     try {
       await api.uninstallMod(m.id);
-      await refresh();
+      await refreshSummaries();
     } catch (e) {
       toastError(String(e));
     }
@@ -657,7 +671,7 @@
   async function moveViewMod(m: ModDto, categoryId: number | null) {
     try {
       await api.setModCategory(m.id, categoryId);
-      await refresh();
+      await refreshSummaries();
     } catch (e) {
       toastError(String(e));
     }
@@ -1014,9 +1028,10 @@
                 }
               }
               toast(`已为 ${c.display_name} 启用 ${count} 个 Mod`);
-              await refresh();
             } catch (err) {
               toastError(String(err));
+            } finally {
+              await refreshSummaries();
             }
           },
         },
@@ -1035,9 +1050,10 @@
                 }
               }
               toast(`已为 ${c.display_name} 禁用 ${count} 个 Mod`);
-              await refresh();
             } catch (err) {
               toastError(String(err));
+            } finally {
+              await refreshSummaries();
             }
           },
         },
@@ -1137,17 +1153,17 @@
 
   async function loadModIndex() {
     const seq = ++modIndexSeq;
-    const revision = libraryRevision;
+    const revision = indexRevision;
     requestedIndexRevision = revision;
     modIndex = [];
     modIndexLoading = true;
     modIndexError = "";
     try {
       const list = await api.listModIndex();
-      if (seq !== modIndexSeq || revision !== libraryRevision) return;
+      if (seq !== modIndexSeq || revision !== indexRevision) return;
       modIndex = Array.isArray(list) ? list : [];
     } catch (e) {
-      if (seq !== modIndexSeq || revision !== libraryRevision) return;
+      if (seq !== modIndexSeq || revision !== indexRevision) return;
       requestedIndexRevision = -1;
       modIndexError = String(e) || "Mod 索引不可用";
     } finally {
@@ -1163,7 +1179,7 @@
 
   $effect(() => {
     // 只响应打开和仓库版本变化，不能由 loading 的结束触发下一次请求。
-    if (searchOpen && requestedIndexRevision !== libraryRevision) void loadModIndex();
+    if (searchOpen && requestedIndexRevision !== indexRevision) void loadModIndex();
   });
 
   function handleKeydown(e: KeyboardEvent) {
@@ -1472,7 +1488,7 @@
           emptyDescription={view.kind === "type" ? "导入 Mod 后会显示在这里。" : undefined}
           {gameRunning}
           onimport={openImportMenu}
-          onapplied={refresh}
+          onapplied={refreshSummaries}
           onselect={(c) => onSelectCharacter(view, c)}
           onmenu={handleCharacterContextMenu}
           {pendingFavorites}
@@ -1495,9 +1511,9 @@
           {libraryRevision}
           bind:query
           onback={() => void onBackFromCharacter()}
-          onconfigured={refresh}
+          onconfigured={refreshSummaries}
           onimport={openImportMenu}
-          onapplied={refresh}
+          onapplied={refreshSummaries}
         />
       {:else if view.kind === "weapon" && selectedWeapon && selectedWeaponAsCharacter}
         <CharacterDetail
@@ -1517,9 +1533,9 @@
           {libraryRevision}
           bind:query
           onback={() => void onBackFromCharacter()}
-          onconfigured={refresh}
+          onconfigured={refreshSummaries}
           onimport={openImportMenu}
-          onapplied={refresh}
+          onapplied={refreshSummaries}
         />
       {:else if isWeaponGrid && view.kind === "type"}
         <WeaponGrid
@@ -1533,7 +1549,7 @@
           title={view.name}
           {gameRunning}
           onimport={openImportMenu}
-          onapplied={refresh}
+          onapplied={refreshSummaries}
           onselect={(w) => onSelectWeapon(view, w)}
         />
       {:else if view.kind === "type"}

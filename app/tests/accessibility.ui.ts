@@ -37,6 +37,15 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     await page.addScriptTag({ content: axe.source });
     await audit(page, "角色库");
+    await button("预设").click();
+    await expect(button("预览预设 截图模式")).toBeVisible();
+    await audit(page, "预设菜单");
+    await button("预览预设 截图模式").click();
+    await expect(button("将启用 2")).toBeVisible();
+    await audit(page, "预设差异");
+    await button("返回预设").click();
+    await expect(button("预览预设 截图模式")).toBeFocused();
+    await page.keyboard.press("Escape");
     await button("紧凑视图").click();
     await audit(page, "紧凑视图");
     await firstCard.click();
