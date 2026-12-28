@@ -144,6 +144,46 @@ pub async fn edit_mod_group(
     .await
 }
 
+#[tauri::command]
+pub async fn review_library(
+    state: tauri::State<'_, AppState>,
+    context: LibraryIdentity,
+) -> Result<liquimod_core::tidy::TidyReport, String> {
+    // 只复制元数据。目录分析耗时较长，不能一直占用库锁。
+    let (layout, rows, game) = in_library(&state, Some(context), None, |lib, cfg| {
+        Ok((
+            lib.layout.clone(),
+            lib.list().map_err(|e| e.to_string())?,
+            cfg.active_game.clone(),
+        ))
+    })
+    .await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        liquimod_core::tidy::review(&layout, &rows, games::adapter(&game))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn apply_placement(
+    state: tauri::State<'_, AppState>,
+    context: LibraryIdentity,
+    change: liquimod_core::tidy::Placement,
+) -> Result<(), String> {
+    in_library(
+        &state,
+        Some(context),
+        Some("整理 Mod"),
+        move |lib, cfg| {
+            liquimod_core::tidy::apply(lib, games::adapter(&cfg.active_game), &change)
+                .map_err(|e| e.to_string())
+        },
+    )
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

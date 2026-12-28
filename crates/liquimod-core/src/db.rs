@@ -1,4 +1,5 @@
 pub mod groups;
+pub mod plans;
 pub(crate) mod recycle;
 pub mod tags;
 
@@ -125,6 +126,10 @@ impl Database {
                PRIMARY KEY (preset_id, mod_id)
              );
              CREATE INDEX IF NOT EXISTS preset_entries_by_mod ON preset_entries(mod_id);
+             CREATE TABLE IF NOT EXISTS preset_notes (
+               preset_id INTEGER PRIMARY KEY REFERENCES presets(id) ON DELETE CASCADE,
+               note TEXT NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS categories (
                id INTEGER PRIMARY KEY,
                name TEXT NOT NULL UNIQUE,

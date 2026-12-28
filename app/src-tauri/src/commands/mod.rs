@@ -5,6 +5,7 @@ mod imports;
 mod launch;
 mod library;
 mod management;
+mod plans;
 mod tags;
 
 use crate::config::Config;
@@ -1104,6 +1105,7 @@ pub use launch::*;
 pub(crate) use library::open_in_explorer;
 pub use library::*;
 pub use management::*;
+pub use plans::*;
 pub use tags::*;
 
 #[cfg(test)]

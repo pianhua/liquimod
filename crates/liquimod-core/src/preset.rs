@@ -33,6 +33,19 @@ pub fn apply_preset(lib: &Library, mods_dir: &Path, preset_id: i64) -> Result<(u
 
     let want: std::collections::HashSet<i64> =
         lib.db.preset_mod_ids(preset_id)?.into_iter().collect();
+    apply_selection(lib, mods_dir, &want)
+}
+
+/// 仅供已核对全量启用清单的显式「全部停用」使用，仍逐项走 Deployer 和写前日志。
+pub fn disable_all(lib: &Library, mods_dir: &Path) -> Result<usize> {
+    apply_selection(lib, mods_dir, &std::collections::HashSet::new()).map(|(_, n)| n)
+}
+
+fn apply_selection(
+    lib: &Library,
+    mods_dir: &Path,
+    want: &std::collections::HashSet<i64>,
+) -> Result<(usize, usize)> {
     let dep = Deployer::new(lib, mods_dir);
     let (mut enabled, mut disabled) = (0usize, 0usize);
     let mut failures: Vec<String> = Vec::new();

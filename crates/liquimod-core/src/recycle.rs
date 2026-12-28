@@ -2,7 +2,8 @@
 use crate::db::{recycle::Record, Database};
 use crate::error::{LiquiModError::LibraryChange as Invalid, Result};
 use crate::library::{Library, INSTALL_LOCK};
-use crate::models::{ModEntry, ModStorageKind};
+use crate::managed_path::{checked, exists, original, UNSAFE};
+use crate::models::ModEntry;
 use crate::paths::{is_valid_segment, LibraryLayout};
 use crate::safe_path::{ensure_contained, is_link};
 use serde::Serialize;
@@ -12,7 +13,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const BIN: &str = ".liquimod-recycle";
-const UNSAFE: &str = "目录归属不明、存在链接或文件类型异常，已停止操作";
 const CHANGED: &str = "回收目录内容已变化，请先检查文件";
 const CONFLICT: &str = "原位置已有同名 Mod，请先重命名或移走同名项";
 const MISSING: &str = "回收目录不存在，请检查仓库";
@@ -28,46 +28,6 @@ pub struct BinItem {
     pub file_count: i64,
     pub problem: Option<String>,
     pub can_purge: bool,
-}
-
-fn exists(dir: &Path) -> Result<bool> {
-    match fs::symlink_metadata(dir) {
-        Ok(m) if !is_link(&m) && m.is_dir() => Ok(true),
-        Ok(_) => Err(Invalid(UNSAFE)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e.into()),
-    }
-}
-
-/// 校验每一级，包含仍然落在仓库内、但指向另一条目的 Junction。
-fn checked(root: &Path, relative: &Path) -> Result<PathBuf> {
-    let path = ensure_contained(root, relative).map_err(|_| Invalid(UNSAFE))?;
-    let mut current = root.to_owned();
-    if !exists(&current)? {
-        return Err(Invalid(UNSAFE));
-    }
-    for part in relative.iter() {
-        current.push(part);
-        if !exists(&current)? {
-            break;
-        }
-    }
-    Ok(path)
-}
-
-fn original(layout: &LibraryLayout, m: &ModEntry) -> Result<PathBuf> {
-    if m.storage_kind != ModStorageKind::Managed
-        || m.source_path.is_some()
-        || !is_valid_segment(&m.character)
-        || !is_valid_segment(&m.name)
-    {
-        return Err(Invalid(UNSAFE));
-    }
-    let rel = Path::new("mods").join(&m.character).join(&m.name);
-    if Path::new(&m.rel_path) != rel {
-        return Err(Invalid(UNSAFE));
-    }
-    checked(&layout.root, &rel)
 }
 
 fn archived(layout: &LibraryLayout, token: &str) -> Result<PathBuf> {

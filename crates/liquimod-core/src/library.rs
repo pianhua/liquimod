@@ -531,9 +531,15 @@ impl Library {
                 .reassign_character(id, new_character, &entry.rel_path)?;
             return self.db.get_mod(id);
         }
-        let old_dir = self.layout.root.join(&entry.rel_path);
+        let old_dir = crate::managed_path::original(&self.layout, &entry)?;
         let new_rel = format!("mods/{}/{}", new_character, entry.name);
-        let new_dir = self.layout.root.join(&new_rel);
+        let new_dir = crate::managed_path::checked(&self.layout.root, Path::new(&new_rel))?;
+        if new_dir.try_exists()? {
+            return Err(crate::error::LiquiModError::DestinationExists {
+                character: new_character.into(),
+                name: entry.name.clone(),
+            });
+        }
         if let Some(parent) = new_dir.parent() {
             std::fs::create_dir_all(parent)?;
         }
