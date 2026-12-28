@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { supportsRuntime } from "$lib/games";
   import { onMount, tick } from "svelte";
   import { api, type LibraryIdentity, type ModIndexDto } from "$lib/api";
   import { IconClose, IconTrash, IconLayers, IconGrid, IconBroom, IconBookmark, IconKeyboard } from "$lib/components/icons";
@@ -97,7 +98,7 @@
       <h2>{current.label}</h2>
       <button type="button" class="lm-icon" title="关闭" aria-label="关闭仓库管理" disabled={store.busy} onclick={close}><IconClose /></button>
     </header>
-    <p class="mg-hint">{current.hint}</p>
+    <p class="mg-hint">{current.id === "plans" && !supportsRuntime(scope.game) ? "为这个仓库编辑成员和备注，可导入或导出 JSON 清单。" : current.hint}</p>
     {#key current.id}
       {#if current.id === "bin"}
         <Recycle {store} {scope} {gameRunning} {names} onchanged={changed} bind:this={recycle}/>

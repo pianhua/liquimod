@@ -3,6 +3,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { api, isTauri, type QuickIndex, type QuickMod } from "$lib/api";
+  import { supportsRuntime } from "$lib/games";
   import { applyTheme } from "$lib/theme";
   import { IconClose, IconGrip, IconMonitor, IconPackage, IconRefresh, IconSearch, IconStar } from "$lib/components/icons";
   import { quickRows, filtered, views, type Filter } from "$lib/desktop/rows";
@@ -23,6 +24,7 @@
   const visible = $derived(filtered(rows, view, query));
   const selected = $derived(visible.find((r) => r.mod.id === chosen) ?? visible[0]);
   const context = $derived(index && { game: index.game, library_root: index.library_root });
+  const runtime = $derived(index && supportsRuntime(index.game));
   const enabled = $derived(rows.filter((r) => r.mod.enabled).length);
   const warning = $derived(index?.warn_multiple && selected?.mod.enabled && selected.count > 1);
 
@@ -153,7 +155,7 @@
       <input class="lm-field" type="search" aria-label="搜索 Mod、角色或标签" placeholder="搜索 Mod、角色或标签" bind:this={search} bind:value={query} oninput={reset} />
     </label>
     <div>
-      {#each views as tab}
+      {#each views.filter((tab) => runtime || tab !== "已启用") as tab}
         <button type="button" class="lm-plain" aria-pressed={view === tab}
           onclick={() => { view = tab; reset(); }}>{tab}</button>
       {/each}
@@ -170,8 +172,10 @@
           <strong>{#if mod.is_favorite}<IconStar size={13} />{/if}<span>{mod.name}</span></strong>
           <small>{mod.label}{mod.source_available ? "" : " · 来源离线"}</small>
         </button>
-        <button type="button" class="lm-sw" role="switch" aria-checked={mod.enabled} aria-label={mod.name}
-          disabled={busy || !index?.configured || !mod.source_available} onclick={() => toggle(mod)}></button>
+        {#if runtime}
+          <button type="button" class="lm-sw" role="switch" aria-checked={mod.enabled} aria-label={mod.name}
+            disabled={busy || !index?.configured || !mod.source_available} onclick={() => toggle(mod)}></button>
+        {/if}
       </div>
     {:else}
       <p>{loading ? "正在读取仓库…" : error ? "暂时无法读取" : rows.length ? "没有匹配项" : "仓库里还没有 Mod"}</p>
@@ -188,7 +192,7 @@
       </div>
       <div>
         <strong title={selected.mod.name}>{selected.mod.name}</strong>
-        <small>{selected.mod.label} · {selected.mod.enabled ? "已启用" : "已停用"}</small>
+        <small>{selected.mod.label}{#if runtime} · {selected.mod.enabled ? "已启用" : "已停用"}{/if}</small>
         {#if warning}<small class="lm-warning">同角色已启用 {selected.count} 个 Mod，可能冲突</small>
         {:else if selected.tags.length}<small title={selected.tags.join(" · ")}>{selected.tags.join(" · ")}</small>{/if}
       </div>
@@ -197,11 +201,11 @@
   {#if error}
     <div class="notice" role="alert">{error}<button type="button" class="lm-plain" onclick={load}>重试</button></div>
   {:else if index && !index.configured}
-    <div class="notice">{index.game === "hsr" || index.game === "genshin" ? "请在主窗口配置 Mods 目录后启停" : "当前游戏仅管理资源，可在此预览"}</div>
+    <div class="notice">{runtime ? "请在主窗口配置 Mods 目录后启停" : "当前游戏仅管理资源，可在此预览"}</div>
   {/if}
   <footer>
-    <small role="status">已启用 {enabled} / {rows.length}</small>
-    {#if index?.running && index.configured}
+    <small role="status">{#if runtime}已启用 {enabled} / {rows.length}{:else}共 {rows.length} 个 Mod{/if}</small>
+    {#if runtime && index?.running && index.configured}
       <button type="button" class="lm-hot" disabled={busy} onclick={() => run(api.triggerRefreshGame)}><IconRefresh />手动热重载 F10</button>
     {:else}
       <small>↑ ↓ 选择　Esc 关闭</small>

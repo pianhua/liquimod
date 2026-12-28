@@ -16,6 +16,7 @@ const native = vi.hoisted(() => ({
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({
+  emit: vi.fn(async () => {}),
   listen: async (name: string, handler: (event: { payload: unknown }) => void) => {
     native.events.set(name, handler);
     return () => native.events.delete(name);

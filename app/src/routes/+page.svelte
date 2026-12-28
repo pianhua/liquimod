@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { normalizeGame, gameNames, supportsRuntime } from "$lib/games";
   import { onMount, tick, untrack } from "svelte";
   import { provideTags } from "$lib/tagStore.svelte";
   import { provideManagement, tools } from "$lib/management/store.svelte";
@@ -100,11 +101,13 @@
   let charCatName = $derived(config?.character_category_name ?? "角色");
   let charGridTitle = $derived(view.kind === "type" ? view.name : charCatName);
   let favCount = $derived(homeCharacters.filter((c) => c.is_favorite).length);
-  let activeGame: "hsr" | "genshin" = $derived(config?.active_game === "genshin" ? "genshin" : "hsr");
+  const activeGame = $derived(normalizeGame(config?.active_game));
+  const resourceOnly = $derived(!supportsRuntime(activeGame));
   const libraryIdentity = $derived(JSON.stringify([activeGame, config?.library_root]));
   provideLibrary({
     get identity() { return libraryIdentity; },
     get revision() { return indexRevision; },
+    get resourceOnly() { return resourceOnly; },
   });
   const tagStore = provideTags();
   const management = provideManagement();
@@ -142,11 +145,11 @@
       void management.sync(scope);
     });
   });
-  let gameName = $derived(activeGame === "genshin" ? "原神" : "崩坏：星穹铁道");
+  const gameName = $derived(gameNames[activeGame]);
   let weaponCategoryId = $derived(categories.find((c) => c.kind === "weapon")?.id ?? null);
   // 角色与武器详情共用详情页内的配置提示和目录选择按钮。
   let showSetupNotice = $derived(
-    config && !config.mods_dir && view.kind !== "character" && view.kind !== "weapon",
+    !resourceOnly && config && !config.mods_dir && view.kind !== "character" && view.kind !== "weapon",
   );
 
   let isCharGrid = $derived.by((): boolean => {
@@ -274,8 +277,8 @@
       },
       {
         id: "diagnostics",
-        label: "打开诊断中心",
-        detail: "检查部署、外部源与 Mod 状态",
+        label: resourceOnly ? "查看仓库状态" : "打开诊断中心",
+        detail: resourceOnly ? "仓库位置、容量和外部来源" : "检查部署、外部源与 Mod 状态",
         meta: "页面",
         icon: "diagnostics",
         keywords: "诊断 修复 检查 健康 diagnostics",
@@ -618,6 +621,7 @@
   }
 
   function openDiagnostics(section?: "environment" | "deployment") {
+    if (resourceOnly) { openSettings("Mod 与存储"); return; }
     if (!showDiagnostics) pushSnapshot();
     saveScroll();
     showSettings = false;
@@ -653,6 +657,7 @@
   });
 
   async function toggleViewMod(m: ModDto, next: boolean) {
+    if (resourceOnly) return;
     if (isExternalOffline(m)) {
       toastError("外部源离线，无法启用或禁用此 Mod");
       return;
@@ -1128,6 +1133,7 @@
           icon: "detail",
           action: () => onSelectCharacter(view, c),
         },
+        ...(resourceOnly ? [] : [
         {
           id: "enable-all",
           label: `全开 ${c.display_name} Mod`,
@@ -1172,6 +1178,7 @@
             }
           },
         },
+        ] satisfies MenuItem[]),
         { id: "d1", label: "", divider: true },
         {
           id: "open-folder",
@@ -1218,7 +1225,7 @@
       x: e.clientX,
       y: e.clientY,
       items: [
-        {
+        ...(resourceOnly ? [] : [{
           id: "toggle",
           label: mod.enabled ? "禁用此 Mod" : "启用此 Mod",
           icon: mod.enabled ? "disable" : "enable",
@@ -1226,7 +1233,7 @@
           disabled: offline,
           reason: offline ? "外部源离线" : undefined,
           action: () => toggleViewMod(mod, !mod.enabled),
-        },
+        }] satisfies MenuItem[]),
         {
           id: "open",
           label: "在资源管理器中定位",
@@ -1316,7 +1323,7 @@
       return;
     }
     if (document.querySelector("dialog[open]")) return;
-    if (e.key === "F10") {
+    if (!resourceOnly && e.key === "F10") {
       e.preventDefault();
       refreshGame();
       return;
@@ -1523,7 +1530,7 @@
     theme={resolvedTheme}
     ontoggletheme={toggleTheme}
     {themePending}
-    {gameRunning}
+    gameRunning={gameRunning && !resourceOnly}
     onreload={refreshGame}
     onquick={openQuick}
     onmaximizedchange={(maximized) => (windowMaximized = maximized)}
@@ -1535,6 +1542,8 @@
     {charCatName}
     {gameName}
     {favCount}
+    {resourceOnly}
+    onprofiles={() => openSettings("游戏配置")}
     collapsed={sidebarCollapsed}
     {showSettings}
     {showDiagnostics}
@@ -1574,7 +1583,7 @@
             <InlineNotice
               tone="info"
               title="游戏运行中"
-              detail="可启停 Mod，并使用顶部热重载（F10）；安装、卸载、预设、迁移等操作已锁定。"
+              detail={resourceOnly ? "请退出游戏后再导入、移除或迁移资源。" : "可启停 Mod，并使用顶部热重载（F10）；安装、卸载、预设、迁移等操作已锁定。"}
             />
           {/if}
           {#if showSetupNotice}

@@ -4,6 +4,7 @@ import { getContext, setContext } from "svelte";
 interface LibraryContext {
   readonly identity: string;
   readonly revision: number;
+  readonly resourceOnly?: boolean;
 }
 
 const key = Symbol("library");

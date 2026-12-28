@@ -173,14 +173,14 @@
 .lm-grid-compact .lm-caption { grid-column: 2; grid-row: 1 / span 2; padding: 0; height: auto; }
 .lm-grid-compact .lm-weapon:has(.lm-weaponbadge) .lm-caption { grid-row: 1; }
 .lm-grid-compact .lm-weapon .lm-cardbody { padding-right: 12px; }
-.lm-grid-compact .lm-favorite {
+:is(.lm-grid-compact, .lm-catalog) .lm-favorite {
   top: calc(50% - 14px);
   background: transparent;
   box-shadow: none;
   opacity: 1;
   color: var(--lm-sub);
 }
-.lm-grid-compact .lm-favorite:is(.lm-liked, :hover) { color: var(--lm-heart); }
+:is(.lm-grid-compact, .lm-catalog) .lm-favorite:is(.lm-liked, :hover) { color: var(--lm-heart); }
 
 @container (max-width: 880px) {
   .lm-library-filters { gap: 12px; }
@@ -199,3 +199,44 @@
   .lm-library-filters { height: auto; flex-wrap: wrap; gap: 8px; padding-bottom: 8px; }
   .lm-library-filters .lm-elements { flex-basis: 100%; height: 40px; }
 }
+
+.lm-grid.lm-catalog {
+  grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
+  gap: 12px;
+}
+.lm-catalog.lm-grid-compact {
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: 8px;
+}
+.lm-catalog .lm-character { border-radius: var(--lm-r); box-shadow: none; }
+.lm-catalog .lm-character:hover { background: var(--lm-raise); }
+.lm-catalog .lm-catalog-entry {
+  --mark-size: 42px;
+  display: grid;
+  align-items: center;
+  grid-template-columns: var(--mark-size) minmax(0, 1fr) 32px;
+  gap: 12px;
+  height: 74px;
+  padding: 12px 46px 12px 14px;
+}
+.lm-grid-compact .lm-catalog-entry {
+  --mark-size: 34px;
+  gap: 8px;
+  padding: 8px 42px 8px 10px;
+  height: 58px;
+}
+.catalog-mark {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: var(--lm-r);
+  background: color-mix(in srgb, var(--tone) 14%, var(--lm-canvas));
+  color: color-mix(in srgb, var(--tone) 68%, var(--lm-ink));
+}
+.catalog-mark svg { width: 52%; }
+.catalog-label { display: grid; min-width: 0; gap: 2px; }
+.catalog-label > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.catalog-label b { font-weight: 600; }
+.lm-catalog-entry small { color: var(--lm-sub); font-size: 12px; }
+.lm-catalog-entry > small { text-align: right; font-variant-numeric: tabular-nums; }
+.lm-catalog-entry > small.lm-enabled { color: var(--lm-accent); font-weight: 600; }

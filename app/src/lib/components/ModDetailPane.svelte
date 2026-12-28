@@ -485,7 +485,7 @@
           </div>
         {/if}
         <div class="flex items-center gap-2 shrink-0">
-          <small class:lm-enabled={mod.enabled}>{mod.enabled ? "已启用" : "未启用"}</small>
+          {#if !library?.resourceOnly}<small class:lm-enabled={mod.enabled}>{mod.enabled ? "已启用" : "未启用"}</small>{/if}
           <Toggle
             checked={mod.enabled}
             disabled={switchDisabled}
@@ -527,7 +527,7 @@
         </section>
       {/if}
 
-      {#if mod.variants && mod.variants.length > 0}
+      {#if !library?.resourceOnly && mod.variants && mod.variants.length > 0}
         <section>
           <h3>
             <span>外观变体</span>

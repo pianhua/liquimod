@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { GameId } from "$lib/games";
   import { tick } from "svelte";
   import PortraitImage from "./PortraitImage.svelte";
   import type { CategoryDto, CharacterSummary, ModIndexDto, WeaponSummary } from "$lib/api";
@@ -46,7 +47,7 @@
     onnavigate = () => {},
   }: {
     open?: boolean;
-    game?: "hsr" | "genshin";
+    game?: GameId;
     characters?: CharacterSummary[];
     weapons?: WeaponSummary[];
     categories?: CategoryDto[];

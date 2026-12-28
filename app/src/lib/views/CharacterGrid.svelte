@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { supportsRuntime, type GameId } from "$lib/games";
   import {
     filterCharacters,
     sortCharacters,
@@ -37,7 +38,7 @@
     query: string;
     compact?: boolean;
     /** 当前游戏：决定元素筛选列表 */
-    game?: "hsr" | "genshin";
+    game?: GameId;
     sort?: CharacterSortOption;
     warnMultipleEnabled?: boolean;
     /** 视图标识：元素筛选与「仅看有 Mod」按视图分别记忆（仅本次会话） */
@@ -109,7 +110,7 @@
 
 <div class="lm-scroll lm-library">
   {#if rows.length}
-    <div class="lm-grid" class:lm-grid-compact={compact} use:cardNavigation>
+    <div class="lm-grid" class:lm-catalog={!supportsRuntime(game)} class:lm-grid-compact={compact} use:cardNavigation>
       {#each rows as c (c.internal_name)}
         <CharacterCard
           character={c}

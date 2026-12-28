@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { currentLibrary } from "$lib/libraryContext";
+  const library = currentLibrary();
   import type { CharacterSortOption } from "$lib/api";
   import { IconChevronDown, IconGrid, IconList, IconSort } from "$lib/components/icons";
   import PageHeading from "./PageHeading.svelte";
@@ -49,7 +51,7 @@
   let sortAnchor = $state<HTMLButtonElement>();
   let sortOpen = $state(false);
   const sortMenu = $derived.by((): MenuOption[] =>
-    sortOptions.map((o) => ({
+    sortOptions.filter((o) => !library?.resourceOnly || !["enabled", "rarity"].includes(o.value)).map((o) => ({
       id: o.value,
       label: o.label,
       chosen: o.value === sort,
@@ -61,7 +63,9 @@
 <PageHeading {title}>
   {#snippet meta()}
     <span>{rows.length} {unit} · {modTotal} 个 Mod</span>
-    <span class="lm-library-enabled" class:lm-idle={enabledTotal === 0}>{enabledTotal} 已启用</span>
+    {#if !library?.resourceOnly}
+      <span class="lm-library-enabled" class:lm-idle={enabledTotal === 0}>{enabledTotal} 已启用</span>
+    {/if}
   {/snippet}
   {#snippet actions()}
     <PresetMenu onapplied={onapplied ?? (() => {})} applyDisabled={gameRunning} />

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { supportsRuntime, type GameId } from "$lib/games";
   import { onMount, tick, untrack } from "svelte";
   import { currentTags } from "$lib/tagStore.svelte";
   import { currentManagement } from "$lib/management/store.svelte";
@@ -77,7 +78,7 @@
     workspaceActive?: boolean;
     categories: CategoryDto[];
     /** 当前游戏：影响立绘目录 */
-    game?: "hsr" | "genshin";
+    game?: GameId;
     /** 详情对象类型：角色或武器 */
     assetKind?: AssetKind;
     /** 武器类型/星级等补充说明 */
@@ -160,11 +161,13 @@
     },
   ]);
 
+  const resourceOnly = $derived(!supportsRuntime(game));
   function moreOptions(): MenuOption[] {
     const enable = planModToggle(shown, true, modsDirConfigured, pendingModIds);
     const disable = planModToggle(shown, false, modsDirConfigured, pendingModIds);
     return [
       ...importOptions,
+      ...(resourceOnly ? [] : [
       { id: "more-d1", label: "", divider: true },
       {
         id: "all-enable",
@@ -181,6 +184,7 @@
         reason: disable.reason,
         action: () => void toggleGroup(shown, false),
       },
+      ] satisfies MenuOption[]),
       { id: "more-d2", label: "", divider: true },
       {
         id: "detail-toggle",
@@ -356,7 +360,7 @@
   ];
   let sortLabel = $derived(sortChoices.find((o) => o.value === sort)?.label ?? "最新安装");
   let sortMenuOptions = $derived<MenuOption[]>(
-    sortChoices.map((o) => ({
+    sortChoices.filter((o) => !resourceOnly || o.value !== "enabled").map((o) => ({
       id: `sort-${o.value}`,
       label: o.label,
       chosen: o.value === sort,
@@ -405,6 +409,7 @@
 
   function disabledReasonFor(mod: ModDto): string {
     if (isExternalOffline(mod)) return "外部源离线";
+    if (resourceOnly) return "当前游戏仅管理资源";
     if (!modsDirConfigured) return "请先配置 Mods 目录";
     return "";
   }
@@ -840,6 +845,7 @@
         x: e.clientX,
         y: e.clientY,
         items: [
+          ...(resourceOnly ? [] : [
           {
             id: "batch-enable",
             label: `批量启用 (${checkedEnable.targets.length} 项)`,
@@ -856,6 +862,7 @@
             reason: checkedDisable.reason,
             action: () => void toggleGroup(checkedModList, false),
           },
+          ] satisfies MenuItem[]),
           {
             id: "batch-tags",
             label: "批量编辑标签…",
@@ -920,6 +927,7 @@
           action: () => toggleFavoriteMod(mod),
         },
         { id: "d0", label: "", divider: true },
+        ...(resourceOnly ? [] : [
         {
           id: "toggle",
           label: mod.enabled ? "禁用此 Mod" : "启用此 Mod",
@@ -929,6 +937,7 @@
           reason: toggleReason,
           action: () => toggle(mod, !mod.enabled),
         },
+        ] satisfies MenuItem[]),
         {
           id: "open",
           label: "在资源管理器中定位",
@@ -1300,7 +1309,7 @@
 
     {#snippet meta()}
       {#if assetMeta}<span>{assetMeta}</span>{/if}
-      <span>{mods.length} 个 Mod · {enabledCount} 已启用</span>
+      <span>{mods.length} 个 Mod{#if !resourceOnly} · {enabledCount} 已启用{/if}</span>
     {/snippet}
 
     {#snippet actions()}
@@ -1377,9 +1386,9 @@
     {/snippet}
   </PageHeading>
 
-  {#if !modsDirConfigured || (warnMultipleEnabled && enabledCount > 1) || offlineCount > 0}
+  {#if (!resourceOnly && !modsDirConfigured) || (warnMultipleEnabled && enabledCount > 1) || offlineCount > 0}
     <div class="lm-notices">
-      {#if !modsDirConfigured}
+      {#if !resourceOnly && !modsDirConfigured}
         <InlineNotice
           tone="warn"
           title="尚未配置 3Dmigoto Mods 目录"

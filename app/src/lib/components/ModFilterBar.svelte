@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { currentLibrary } from "$lib/libraryContext";
+  const library = currentLibrary();
   import type { ModDto } from "$lib/api";
   import { sortMods, type EnabledFilter, type ModSort } from "$lib/view";
   import EnabledFilterChips from "./EnabledFilterChips.svelte";
@@ -61,7 +63,7 @@
 </script>
 
 <div class="lm-filters lm-mod-filters">
-  <EnabledFilterChips bind:value={enabledFilter} />
+  {#if !library?.resourceOnly}<EnabledFilterChips bind:value={enabledFilter} />{/if}
   <TagFilter bind:this={filterMenu} {mods} bind:conditions matched={shown.length} {disabled} {onedittags} />
   <div class="lm-mod-navigation">
     <small>{shown.length === mods.length ? `共 ${mods.length} 项` : `${shown.length} / ${mods.length}`}</small>

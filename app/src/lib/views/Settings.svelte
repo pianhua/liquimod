@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { normalizeGame, supportsRuntime } from "$lib/games";
   import DesktopOptions from "$lib/desktop/Options.svelte";
   import { onMount, tick, untrack } from "svelte";
   import { listen } from "@tauri-apps/api/event";
@@ -43,7 +44,7 @@
   } from "$lib/components/icons";
 
   type TabId = "游戏配置" | "运行组件" | "诊断与维护" | "Mod 与存储" | "通用偏好" | "连接与数据" | "关于";
-  const tabGroups: { label: string; items: { id: TabId; icon: typeof IconSliders }[] }[] = [
+  const allGroups: { label: string; items: { id: TabId; icon: typeof IconSliders }[] }[] = [
     { label: "当前游戏", items: [
       { id: "游戏配置", icon: IconGamepad },
       { id: "运行组件", icon: IconPackage },
@@ -56,7 +57,7 @@
       { id: "关于", icon: IconSparkles },
     ] },
   ];
-  const tabs = tabGroups.flatMap((group) => group.items);
+
 
   let {
     config,
@@ -102,10 +103,19 @@
   let gameMenuOpen = $state(false);
   let gameMenuScrollTop = 0;
 
-  const activeGameId = $derived(config?.active_game === "genshin" ? "genshin" : "hsr");
+  const activeGameId = $derived(normalizeGame(config?.active_game));
+  const resourceOnly = $derived(!supportsRuntime(activeGameId));
+  const tabGroups = $derived(resourceOnly ? allGroups.map((g) => ({
+    ...g, items: g.items.filter((t) => t.id !== "运行组件"),
+  })) : allGroups);
+  const tabs = $derived(tabGroups.flatMap((group) => group.items));
+  $effect(() => {
+    if (resourceOnly && activeTab === "运行组件") activeTab = "游戏配置";
+  });
   const gameList = $derived(games.length ? games : fallbackGames);
   const activeGame = $derived(gameList.find((g) => g.id === activeGameId) ?? fallbackGames[0]);
   const coreName = $derived(activeGame?.core_package ?? "SRMI");
+  const modeLabel = $derived(resourceOnly ? "仅管理资源" : coreName + " 游戏核心");
   const isGenshinActive = $derived(activeGameId === "genshin");
   const assetGameLabel = $derived(isGenshinActive ? "原神" : "星铁");
   const assetSectionTitle = $derived(isGenshinActive ? "原神 角色与武器数据" : "崩坏：星穹铁道 角色数据");
@@ -114,7 +124,7 @@
   const gameMenuOptions = $derived.by((): MenuOption[] => gameList.map((game) => ({
     id: game.id,
     label: game.display_name,
-    detail: `${game.core_package} 游戏核心`,
+    detail: supportsRuntime(game.id) ? `${game.core_package} 游戏核心` : "独立仓库 · 仅管理资源",
     chosen: game.id === activeGameId,
     action: () => requestSwitchGame(game),
   })));
@@ -303,11 +313,11 @@
       migrateOldFailure = null;
       syncProgress = null;
       void refreshSettingsStatus();
-      void refreshCoreStatuses();
+      if (!resourceOnly) void refreshCoreStatuses();
       void api.getStorageInfo().then((value) => {
         if (!disposed && seq === scopeSeq) storageInfo = value;
       }).catch(() => {});
-      void api.getLocalAssetVersion().then((value) => {
+      if (!resourceOnly) void api.getLocalAssetVersion().then((value) => {
         if (!disposed && seq === scopeSeq && !assetUpdate && !syncing) localAssetVersion = value;
       }).catch(() => {});
     });
@@ -928,14 +938,26 @@
       <h2 class="settings-page-head">{activeTab}</h2>
 
       {#key scopeKey}
-        <div hidden={activeTab !== "运行组件"}>
-          <CorePackages game={activeGameId} core={currentCore} statuses={coreStatuses} statusError={coreStatusError}
-            {gameRunning} bind:busy={coreBusy} onrefresh={refreshCoreStatuses}
-            oninstalled={() => { void onchanged(); void refreshSettingsStatus(); }} />
-        </div>
+        {#if supportsRuntime(activeGameId)}
+          <div hidden={activeTab !== "运行组件"}>
+            <CorePackages game={activeGameId} core={currentCore} statuses={coreStatuses} statusError={coreStatusError}
+              {gameRunning} bind:busy={coreBusy} onrefresh={refreshCoreStatuses}
+              oninstalled={() => { void onchanged(); void refreshSettingsStatus(); }} />
+          </div>
+        {/if}
       {/key}
 
       {#if activeTab === "游戏配置"}
+        {#if resourceOnly}
+          <section class="settings-hero" aria-labelledby="resource-title">
+            <span class="settings-state"><IconFolder size={16} />仅管理资源</span>
+            <h3 id="resource-title">{activeGame.display_name} · 独立仓库</h3>
+            <p>可识别和导入 Mod，管理标签、外观与预设清单。该游戏暂未开放启动、部署和热重载。</p>
+            <div class="settings-hero-actions">
+              <button type="button" class="lm-outline" onclick={() => chooseTab("Mod 与存储", true)}>查看仓库</button>
+            </div>
+          </section>
+        {:else}
         <section class="settings-hero" aria-labelledby="setup-state">
           <span class="settings-state" class:lm-warning={overviewState !== "ready" && overviewState !== "running" && overviewState !== "loading"}>
             {#if overviewState === "ready"}<IconCheckCircle size={16} />准备就绪
@@ -970,12 +992,13 @@
             {/if}
           </div>
         </section>
+        {/if}
         <section class="settings-group">
-          <h3>启动配置</h3>
+          <h3>{resourceOnly ? "游戏档案" : "启动配置"}</h3>
           <div class="lm-setting">
             <div>
               <b>当前游戏</b>
-              <p>每个游戏使用独立的 Mod 仓库与运行配置。</p>
+              <p>每个游戏使用独立的 Mod 仓库与配置。</p>
               {#if gameRunning}<p id="game-switch-lock" class="lm-setting-notice">游戏运行中，退出后可切换游戏。</p>{/if}
             </div>
             <div>
@@ -983,7 +1006,7 @@
                 bind:this={gameMenuAnchor}
                 type="button"
                 class="lm-game-trigger"
-                aria-label={`切换游戏，当前为${activeGame.display_name} · ${switchingGame ? "切换中…" : coreName + " 游戏核心"}`}
+                aria-label={`切换游戏，当前为${activeGame.display_name} · ${switchingGame ? "切换中…" : modeLabel}`}
                 aria-haspopup="menu"
                 aria-expanded={gameMenuOpen}
                 aria-busy={switchingGame}
@@ -1000,131 +1023,138 @@
                 <span class="lm-game-symbol"><IconGamepad size={16} /></span>
                 <span class="lm-game-name">
                   <span>{activeGame.display_name}</span>
-                  <small>{switchingGame ? "切换中…" : `${coreName} 游戏核心`}</small>
+                  <small>{switchingGame ? "切换中…" : modeLabel}</small>
                 </span>
                 <IconChevronDown size={14} class="lm-game-caret" />
               </button>
             </div>
           </div>
 
-          <div class="lm-setting">
-            <div>
-              <b>游戏主程序</b>
-              <p class="lm-path" title={config?.game_exe ?? "未配置"}>{config?.game_exe ?? "未配置"}</p>
-            </div>
-            {#if config?.game_exe && overviewState !== "path"}
-              <div class="lm-row-actions">
-                <button type="button" class="lm-outline" onclick={pickExe} disabled={runtimeLocked}>更改路径</button>
-                <button type="button" class="lm-outline lm-icon" aria-label="打开游戏目录" title="打开游戏目录"
-                  onclick={() => config?.game_exe && api.openPathInExplorer(config.game_exe)}><IconFolderOpen size={15} /></button>
-              </div>
-            {/if}
-          </div>
-
-          {#if onworkmode}
+          {#if !resourceOnly}
             <div class="lm-setting">
               <div>
-                <b>工作模式</b>
-                <p>游玩模式直接进入游戏；抓取模式便于抓取模型与贴图。</p>
+                <b>游戏主程序</b>
+                <p class="lm-path" title={config?.game_exe ?? "未配置"}>{config?.game_exe ?? "未配置"}</p>
               </div>
+              {#if config?.game_exe && overviewState !== "path"}
+                <div class="lm-row-actions">
+                  <button type="button" class="lm-outline" onclick={pickExe} disabled={runtimeLocked}>更改路径</button>
+                  <button type="button" class="lm-outline lm-icon" aria-label="打开游戏目录" title="打开游戏目录"
+                    onclick={() => config?.game_exe && api.openPathInExplorer(config.game_exe)}><IconFolderOpen size={15} /></button>
+                </div>
+              {/if}
+            </div>
+
+            {#if onworkmode}
+              <div class="lm-setting">
+                <div>
+                  <b>工作模式</b>
+                  <p>游玩模式直接进入游戏；抓取模式便于抓取模型与贴图。</p>
+                </div>
+                <div>
+                  <button
+                    type="button"
+                    class="lm-outline"
+                    aria-haspopup="menu"
+                    aria-expanded={modeMenuOpen}
+                    disabled={gameRunning}
+                    title={gameRunning ? "工作模式 · 游戏运行中，退出后可操作" : "工作模式"}
+                    onclick={(e) => openModeMenu(e.currentTarget as HTMLElement)}
+                  >
+                    {config?.work_mode === "dev" ? "抓取模式" : "游玩模式"}
+                    <IconChevronDown size={14} />
+                  </button>
+                </div>
+              </div>
+            {/if}
+
+
+          {/if}
+        </section>
+        {#if !resourceOnly}
+          <section class="settings-group"><h3>运行准备</h3>
+            <div class="lm-setting">
+              <div><b>运行组件</b><p>{coreName} 游戏核心 · XXMI 注入器</p></div>
+              <div><button type="button" class="lm-outline" onclick={() => chooseTab("运行组件", true)}>查看组件 <IconChevronRight size={14} /></button></div>
+            </div>
+          </section>
+          <details class="settings-advanced"><summary>高级启动选项</summary>
+            <div class="lm-setting">
               <div>
+                <b>初始化延迟</b>
+                <p>按官方 XXMI 方式写入 d3dx.ini 的 [System]，仅在启动时机过早时调整（默认 0 ms）。</p>
+              </div>
+              <div class="lm-delay">
+                <input
+                  aria-label="初始化延迟"
+                  type="range"
+                  min="0"
+                  max="3000"
+                  step="100"
+                  bind:value={delayDraft}
+                  onchange={saveDelay}
+                />
+                <span class="lm-ms">{delayDraft} ms</span>
+              </div>
+            </div>
+
+
+          </details>
+        {/if}
+      {:else if activeTab === "诊断与维护"}
+        {#if !resourceOnly}
+          {#if gameRunning}<p class="settings-notice">游戏运行中。退出游戏后可重新关联运行入口或修复部署。</p>{/if}
+          <section class="settings-group">
+            <h3>运行准备</h3>
+            <div class="lm-setting">
+              <div><b>诊断中心</b><p>查看环境检查、Mod 部署与冲突，按问题处理。</p></div>
+              {#if ondiagnose}<div><button type="button" class="lm-primary" onclick={() => ondiagnose?.()}>前往诊断</button></div>{/if}
+            </div>
+            <div class="lm-setting">
+              <div>
+                <b>3Dmigoto Mods 目录</b>
+                <p class="lm-path" title={config?.mods_dir ?? "未初始化"}>
+                  {compactPath(config?.mods_dir, config?.storage_root)}
+                </p>
+                <p>当前游戏的 Junction 入口。</p>
+              </div>
+              <div class="lm-row-actions">
+                {#if config?.mods_dir}
+                  <button
+                    type="button"
+                    class="lm-outline lm-icon"
+                    title="在资源管理器中打开"
+                    aria-label="打开 Mods 目录"
+                    onclick={() => config?.mods_dir && api.openPathInExplorer(config.mods_dir)}
+                  >
+                    <IconFolderOpen size={15} />
+                  </button>
+                {/if}
+                <small class={config?.mods_dir ? "lm-enabled" : "lm-warning"}>
+                  {config?.mods_dir ? "LiquiMod 托管" : "尚未初始化"}
+                </small>
                 <button
                   type="button"
                   class="lm-outline"
-                  aria-haspopup="menu"
-                  aria-expanded={modeMenuOpen}
-                  disabled={gameRunning}
-                  title={gameRunning ? "工作模式 · 游戏运行中，退出后可操作" : "工作模式"}
-                  onclick={(e) => openModeMenu(e.currentTarget as HTMLElement)}
+                  disabled={runtimeLocked}
+                  title={gameRunning ? "游戏运行中，退出后可初始化或修复入口" : undefined}
+                  onclick={() => (initConfirmOpen = true)}
                 >
-                  {config?.work_mode === "dev" ? "抓取模式" : "游玩模式"}
-                  <IconChevronDown size={14} />
+                  {config?.mods_dir ? "重新关联入口" : "初始化运行入口"}
                 </button>
               </div>
             </div>
-          {/if}
-
-        </section>
-        <section class="settings-group"><h3>运行准备</h3>
-          <div class="lm-setting">
-            <div><b>运行组件</b><p>{coreName} 游戏核心 · XXMI 注入器</p></div>
-            <div><button type="button" class="lm-outline" onclick={() => chooseTab("运行组件", true)}>查看组件 <IconChevronRight size={14} /></button></div>
-          </div>
-        </section>
-        <details class="settings-advanced"><summary>高级启动选项</summary>
-          <div class="lm-setting">
-            <div>
-              <b>初始化延迟</b>
-              <p>按官方 XXMI 方式写入 d3dx.ini 的 [System]，仅在启动时机过早时调整（默认 0 ms）。</p>
-            </div>
-            <div class="lm-delay">
-              <input
-                aria-label="初始化延迟"
-                type="range"
-                min="0"
-                max="3000"
-                step="100"
-                bind:value={delayDraft}
-                onchange={saveDelay}
-              />
-              <span class="lm-ms">{delayDraft} ms</span>
-            </div>
-          </div>
 
 
-        </details>
-      {:else if activeTab === "诊断与维护"}
-        {#if gameRunning}<p class="settings-notice">游戏运行中。退出游戏后可重新关联运行入口或修复部署。</p>{/if}
-        <section class="settings-group">
-          <h3>运行准备</h3>
-          <div class="lm-setting">
-            <div><b>诊断中心</b><p>查看环境检查、Mod 部署与冲突，按问题处理。</p></div>
-            {#if ondiagnose}<div><button type="button" class="lm-primary" onclick={() => ondiagnose?.()}>前往诊断</button></div>{/if}
-          </div>
-          <div class="lm-setting">
-            <div>
-              <b>3Dmigoto Mods 目录</b>
-              <p class="lm-path" title={config?.mods_dir ?? "未初始化"}>
-                {compactPath(config?.mods_dir, config?.storage_root)}
-              </p>
-              <p>当前游戏的 Junction 入口。</p>
-            </div>
-            <div class="lm-row-actions">
-              {#if config?.mods_dir}
-                <button
-                  type="button"
-                  class="lm-outline lm-icon"
-                  title="在资源管理器中打开"
-                  aria-label="打开 Mods 目录"
-                  onclick={() => config?.mods_dir && api.openPathInExplorer(config.mods_dir)}
-                >
-                  <IconFolderOpen size={15} />
-                </button>
-              {/if}
-              <small class={config?.mods_dir ? "lm-enabled" : "lm-warning"}>
-                {config?.mods_dir ? "LiquiMod 托管" : "尚未初始化"}
-              </small>
-              <button
-                type="button"
-                class="lm-outline"
-                disabled={runtimeLocked}
-                title={gameRunning ? "游戏运行中，退出后可初始化或修复入口" : undefined}
-                onclick={() => (initConfirmOpen = true)}
-              >
-                {config?.mods_dir ? "重新关联入口" : "初始化运行入口"}
-              </button>
-            </div>
-          </div>
-
-
-          {#if diagStatus?.checks.some((check) => check.id === "webview2" && check.state === "fail")}
-            <div class="lm-setting"><div><b>WebView2 运行时</b><p>需要修复桌面运行环境。</p></div>
-              <div><button class="lm-outline" type="button" onclick={openWebView2Download}>打开 WebView2 下载页</button></div>
-            </div>
-          {/if}
-        </section>
+            {#if diagStatus?.checks.some((check) => check.id === "webview2" && check.state === "fail")}
+              <div class="lm-setting"><div><b>WebView2 运行时</b><p>需要修复桌面运行环境。</p></div>
+                <div><button class="lm-outline" type="button" onclick={openWebView2Download}>打开 WebView2 下载页</button></div>
+              </div>
+            {/if}
+          </section>
+        {/if}
         <section class="settings-group"><h3>维护工具</h3>
-          {#if diagStatus?.defender_command}
+          {#if !resourceOnly && diagStatus?.defender_command}
           <div class="lm-setting">
                 <div>
                   <b>Defender 排除项命令</b>
@@ -1292,23 +1322,26 @@
 
         </section>
         <section class="settings-group"><h3>{activeGame.display_name} · Mod 行为</h3>
-          <div class="lm-setting">
-            <div>
-              <b>安装后自动启用</b>
-              <p>解压并导入 Mod 成功后，立即创建 Junction 部署到游戏。</p>
+          {#if !resourceOnly}
+            <div class="lm-setting">
+              <div>
+                <b>安装后自动启用</b>
+                <p>解压并导入 Mod 成功后，立即创建 Junction 部署到游戏。</p>
+              </div>
+              <div>
+                <button
+                  type="button"
+                  class="lm-sw"
+                  role="switch"
+                  aria-checked={config?.auto_enable ?? false}
+                  aria-label="自动启用"
+                  onclick={() => toggleAutoEnable(!(config?.auto_enable ?? false))}
+                ></button>
+              </div>
             </div>
-            <div>
-              <button
-                type="button"
-                class="lm-sw"
-                role="switch"
-                aria-checked={config?.auto_enable ?? false}
-                aria-label="自动启用"
-                onclick={() => toggleAutoEnable(!(config?.auto_enable ?? false))}
-              ></button>
-            </div>
-          </div>
 
+
+          {/if}
           <div class="lm-setting">
             <div>
               <b>角色库名称</b>
@@ -1331,29 +1364,31 @@
           </div>
 
         </section>
-        <section class="settings-group"><h3>旧版数据</h3>
-          <div class="lm-setting">
-            <div>
-              <b>迁移旧版 Mod</b>
-              <p>从旧 3DMigoto / SSMI 工作区目录扫描并迁移已发现的 Mod。</p>
-              {#if migrateOldFailure}
-                <p class="lm-warning">
-                  上次迁移有 {migrateOldFailure.failed} 个 Mod 未导入{#if migrateOldFailure.errors.length > 0}：{migrateOldFailure.errors.slice(0, 3).join("；")}{migrateOldFailure.errors.length > 3 ? ` 等 ${migrateOldFailure.errors.length} 条` : ""}{/if}
-                </p>
-              {/if}
+        {#if !resourceOnly}
+          <section class="settings-group"><h3>旧版数据</h3>
+            <div class="lm-setting">
+              <div>
+                <b>迁移旧版 Mod</b>
+                <p>从旧 3DMigoto / SSMI 工作区目录扫描并迁移已发现的 Mod。</p>
+                {#if migrateOldFailure}
+                  <p class="lm-warning">
+                    上次迁移有 {migrateOldFailure.failed} 个 Mod 未导入{#if migrateOldFailure.errors.length > 0}：{migrateOldFailure.errors.slice(0, 3).join("；")}{migrateOldFailure.errors.length > 3 ? ` 等 ${migrateOldFailure.errors.length} 条` : ""}{/if}
+                  </p>
+                {/if}
+              </div>
+              <div>
+                <button
+                  type="button"
+                  class="lm-outline"
+                  disabled={runtimeLocked}
+                  title={gameRunning ? "游戏运行中，退出后可迁移旧版 Mod" : undefined}
+                  onclick={handleMigrateOldMigoto}
+                >迁移旧版 Mod</button>
+              </div>
             </div>
-            <div>
-              <button
-                type="button"
-                class="lm-outline"
-                disabled={runtimeLocked}
-                title={gameRunning ? "游戏运行中，退出后可迁移旧版 Mod" : undefined}
-                onclick={handleMigrateOldMigoto}
-              >迁移旧版 Mod</button>
-            </div>
-          </div>
 
-        </section>
+          </section>
+        {/if}
       {:else if activeTab === "通用偏好"}
         <section class="settings-group"><h3>界面主题</h3>
           <ThemePicker value={config?.theme ?? "auto"} busy={themePending} onpick={onpicktheme} />
@@ -1430,32 +1465,34 @@
 
         </section>
       {:else if activeTab === "连接与数据"}
-        <section class="settings-group">
-          <h3>游戏图鉴</h3>
-          <div class="lm-setting">
-            <div>
-              <b>{assetSectionTitle}</b>
-              <p>当前版本 {localAssetVersion || "内嵌预置版本"}
-                {#if assetUpdate?.has_update} · {assetUpdate.remote_version ? `可用版本 ${assetUpdate.remote_version}` : "有可用数据更新"}
-                {:else if assetUpdate} · 已是最新版本{/if}
-              </p>
-              {#if assetNotice}<p class:lm-warning={assetNotice.error} role="status">{assetNotice.text}</p>{/if}
+        {#if !resourceOnly}
+          <section class="settings-group">
+            <h3>游戏图鉴</h3>
+            <div class="lm-setting">
+              <div>
+                <b>{assetSectionTitle}</b>
+                <p>当前版本 {localAssetVersion || "内嵌预置版本"}
+                  {#if assetUpdate?.has_update} · {assetUpdate.remote_version ? `可用版本 ${assetUpdate.remote_version}` : "有可用数据更新"}
+                  {:else if assetUpdate} · 已是最新版本{/if}
+                </p>
+                {#if assetNotice}<p class:lm-warning={assetNotice.error} role="status">{assetNotice.text}</p>{/if}
+              </div>
+              <div class="lm-row-actions">
+                <button type="button" class="lm-outline" disabled={checkingUpdate || syncing || switchingGame || storageBusy}
+                  onclick={handleCheckAssetUpdate}>{checkingUpdate ? "检查中…" : "检查数据更新"}</button>
+                {#if assetUpdate || syncing}
+                  <button type="button" class:lm-primary={assetUpdate?.has_update} class:lm-outline={!assetUpdate?.has_update}
+                    disabled={syncing || checkingUpdate || switchingGame || storageBusy}
+                    onclick={handleSyncAssets}>{syncing ? "正在同步…" : assetUpdate?.has_update ? assetSyncLabel : "重新同步数据"}</button>
+                {/if}
+              </div>
             </div>
-            <div class="lm-row-actions">
-              <button type="button" class="lm-outline" disabled={checkingUpdate || syncing || switchingGame || storageBusy}
-                onclick={handleCheckAssetUpdate}>{checkingUpdate ? "检查中…" : "检查数据更新"}</button>
-              {#if assetUpdate || syncing}
-                <button type="button" class:lm-primary={assetUpdate?.has_update} class:lm-outline={!assetUpdate?.has_update}
-                  disabled={syncing || checkingUpdate || switchingGame || storageBusy}
-                  onclick={handleSyncAssets}>{syncing ? "正在同步…" : assetUpdate?.has_update ? assetSyncLabel : "重新同步数据"}</button>
-              {/if}
-            </div>
-          </div>
-          {#if syncProgress}
-            <p class="settings-notice" role="status">{syncProgress.message}</p>
-            <progress aria-label="图鉴同步进度" max="100" value={syncProgress.percent}></progress>
-          {/if}
-        </section>
+            {#if syncProgress}
+              <p class="settings-notice" role="status">{syncProgress.message}</p>
+              <progress aria-label="图鉴同步进度" max="100" value={syncProgress.percent}></progress>
+            {/if}
+          </section>
+        {/if}
         <section class="settings-group"><h3>全局网络配置</h3>
           <div class="lm-setting">
             <div>
@@ -1551,7 +1588,11 @@
 >
   {#if switchConfirmGame}
     <p>
-      切换后将使用《{switchConfirmGame.display_name}》独立的 Mod 仓库、3Dmigoto 工作区与 {switchConfirmGame.core_package} 核心套件。
+      {#if supportsRuntime(switchConfirmGame.id)}
+        切换后将使用《{switchConfirmGame.display_name}》独立的 Mod 仓库、3Dmigoto 工作区与 {switchConfirmGame.core_package} 核心套件。
+      {:else}
+        切换后将使用《{switchConfirmGame.display_name}》独立的资源仓库，可导入和整理 Mod，暂不支持启动和部署。
+      {/if}
     </p>
     <p style="margin-top: 10px">
       请先退出正在运行的游戏；当前游戏的仓库与配置会保留，可随时切回。

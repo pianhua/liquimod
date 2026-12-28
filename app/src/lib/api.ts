@@ -1,3 +1,5 @@
+import { isGameId, normalizeGame, supportsRuntime, type GameId } from "./games";
+import { resourceCatalog } from "./mockCatalog";
 import { invoke } from "@tauri-apps/api/core";
 import { readonly, writable } from "svelte/store";
 import { weaponTypeLabel } from "./elements";
@@ -94,6 +96,7 @@ export interface GameInfoDto {
   id: string;
   display_name: string;
   core_package: string;
+  supports_runtime?: boolean;
   asset_key: string;
   process_names: string[];
 }
@@ -304,7 +307,7 @@ export type InstallResult =
   | { status: "needs_password" };
 
 export interface LibraryIdentity {
-  game: "hsr" | "genshin";
+  game: GameId;
   library_root: string;
 }
 
@@ -349,7 +352,7 @@ const mockCharacters: CharacterSummary[] = [
   { internal_name: "Others", display_name: "其他", image: null, total: 2, enabled: 0, element: null, rarity: null, is_favorite: false },
 ];
 
-const mockMods: (ModDto & { character?: string })[] = [
+let mockMods: (ModDto & { character?: string })[] = [
   { id: 1, name: "Summer Skin", enabled: true, installed_at: 1755000000, thumb: null, size_bytes: 12345678, file_count: 42, path: "C:/mock/Library/mods/Firefly/Summer Skin", category_id: null, note: null, cover_image: null, active_variant: "Option A", variants: [{ name: "Option A" }, { name: "Option B" }] },
   { id: 2, name: "Battle FX+", enabled: false, installed_at: 1755100000, thumb: null, size_bytes: 12345678, file_count: 42, path: "C:/mock/Library/mods/Firefly/Battle FX+", category_id: null, note: null, cover_image: null },
   { id: 3, name: "HD Textures", enabled: false, installed_at: 1755200000, thumb: null, size_bytes: 12345678, file_count: 42, path: "C:/mock/Library/mods/Firefly/HD Textures", category_id: 1, note: null, cover_image: null },
@@ -402,12 +405,12 @@ function mockModImages(cover?: string | null): ModImageDto[] {
   return images;
 }
 
-const mockPresets: PresetDto[] = [
+let mockPresets: PresetDto[] = [
   { id: 1, name: "日常出战", created_at: 1755000000 },
   { id: 2, name: "截图模式", created_at: 1755100000 },
 ];
-const mockPresetMembers = new Map<number, number[]>([[1, [1]], [2, [2, 3]]]);
-const mockPresetNotes = new Map<number, string>();
+let mockPresetMembers = new Map<number, number[]>([[1, [1]], [2, [2, 3]]]);
+let mockPresetNotes = new Map<number, string>();
 
 let mockDesktop: DesktopOptions = { close_to_tray: false, shortcut: null };
 const mockAliases = new Map<string, string>();
@@ -471,10 +474,16 @@ const mockGenshinWeapons: WeaponSummary[] = [
 const mockGames: GameInfoDto[] = [
   { id: "hsr", display_name: "崩坏：星穹铁道", core_package: "SRMI", asset_key: "Honkai", process_names: ["StarRail.exe"] },
   { id: "genshin", display_name: "原神", core_package: "GIMI", asset_key: "Genshin", process_names: ["GenshinImpact.exe", "YuanShen.exe"] },
+  { id: "zzz", display_name: "绝区零", core_package: "", asset_key: "zzz", process_names: [], supports_runtime: false },
+  { id: "wuwa", display_name: "鸣潮", core_package: "", asset_key: "wuwa", process_names: [], supports_runtime: false },
 ];
 
+const mockRosters = { hsr: mockCharacters, genshin: mockGenshinCharacters, zzz: resourceCatalog("zzz"), wuwa: resourceCatalog("wuwa") };
+const mockLibraries = new Map<string, {
+  mods: typeof mockMods; categories: CategoryDto[]; plans: PresetDto[]; members: Map<number, number[]>; notes: Map<number, string>;
+}>();
 function activeCharacters(): CharacterSummary[] {
-  return mockConfig.active_game === "genshin" ? mockGenshinCharacters : mockCharacters;
+  return mockRosters[normalizeGame(mockConfig.active_game)];
 }
 
 function mockPresetDiff(id: number, name: string): PresetPreviewDto {
@@ -509,11 +518,20 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         return structuredClone(mockConfig) as T;
       case "switch_game": {
         const game = String(args?.game ?? "");
-        if (game !== "hsr" && game !== "genshin") throw `不支持的游戏：${game}`;
+        if (!isGameId(game)) throw `不支持的游戏：${game}`;
         if (mockConfig.active_game !== game) {
+          mockLibraries.set(mockConfig.active_game, { mods: mockMods, categories: mockCategories, plans: mockPresets,
+            members: mockPresetMembers, notes: mockPresetNotes });
+          const next = mockLibraries.get(game);
           mockConfig.active_game = game;
-          mockCategories = game === "genshin" ? mockGenshinCategories : mockHsrCategories;
-          mockConfig.library_root = game === "genshin" ? "C:/mock/Games/genshin/Library" : "C:/mock/Library";
+          mockCategories = next?.categories ?? (game === "genshin" ? mockGenshinCategories : [
+            { id: 1, name: "装备", ord: 1, kind: "equipment", mod_count: 0 }, ...structuredClone(mockHsrCategories.slice(1, 5)),
+          ]);
+          mockMods = next?.mods ?? [];
+          mockPresets = next?.plans ?? [];
+          mockPresetMembers = next?.members ?? new Map();
+          mockPresetNotes = next?.notes ?? new Map();
+          mockConfig.library_root = game === "hsr" ? "C:/mock/Library" : "C:/mock/Games/" + game + "/Library";
           mockConfig.mods_dir = null;
         }
         return structuredClone(mockConfig) as T;
@@ -917,7 +935,7 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         const entries = await call<ModIndexDto[]>("list_mod_index");
         return {
           ...context, display_name: mockGames.find((x) => x.id === game)?.display_name, theme: mockConfig.theme,
-          configured: true, running: false, warn_multiple: mockConfig.warn_multiple_mods, tags: mockTagCatalog(context),
+          configured: supportsRuntime(game), running: false, warn_multiple: mockConfig.warn_multiple_mods, tags: mockTagCatalog(context),
           mods: entries.map((m) => ({ ...m, source_available: true,
             label: activeCharacters().find((x) => x.internal_name === m.character)?.display_name ?? m.character })),
         } as T;
@@ -1200,7 +1218,8 @@ export const api = {
   savePreset: (name: string) => call<PresetDto>("save_preset", { name }),
   applyPreset: (id: number, name: string) =>
     call<ApplyResultDto>("apply_preset", { id, name }),
-  deletePreset: (id: number) => call<void>("delete_preset", { id }),
+  deletePreset: (id: number, context?: LibraryIdentity, expected?: Plan) =>
+    call<void>("delete_preset", { id, context, expected }),
   listPasswords: () => call<string[]>("list_passwords"),
   addPassword: (value: string) => call<void>("add_password", { value }),
   removePassword: (value: string) => call<void>("remove_password", { value }),
@@ -1423,13 +1442,10 @@ export interface RepairDeploymentResultDto {
 
 export type AssetKind = "character" | "weapon";
 
-function normalizeGame(game: string | null | undefined): "hsr" | "genshin" {
-  return game?.toLowerCase() === "genshin" ? "genshin" : "hsr";
-}
-
 /// 静态立绘 URL（SvelteKit files.assets 指向 assets/ui）。
 /// HSR：/hsr/images/<file>；原神：/genshin/images/{characters,weapons}/<file>。
 export function portraitUrl(image: string, game = "hsr", kind: AssetKind = "character"): string {
+  if (!supportsRuntime(normalizeGame(game))) return "";
   if (normalizeGame(game) === "genshin") {
     const dir = kind === "weapon" ? "weapons" : "characters";
     return `/genshin/images/${dir}/${image}`;
@@ -1452,6 +1468,7 @@ export async function resolveCharacterImage(
   kind: AssetKind = "character",
 ): Promise<string> {
   const normalized = normalizeGame(game);
+  if (!supportsRuntime(normalized)) return "";
   if (!filename) return normalized === "genshin" ? "" : "/hsr/images/Others.png";
   const key = imageCacheKey(filename, normalized, kind);
   if (characterImageCache.has(key)) {

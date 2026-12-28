@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { supportsRuntime } from "$lib/games";
   import { onMount, tick } from "svelte";
   import { api, isTauri, type LibraryIdentity, type ModIndexDto, type Plan } from "$lib/api";
-  import { IconPencil, IconUpload } from "$lib/components/icons";
+  import { IconPencil, IconTrash, IconUpload } from "$lib/components/icons";
   import { asRef, type ManagementStore } from "./store.svelte";
   import { downloadPlan, maxPlanSize, parsePlan, resolvePlan, type Resolved } from "./plans";
   import ModPicker from "./ModPicker.svelte";
@@ -13,7 +14,7 @@
   } = $props();
 
   let plans = $state.raw<Plan[]>([]);
-  let mode = $state<"list" | "edit" | "import" | "preview">("list");
+  let mode = $state<"list" | "edit" | "import" | "delete" | "preview">("list");
   let target = $state.raw<Plan | null>(null);
   let query = $state("");
   let loading = $state(true);
@@ -28,7 +29,9 @@
   let mapping = $state<PlanImport>();
   let upload = $state<HTMLInputElement>();
   let input = $state<HTMLInputElement>();
+  let dismiss = $state<HTMLButtonElement>();
   let add = $state<HTMLButtonElement>();
+  const resourceOnly = $derived(!supportsRuntime(scope.game));
   const enabled = $derived(mods.filter((m) => m.enabled));
   const index = $derived(new Map(mods.map((m) => [m.id, m])));
   const filtered = $derived(plans.filter((p) => (p.name + " " + p.note).toLowerCase().includes(query.trim().toLowerCase())));
@@ -87,7 +90,27 @@
       });
       plans = await api.savePlan(scope, { original: target, name: name.trim(), note: note.trim(), members, keep_missing: keep ? missing : [] });
       query = "";
-      status = "已保存「" + name.trim() + "」，启用状态未变";
+      status = "已保存「" + name.trim() + "」" + (resourceOnly ? "" : "，启用状态未变");
+      cancel();
+    } catch (e) { error = String(e); }
+    finally { if (store.scope === scope) store.busy = false; }
+  }
+
+  function confirmRemoval(p: Plan) {
+    reset(p);
+    mode = "delete";
+    void tick().then(() => dismiss?.focus());
+  }
+
+  async function remove() {
+    if (!target || locked) return;
+    store.busy = true;
+    error = "";
+    const row = target;
+    try {
+      await api.deletePreset(row.id, scope, row);
+      plans = plans.filter((p) => p.id !== row.id);
+      status = "已删除预设「" + row.name + "」";
       cancel();
     } catch (e) { error = String(e); }
     finally { if (store.scope === scope) store.busy = false; }
@@ -164,7 +187,10 @@
         <div class="mg-actions">
           <button type="button" class="lm-icon" aria-label={"编辑预设 " + p.name} title="编辑成员和备注" disabled={locked} onclick={() => start(p)}><IconPencil size={15}/></button>
           <button type="button" class="lm-plain" aria-label={"导出预设 " + p.name} title="导出 JSON，包含预设备注" disabled={locked} onclick={() => exportFile(p)}>导出</button>
-          <button type="button" class="lm-outline" aria-label={"预览预设 " + p.name} disabled={locked} onclick={() => { reset(p); mode = "preview"; }}>预览</button>
+          <button type="button" class="lm-icon" aria-label={"删除预设 " + p.name} title="删除预设" disabled={locked} onclick={() => confirmRemoval(p)}><IconTrash size={15}/></button>
+          {#if !resourceOnly}
+            <button type="button" class="lm-outline" aria-label={"预览预设 " + p.name} disabled={locked} onclick={() => { reset(p); mode = "preview"; }}>预览</button>
+          {/if}
         </div>
       </div>
     {:else}
@@ -172,8 +198,22 @@
     {/each}
   </div>
   <div class="mg-foot">
+    {#if resourceOnly}<small>当前游戏支持保存和交换清单，暂未开放应用预设。</small>
+    {:else}
     <small>当前仓库共 {enabled.length} 个 Mod 已启用</small>
     <button class="lm-outline" type="button" disabled={locked || !enabled.length} onclick={() => { reset(); mode = "preview"; }}>全部停用…</button>
+    {/if}
+  </div>
+{:else if mode === "delete"}
+  <div class="mg-scroll">
+    <div class="mg-row mg-name">
+      <strong class="mg-cut">删除预设「{target?.name}」？</strong>
+      <small>仅删除这份清单和备注，保留所有 Mod。此操作无法撤销。</small>
+    </div>
+  </div>
+  <div class="mg-foot">
+    <button class="lm-outline" type="button" disabled={locked} bind:this={dismiss} onclick={cancel}>取消</button>
+    <button class="lm-primary lm-danger" type="button" disabled={locked} onclick={remove}>确认删除预设</button>
   </div>
 {:else if mode === "edit"}
   <div class="mg-toolbar">
@@ -185,7 +225,7 @@
     <label class="retain"><input type="checkbox" bind:checked={keep}/>保留 {missing.length} 个缺失项的引用，以便回收站恢复后继续使用</label>
   {/if}
   <div class="mg-foot">
-    <small class:lm-danger={duplicate}>{duplicate ? "已有同名预设，请更换名称" : selected.length ? "保存不会改变当前启用状态" : "空预设应用后将停用全部 Mod"}</small>
+    <small class:lm-danger={duplicate}>{duplicate ? "已有同名预设，请更换名称" : resourceOnly ? "清单只记录选中的 Mod" : selected.length ? "保存不会改变当前启用状态" : "空预设应用后将停用全部 Mod"}</small>
     <button class="lm-outline" type="button" disabled={locked} onclick={cancel}>取消</button>
     <button class="lm-primary" type="button" disabled={locked || duplicate || !name.trim()} onclick={save}>保存预设</button>
   </div>

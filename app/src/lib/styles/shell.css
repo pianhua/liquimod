@@ -166,6 +166,10 @@
   background: url("../assets/brand/lian.png") center / contain no-repeat;
 }
 .lm-mode { margin-left: 12px; color: var(--lm-sub); font-size: 12px; gap: 4px; height: 24px; }
+.lm-launcher > small.lm-mode { display: flex; align-items: center; }
+.lm-launcher > .lm-outline { margin-top: 10px; width: 100%; height: 36px; }
+.lm-compact .lm-launcher > .lm-outline { margin-top: 0; padding: 0; }
+.lm-compact .lm-launcher > .lm-outline span { display: none; }
 .lm-mode:hover { color: var(--lm-ink); }
 .lm-mode svg { width: 13px; height: 13px; }
 .lm-pair {

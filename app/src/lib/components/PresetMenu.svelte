@@ -193,6 +193,9 @@
   {/if}
 {/snippet}
 
+{#if library?.resourceOnly}
+  <button type="button" class="lm-plain" onclick={() => management?.open("plans")}><IconBookmark size={15}/>预设清单</button>
+{:else}
 <div class="lm-preset">
   <button
     bind:this={trigger}
@@ -340,6 +343,7 @@
     </div>
   {/if}
 </div>
+{/if}
 
 {#if previewTarget}
   <PresetPreview

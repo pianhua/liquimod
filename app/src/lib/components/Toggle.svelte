@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { currentLibrary } from "$lib/libraryContext";
+  const library = currentLibrary();
   let {
     checked,
     disabled = false,
@@ -18,6 +20,7 @@
   } = $props();
 </script>
 
+{#if !library?.resourceOnly}
 <button
   type="button"
   role="switch"
@@ -32,6 +35,7 @@
     if (!disabled && !pending) onchange(!checked);
   }}
 ></button>
+{/if}
 
 <style>
   .lm-sw {

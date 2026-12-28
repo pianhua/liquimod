@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { supportsRuntime, type GameId } from "$lib/games";
   import type { CharacterSummary } from "$lib/api";
   import LibraryCardBody from "./LibraryCardBody.svelte";
+  import { IconUser } from "./icons";
   import { portraitVars } from "$lib/portraits";
   import { elementDefinition } from "$lib/elements";
 
@@ -15,7 +17,7 @@
   }: {
     character: CharacterSummary;
     /** 当前游戏：影响立绘目录与元素名解析 */
-    game?: "hsr" | "genshin";
+    game?: GameId;
     warnMultipleEnabled?: boolean;
     onclick: () => void;
     onmenu?: (e: MouseEvent, character: CharacterSummary) => void;
@@ -23,7 +25,7 @@
     ontogglefavorite?: (character: CharacterSummary) => void;
   } = $props();
 
-  const element = $derived(elementDefinition(character.element));
+  const element = $derived(elementDefinition(character.element, game));
 
   function handleFavoriteClick(e: MouseEvent) {
     e.preventDefault();
@@ -42,19 +44,36 @@
     onmenu(e, character);
   }}
 >
-  <LibraryCardBody
-    entry={character}
-    {game}
-    descriptor={element?.label ?? character.element}
-    {warnMultipleEnabled}
-    {onclick}
-  >
-    {#if element?.path}
-      <span class="lm-affinity" aria-hidden="true" style:color={element.color}>
-        <svg viewBox="0 0 24 24" fill="currentColor"><path d={element.path} /></svg>
+  {#if !supportsRuntime(game)}
+    <button type="button" class="lm-cardbody lm-catalog-entry"
+      data-nav-id={"char:" + character.internal_name}
+      title={character.display_name + " · " + character.internal_name + " · " + (element?.label ?? "通用")}
+      {onclick}>
+      <span class="catalog-mark" aria-hidden="true" style:--tone={element?.color ?? "var(--lm-quiet)"}>
+        {#if element?.path}
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d={element.path} /></svg>
+        {:else}
+          <IconUser size={20} />
+        {/if}
       </span>
-    {/if}
-  </LibraryCardBody>
+      <span class="catalog-label"><b>{character.display_name}</b><small>{character.internal_name}</small></span>
+      <small class:lm-enabled={character.total > 0}>{character.total || "—"}</small>
+    </button>
+  {:else}
+    <LibraryCardBody
+      entry={character}
+      {game}
+      descriptor={element?.label ?? character.element}
+      {warnMultipleEnabled}
+      {onclick}
+    >
+      {#if element?.path}
+        <span class="lm-affinity" aria-hidden="true" style:color={element.color}>
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d={element.path} /></svg>
+        </span>
+      {/if}
+    </LibraryCardBody>
+  {/if}
 
   <button
     type="button"

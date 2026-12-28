@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { currentLibrary } from "$lib/libraryContext";
+  const library = currentLibrary();
   import type { CategoryDto } from "$lib/api";
   import {
     IconPower,
@@ -84,28 +86,30 @@
       </span>
       <span class="lm-batch-sep" aria-hidden="true"></span>
 
-      <button
-        type="button"
-        class="lm-plain lm-enabled"
-        aria-label="启用"
-        title={enableReason || enableHint}
-        disabled={!!enableReason}
-        onclick={onEnableAll}
-      >
-        <IconPower size={16} />
-        <span>启用</span>
-      </button>
-      <button
-        type="button"
-        class="lm-plain"
-        aria-label="禁用"
-        title={disableReason || "禁用所有选中的 Mod"}
-        disabled={!!disableReason}
-        onclick={onDisableAll}
-      >
-        <IconPowerOff size={16} />
-        <span>禁用</span>
-      </button>
+      {#if !library?.resourceOnly}
+        <button
+          type="button"
+          class="lm-plain lm-enabled"
+          aria-label="启用"
+          title={enableReason || enableHint}
+          disabled={!!enableReason}
+          onclick={onEnableAll}
+        >
+          <IconPower size={16} />
+          <span>启用</span>
+        </button>
+        <button
+          type="button"
+          class="lm-plain"
+          aria-label="禁用"
+          title={disableReason || "禁用所有选中的 Mod"}
+          disabled={!!disableReason}
+          onclick={onDisableAll}
+        >
+          <IconPowerOff size={16} />
+          <span>禁用</span>
+        </button>
+      {/if}
       {#if onEditTags}
         <button
           type="button"

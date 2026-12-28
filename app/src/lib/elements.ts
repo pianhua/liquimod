@@ -85,15 +85,30 @@ export const GENSHIN_ELEMENTS: ElementDef[] = [
   },
 ];
 
+const variant = (id: string, label: string, glyph: string): ElementDef =>
+  ({ ...ELEMENTS.find((e) => e.id === glyph)!, id, label });
+const ZZZ_ELEMENTS = [ELEMENTS[0], variant("Physical", "物理", "Physical"), variant("Fire", "火", "Fire"),
+  variant("Ice", "冰", "Ice"), variant("Electric", "电", "Lightning"), variant("Ether", "以太", "Quantum"),
+  variant("Wind", "风", "Wind"), variant("Lumiflux", "流明", "Imaginary")];
+const WUWA_ELEMENTS = [ELEMENTS[0], variant("Glacio", "冷凝", "Ice"), variant("Fusion", "热熔", "Fire"),
+  variant("Electro", "导电", "Lightning"), variant("Aero", "气动", "Wind"),
+  variant("Spectro", "衍射", "Imaginary"), variant("Havoc", "湮灭", "Quantum")];
+
 /** 按游戏 id 选择元素筛选列表；未知游戏回退到《崩坏：星穹铁道》。 */
 export function elementsForGame(gameId: string | null | undefined): ElementDef[] {
-  return gameId?.toLowerCase() === "genshin" ? GENSHIN_ELEMENTS : ELEMENTS;
+  switch (gameId?.toLowerCase()) {
+    case "genshin": return GENSHIN_ELEMENTS;
+    case "zzz": return ZZZ_ELEMENTS;
+    case "wuwa": return WUWA_ELEMENTS;
+    default: return ELEMENTS;
+  }
 }
 
-export function elementDefinition(id: string | null | undefined): ElementDef | undefined {
+export function elementDefinition(id: string | null | undefined, game?: string): ElementDef | undefined {
   if (!id) return;
   const key = id.toLowerCase();
   return (
+    elementsForGame(game).find((e) => e.id.toLowerCase() === key) ??
     ELEMENTS.find((e) => e.id.toLowerCase() === key) ??
     GENSHIN_ELEMENTS.find((e) => e.id.toLowerCase() === key)
   );
