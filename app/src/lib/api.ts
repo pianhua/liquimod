@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { readonly, writable } from "svelte/store";
 import { weaponTypeLabel } from "./elements";
 import { mockTagCatalog } from "./mockTags";
+import { mockManagement } from "./management/mock";
 
 export interface ConfigDto {
   active_game: string;
@@ -122,6 +123,7 @@ export interface ModVariantDto {
 
 export interface ModDto {
   id: number;
+  target?: RemoveTarget;
   name: string;
   enabled: boolean;
   installed_at: number;
@@ -143,6 +145,7 @@ export interface ModDto {
 /** 全局搜索用的轻量 Mod 索引（含所属角色，不含缩略图与变体）。 */
 export interface ModIndexDto {
   id: number;
+  installed_at?: number;
   name: string;
   character: string;
   category_id: number | null;
@@ -155,6 +158,24 @@ export interface ModTag {
   id: number;
   name: string;
   mod_ids: number[];
+}
+
+export type ModRef = Pick<ModIndexDto, "id" | "name" | "character"> & { installed_at: number };
+export interface RemoveTarget { library_root: string; entry: ModRef; storage_kind: string }
+export type ModGroup = ModTag & { character: string };
+export type GroupEdit =
+  | { kind: "save"; original: ModGroup | null; character: string; name: string; members: ModRef[] }
+  | { kind: "delete"; original: ModGroup };
+
+export interface BinItem {
+  token: string;
+  name: string;
+  character: string;
+  deleted_at: number;
+  size_bytes: number;
+  file_count: number;
+  problem: string | null;
+  can_purge: boolean;
 }
 
 export type TagTarget = Pick<ModDto, "id" | "name" | "installed_at">;
@@ -247,7 +268,7 @@ export interface ApplyResultDto {
 }
 
 export type InstallResult =
-  | { status: "installed"; mod_id: number; name: string; character: string; warnings: string[] }
+  | { status: "installed"; mod_id: number; name: string; character: string; warnings: string[]; target?: RemoveTarget }
   | { status: "needs_password" };
 
 export interface LibraryIdentity {
@@ -550,7 +571,12 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         } as T;
       }
       case "uninstall_mod":
-        return undefined as T;
+      case "list_recycled":
+      case "restore_recycled":
+      case "purge_recycled":
+      case "list_mod_groups":
+      case "edit_mod_group":
+        return mockManagement(cmd, args ?? {}, mockConfig, mockMods) as T;
       case "set_mod_enabled": {
         const m = mockMods.find((x) => x.id === Number(args?.id));
         if (!m) throw "Mod 不存在";
@@ -695,6 +721,7 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
       case "list_mod_index":
         return structuredClone(mockMods.map((m) => ({
           id: m.id,
+          installed_at: m.installed_at,
           name: m.name,
           character: (m as ModDto & { character?: string }).character ?? (m.path.includes("/Firefly/") ? "Firefly" : "Others"),
           category_id: m.category_id,
@@ -1044,7 +1071,13 @@ export const api = {
     }),
   connectExternalMod: (path: string, character?: string | null) =>
     call<InstallResult>("connect_external_mod", { path, character: character ?? null }),
-  uninstallMod: (id: number) => call<void>("uninstall_mod", { id }),
+  uninstallMod: (id: number, target?: RemoveTarget) => call<void>("uninstall_mod", { id, ...(target && { target }) }),
+  listRecycled: (context: LibraryIdentity) => call<BinItem[]>("list_recycled", { context }),
+  restoreRecycled: (context: LibraryIdentity, token: string) => call<void>("restore_recycled", { context, token }),
+  purgeRecycled: (context: LibraryIdentity, token: string, name: string) =>
+    call<void>("purge_recycled", { context, token, name }),
+  listGroups: (context: LibraryIdentity) => call<ModGroup[]>("list_mod_groups", { context }),
+  editGroup: (context: LibraryIdentity, edit: GroupEdit) => call<ModGroup[]>("edit_mod_group", { context, edit }),
   listPresets: () => call<PresetDto[]>("list_presets"),
   previewPreset: (id: number, name: string) =>
     call<PresetPreviewDto>("preview_preset", { id, name }),

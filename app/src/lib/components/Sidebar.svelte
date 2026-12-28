@@ -34,6 +34,7 @@
     onnavigate,
     onopensettings,
     onopendiagnostics,
+    onmanage,
     onnewcategory,
     oncategorymenu,
     ontoggleworkmode,
@@ -56,6 +57,7 @@
     onnavigate: (v: View) => void;
     onopensettings?: () => void;
     onopendiagnostics?: () => void;
+    onmanage?: () => void;
     onnewcategory?: () => void;
     oncategorymenu?: (c: CategoryDto, x: number, y: number) => void;
     ontoggleworkmode?: () => void;
@@ -239,6 +241,12 @@
   </div>
 
   <div class="lm-navfoot">
+    {#if onmanage}
+      <button type="button" class="lm-navitem" aria-label="仓库管理" title="仓库管理" onclick={onmanage}>
+        <IconFolder />
+        <span>仓库管理</span>
+      </button>
+    {/if}
     <button
       type="button"
       class="lm-navitem"

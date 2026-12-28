@@ -116,7 +116,7 @@
     <div class="lm-modcard-confirm">
       <p>
         {isExternal ? "确认断开" : "确认卸载"} <b>{mod.name}</b>？<br />
-        {isExternal ? "仅移除 LiquiMod 索引与部署，源文件不会被删除" : "文件将被删除"}
+        {isExternal ? "仅移除 LiquiMod 索引与部署，源文件不会被删除" : "文件将移入回收站"}
       </p>
       <div class="lm-modcard-confirm-actions">
         <button type="button" class="lm-outline" onclick={() => (confirming = false)}>取消</button>

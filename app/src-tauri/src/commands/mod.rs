@@ -4,6 +4,7 @@ mod explorer;
 mod imports;
 mod launch;
 mod library;
+mod management;
 mod tags;
 
 use crate::config::Config;
@@ -274,6 +275,7 @@ pub struct VariantDto {
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ModDto {
+    pub target: RemoveTarget,
     pub id: i64,
     pub name: String,
     pub enabled: bool,
@@ -297,6 +299,7 @@ pub struct ModDto {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ModIndexDto {
     pub id: i64,
+    pub installed_at: i64,
     pub name: String,
     pub character: String,
     pub category_id: Option<i64>,
@@ -310,6 +313,7 @@ pub struct ModIndexDto {
 pub enum InstallResultDto {
     Installed {
         mod_id: i64,
+        target: RemoveTarget,
         name: String,
         character: String,
         warnings: Vec<String>,
@@ -619,6 +623,7 @@ fn collect_rows_where(
             });
             let source_available = dir.is_dir();
             ModRow {
+                target: RemoveTarget::new(lib, &m),
                 id: m.id,
                 name: m.name,
                 enabled: m.enabled,
@@ -672,6 +677,7 @@ fn rows_to_dtos(root: &Path, rows: Vec<ModRow>) -> Vec<ModDto> {
         .map(|m| {
             let thumb = thumb_data_url(root, &m.dir, m.id, m.cover_image.as_deref());
             ModDto {
+                target: m.target,
                 id: m.id,
                 name: m.name,
                 enabled: m.enabled,
@@ -695,6 +701,7 @@ fn rows_to_dtos(root: &Path, rows: Vec<ModRow>) -> Vec<ModDto> {
 }
 
 struct ModRow {
+    target: RemoveTarget,
     id: i64,
     name: String,
     enabled: bool,
@@ -927,6 +934,7 @@ fn finish_install(
             }
             Ok(InstallResultDto::Installed {
                 mod_id,
+                target: RemoveTarget::new(lib, &lib.db.get_mod(mod_id).map_err(|e| e.to_string())?),
                 name,
                 character,
                 warnings,
@@ -953,7 +961,7 @@ fn humanize_install_error(error: &LiquiModError) -> String {
     }
 }
 
-/// 卸载：启用中则先拆 Junction，再删库目录与 DB 记录。
+/// 先按部署写前日志停用。托管内容送入回收站，外部条目仅解除索引关联。
 pub fn remove_entry(lib: &Library, mods_dir: Option<&Path>, id: i64) -> Result<(), String> {
     let entry = lib.db.get_mod(id).map_err(|e| e.to_string())?;
     if entry.enabled {
@@ -963,12 +971,7 @@ pub fn remove_entry(lib: &Library, mods_dir: Option<&Path>, id: i64) -> Result<(
             .map_err(|e| e.to_string())?;
     }
     if entry.storage_kind == ModStorageKind::Managed {
-        let dir = lib.layout.root.join(&entry.rel_path);
-        match std::fs::remove_dir_all(&dir) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => return Err("删除 Mod 文件失败，可能有文件被占用".to_string()),
-        }
+        return lib.recycle_mod(id).map_err(|e| e.to_string());
     }
     lib.db.remove_mod(id).map_err(|e| e.to_string())?;
     liquimod_core::thumbs::remove_thumbnail(&lib.layout.root, id);
@@ -1100,6 +1103,7 @@ pub use imports::*;
 pub use launch::*;
 pub(crate) use library::open_in_explorer;
 pub use library::*;
+pub use management::*;
 pub use tags::*;
 
 #[cfg(test)]
@@ -1435,7 +1439,7 @@ mod tests {
     }
 
     #[test]
-    fn remove_entry_deletes_files_and_row() {
+    fn remove_entry_recycles_files_and_row() {
         let (_d, lib) = temp_lib();
         let dir = tempfile::tempdir().unwrap();
         let zip = dir.path().join("Gone.zip");
@@ -1449,6 +1453,9 @@ mod tests {
 
         assert!(lib.list().unwrap().is_empty());
         assert!(!lib.layout.mod_dir("Bailu", "Gone").exists());
+        let item = lib.list_bin().unwrap().pop().unwrap();
+        lib.restore_mod(&item.token).unwrap();
+        assert!(!lib.db.get_mod(mod_id).unwrap().enabled);
     }
 
     #[test]
@@ -1471,6 +1478,9 @@ mod tests {
 
         assert!(!link.exists());
         assert!(lib.list().unwrap().is_empty());
+        lib.restore_mod(&lib.list_bin().unwrap()[0].token).unwrap();
+        assert!(!lib.db.get_mod(mod_id).unwrap().enabled);
+        assert!(!link.exists());
     }
 
     #[test]

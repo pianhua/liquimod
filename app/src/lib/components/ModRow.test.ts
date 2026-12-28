@@ -202,7 +202,7 @@ describe("ModRow", () => {
   it("卸载需二次确认", async () => {
     const p = setup();
     await fireEvent.click(screen.getByLabelText("卸载 Summer Skin"));
-    screen.getByText(/文件将被删除/);
+    screen.getByText(/文件将移入回收站/);
     await fireEvent.click(screen.getByText("取消"));
     expect(p.onuninstall).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByLabelText("卸载 Summer Skin"));

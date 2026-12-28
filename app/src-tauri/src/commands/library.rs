@@ -301,6 +301,7 @@ pub async fn connect_external_mod(
         maybe_auto_enable(&lib, &cfg, entry.id, Some(&app_for_task));
         Ok(InstallResultDto::Installed {
             mod_id: entry.id,
+            target: RemoveTarget::new(&lib, &entry),
             name,
             character,
             warnings: vec!["已连接外部源目录；断开连接不会删除原文件".to_string()],
@@ -310,23 +311,6 @@ pub async fn connect_external_mod(
     .map_err(|e| format!("连接外部 Mod 任务失败：{e}"))?;
     crate::start_watcher(&app, state.inner());
     result
-}
-
-#[tauri::command]
-pub async fn uninstall_mod(state: tauri::State<'_, AppState>, id: i64) -> Result<(), String> {
-    ensure_game_stopped(state.inner(), "卸载 Mod")?;
-    let library = std::sync::Arc::clone(&state.library);
-    let mods_dir = lock_mutex(&state.config, "config")?.mods_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let lib = lock_mutex(&library, "library")?;
-        let result = remove_entry(&lib, mods_dir.as_deref(), id);
-        if result.is_ok() {
-            tracing::info!("uninstalled mod {id}");
-        }
-        result
-    })
-    .await
-    .map_err(|e| format!("卸载任务失败：{e}"))?
 }
 
 #[tauri::command]
@@ -641,6 +625,7 @@ pub async fn list_mod_index(state: tauri::State<'_, AppState>) -> Result<Vec<Mod
             .into_iter()
             .map(|m| ModIndexDto {
                 id: m.id,
+                installed_at: m.installed_at,
                 name: m.name,
                 character: m.character,
                 category_id: m.category_id,

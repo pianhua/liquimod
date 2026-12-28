@@ -1,6 +1,9 @@
 import type { ModDto, ModTag } from "./api";
+import type { GroupFilter } from "./management/store.svelte";
 
 export interface ModConditions {
+  collection?: GroupFilter;
+  outfit?: GroupFilter;
   tagIds: number[];
   match: "all" | "any";
   untagged: boolean;
@@ -27,10 +30,12 @@ export function indexTags(tags: readonly ModTag[]): TagIndex {
 }
 
 export function matchesConditions(
-  mod: Pick<ModDto, "is_favorite" | "storage_kind">,
+  mod: Pick<ModDto, "id" | "is_favorite" | "storage_kind">,
   conditions: ModConditions,
   tags: readonly ModTag[],
 ) {
+  if (conditions.collection && !conditions.collection.ids.has(mod.id)) return false;
+  if (conditions.outfit && !conditions.outfit.ids.has(mod.id)) return false;
   if (conditions.favorite && !mod.is_favorite) return false;
   if (conditions.source !== "all" && conditions.source !== (mod.storage_kind ?? "managed")) return false;
   if (conditions.untagged) return !tags.length;

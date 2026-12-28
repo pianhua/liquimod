@@ -445,7 +445,7 @@ describe("CharacterDetail", () => {
     await fireEvent.keyDown(window, { key: "a", ctrlKey: true });
     const bar = within(screen.getByRole("toolbar", { name: "批量操作栏" }));
     await fireEvent.click(bar.getByRole("button", { name: /卸载/ }));
-    expect(screen.getByRole("dialog").textContent?.replace(/\s+/g, " ")).toMatch(/1 个托管 Mod.*物理删除.*1 个外部 Mod.*源文件不会被删除/);
+    expect(screen.getByRole("dialog").textContent?.replace(/\s+/g, " ")).toMatch(/1 个托管 Mod.*回收站.*1 个外部 Mod.*源文件不会被删除/);
     entries = entries.slice(1);
     await rerender({ ...props, libraryRevision: 1 });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

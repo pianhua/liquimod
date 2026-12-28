@@ -135,9 +135,11 @@ describe("install queue", () => {
   });
 
   it("undo uninstalls and removes the job", async () => {
+    const target = { library_root: "D:/Library", storage_kind: "managed", entry: { id: 11, name: "X", character: "Bailu", installed_at: 100 } };
     vi.mocked(api.installMod).mockResolvedValue({
       status: "installed",
       mod_id: 11,
+      target,
       name: "X",
       character: "Bailu",
       warnings: [],
@@ -149,15 +151,17 @@ describe("install queue", () => {
     await flush(); await flush();
 
     await undoInstall(installJobs[0], onInstalled);
-    expect(api.uninstallMod).toHaveBeenCalledWith(11);
+    expect(api.uninstallMod).toHaveBeenCalledWith(11, target);
     expect(installJobs).toHaveLength(0);
     expect(onInstalled).toHaveBeenCalledTimes(2);
   });
 
   it("undo failure keeps job and allows retry", async () => {
+    const target = { library_root: "D:/Library", storage_kind: "managed", entry: { id: 12, name: "Y", character: "Bailu", installed_at: 101 } };
     vi.mocked(api.installMod).mockResolvedValue({
       status: "installed",
       mod_id: 12,
+      target,
       name: "Y",
       character: "Bailu",
       warnings: [],
@@ -171,7 +175,7 @@ describe("install queue", () => {
     await flush(); await flush();
 
     await undoInstall(installJobs[0], onInstalled);
-    expect(api.uninstallMod).toHaveBeenCalledWith(12);
+    expect(api.uninstallMod).toHaveBeenCalledWith(12, target);
     expect(installJobs).toHaveLength(1);
     expect(installJobs[0].stage).toBe("error");
     expect(installJobs[0].undoFailed).toBe(true);

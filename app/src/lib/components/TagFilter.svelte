@@ -2,6 +2,7 @@
   import { onDestroy, tick } from "svelte";
   import { notifyPopoverOpened, registerPopover } from "$lib/esc";
   import { currentTags } from "$lib/tagStore.svelte";
+  import { currentManagement } from "$lib/management/store.svelte";
   import { emptyConditions, tagCounts, toggleId, type ModConditions } from "$lib/tags";
   import { IconChevronDown, IconSearch, IconSliders } from "./icons";
 
@@ -14,6 +15,21 @@
   } = $props();
 
   const store = currentTags();
+  const management = currentManagement();
+  const groupKeys = ["collection", "outfit"] as const;
+  const relevant = $derived.by(() => {
+    const ids = new Set(mods.map((m) => m.id));
+    return management?.filters.filter((g) => g.mod_ids.some((id) => ids.has(id))) ?? [];
+  });
+  $effect(() => {
+    if (!management?.ready || management.groupError) return;
+    for (const key of groupKeys) {
+      const selected = conditions[key];
+      if (!selected) continue;
+      const current = management.filters.find((g) => g.id === selected.id);
+      if (current !== selected) conditions = { ...conditions, [key]: current };
+    }
+  });
   const sources = [["all", "全部"], ["managed", "托管"], ["external", "外部"]] as const;
   const matches = [["all", "全部满足"], ["any", "满足任一"]] as const;
   let anchor = $state<HTMLButtonElement>();
@@ -22,7 +38,8 @@
   let open = $state(false);
   let query = $state("");
   const activeCount = $derived(conditions.tagIds.length + Number(conditions.untagged)
-    + Number(conditions.favorite) + Number(conditions.source !== "all"));
+    + Number(conditions.favorite) + Number(conditions.source !== "all")
+    + Number(!!conditions.collection) + Number(!!conditions.outfit));
   const counts = $derived(store && tagCounts(mods, store.byMod));
   const visible = $derived(store?.tags.filter((tag) => tag.name.toLowerCase().includes(query.trim().toLowerCase())) ?? []);
 
@@ -151,6 +168,22 @@
         <label><input type="checkbox" checked={conditions.favorite}
           onchange={() => conditions = { ...conditions, favorite: !conditions.favorite }} />仅看喜爱</label>
       </div>
+      {#each groupKeys as key}
+        {@const groups = relevant.filter((g) => !!g.character === (key === "outfit"))}
+        {@const title = key === "outfit" ? "外观分区" : "Mod 合集"}
+        {#if groups.length || conditions[key]}
+          <div class="group-select">
+            <span>{title}</span>
+            <select aria-label={title + "筛选"} value={conditions[key]?.id ?? ""}
+              onchange={(e) => conditions = { ...conditions, [key]: groups.find((g) => g.id === Number(e.currentTarget.value)) }}>
+              <option value="">全部</option>
+              {#each groups as g (g.id)}
+                <option value={g.id}>{g.name}{g.character && groups.some((a) => a.name === g.name && a.id !== g.id) ? " · " + g.character : ""}</option>
+              {/each}
+            </select>
+          </div>
+        {/if}
+      {/each}
       <div class="label-head">
         <b>标签</b>
         <div role="group" aria-label="多标签匹配" class="lm-segment">
@@ -204,6 +237,8 @@
 {/if}
 
 <style>
+  .group-select { display: grid; grid-template-columns: 78px 1fr; align-items: center; flex: none; padding-top: 7px; }
+  .group-select select { height: 32px; min-width: 0; color: var(--lm-text); padding: 0 8px; border: 1px solid var(--lm-border); background: var(--lm-inset); border-radius: var(--lm-r); }
   .lm-filter-trigger { height: 30px; gap: 5px; padding-inline: 8px; color: var(--lm-sub); flex: none; }
   .lm-filter-trigger.active { color: var(--lm-accent); background: var(--lm-selected); }
   .lm-filter-trigger span { display: inline-flex; }

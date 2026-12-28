@@ -469,7 +469,7 @@ test("最窄分栏仍可批量操作，菜单和确认弹窗逐层退出", async
   await remove.click();
   const confirm = page.getByRole("dialog", { name: "批量卸载 Mod" });
   await expect(confirm).toBeInViewport({ ratio: 1 });
-  await expect(confirm).toContainText("物理删除");
+  await expect(confirm).toContainText("回收站");
   await page.keyboard.press("Escape");
   await expect(confirm).toBeHidden();
   await expect(remove).toBeFocused();

@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { provideTags } from "$lib/tagStore.svelte";
+  import { provideManagement, tools } from "$lib/management/store.svelte";
+  import Management from "$lib/management/Management.svelte";
+  import { buildSearchResults } from "$lib/search";
   import { emptyConditions } from "$lib/tags";
   import TagDialog from "$lib/components/TagDialog.svelte";
   import { SvelteSet } from "svelte/reactivity";
@@ -104,11 +107,24 @@
     get revision() { return indexRevision; },
   });
   const tagStore = provideTags();
+  const management = provideManagement();
+  const displayNames = $derived(new Map([...homeCharacters, ...weapons].map((item) => [item.internal_name, item.display_name])));
+  function locateMod(mod: ModIndexDto) {
+    const hit = buildSearchResults({ query: "", scope: "mod", characters: homeCharacters, weapons,
+      categories, mods: [mod], actions: [] })[0];
+    if (hit?.activation.kind !== "navigate") return;
+    management.section = null;
+    void navigate(hit.activation.view, mod.name);
+  }
   $effect(() => {
     // 仅切换仓库或索引刷新时重读，避免每次导航和保存偏好都重新传输标签。
     void libraryIdentity;
     void indexRevision;
-    untrack(() => void tagStore.sync(config ? { game: activeGame, library_root: config.library_root } : null));
+    untrack(() => {
+      const scope = config ? { game: activeGame, library_root: config.library_root } : null;
+      void tagStore.sync(scope);
+      void management.sync(scope);
+    });
   });
   let gameName = $derived(activeGame === "genshin" ? "原神" : "崩坏：星穹铁道");
   let weaponCategoryId = $derived(categories.find((c) => c.kind === "weapon")?.id ?? null);
@@ -258,6 +274,15 @@
         keywords: "扫描 刷新 重扫 同步 rescan f5",
         run: () => void handleRescanLibrary(),
       },
+      ...tools.map((tool): SearchAction => ({
+        id: "library-" + tool.id,
+        label: tool.label,
+        detail: tool.hint,
+        meta: "仓库管理",
+        icon: "category",
+        keywords: "仓库管理 " + tool.label,
+        run: () => management.open(tool.id),
+      })),
     ],
   );
 
@@ -679,7 +704,7 @@
       return;
     }
     try {
-      await api.uninstallMod(m.id);
+      await api.uninstallMod(m.id, m.target);
       await refreshSummaries();
     } catch (e) {
       toastError(String(e));
@@ -1191,6 +1216,7 @@
           icon: "tag",
           action: () => tagStore.openEdit([mod]),
         },
+        management.createMenu([mod.id]),
         {
           id: "move",
           label: "移动到分类…",
@@ -1493,6 +1519,7 @@
     onnavigate={(v) => void navigate(v)}
     onopensettings={() => openSettings()}
     onopendiagnostics={openDiagnostics}
+    onmanage={() => management.open()}
     onnewcategory={() => (newCategoryOpen = true)}
     oncategorymenu={handleCategoryContextMenu}
     ontoggleworkmode={toggleWorkMode}
@@ -1747,6 +1774,11 @@
   onnavigate={(v, filter) => void navigate(v, filter)}
 />
 
+{#if management.section && management.scope}
+  <Management store={management} scope={management.scope} {gameRunning} {gameName} names={displayNames}
+    onchanged={refreshLibrary} onlocate={locateMod} />
+{/if}
+
 {#if tagStore.dialog}
   {#key tagStore.dialog}
     <TagDialog store={tagStore} request={tagStore.dialog} />
@@ -1836,7 +1868,7 @@
     <p>
       {viewUninstallTarget.storage_kind === "external"
         ? `确定要断开外部 Mod「${viewUninstallTarget.name}」吗？源文件不会被删除。`
-        : `确定要卸载「${viewUninstallTarget.name}」吗？Mod 文件将被物理删除。`}
+        : `确定要卸载「${viewUninstallTarget.name}」吗？可在「仓库管理 → 回收站」恢复。`}
     </p>
   {/if}
 </Dialog>

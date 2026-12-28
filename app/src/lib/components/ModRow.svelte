@@ -173,7 +173,7 @@
   {#if confirming}
     <div class="lm-row-confirm">
       <p>
-        {isExternal ? "确认断开" : "确认卸载"} <span class="font-medium">{mod.name}</span>？{isExternal ? "源文件不会被删除" : "文件将被删除"}
+        {isExternal ? "确认断开" : "确认卸载"} <span class="font-medium">{mod.name}</span>？{isExternal ? "源文件不会被删除" : "文件将移入回收站"}
       </p>
       <div class="flex items-center gap-2 shrink-0">
         <button

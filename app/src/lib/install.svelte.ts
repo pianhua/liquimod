@@ -1,4 +1,4 @@
-import { api, type ImportContext, type InstallReview } from "$lib/api";
+import { api, type ImportContext, type InstallReview, type RemoveTarget } from "$lib/api";
 import { toastError } from "$lib/toast.svelte";
 
 export type InstallStage = "installing" | "needs-password" | "done" | "error";
@@ -11,6 +11,7 @@ export interface InstallJob {
   /** 安装目标：角色内部名 或 固定分类 kind；安装后为后端返回的 character。 */
   character: string | null;
   modId: number | null;
+  target?: RemoveTarget;
   message: string | null;
   warnings: string[];
   busy: boolean;
@@ -105,6 +106,7 @@ async function runInstall(
     job.stage = "done";
     job.character = result.character;
     job.modId = result.mod_id;
+    job.target = result.target;
     job.warnings = result.warnings;
     onInstalled();
   } catch (e) {
@@ -140,7 +142,7 @@ export async function undoInstall(
   }
   job.busy = true;
   try {
-    await api.uninstallMod(job.modId);
+    await api.uninstallMod(job.modId, job.target);
     if (job.batchId === importProgress.id) importProgress.installed = Math.max(0, importProgress.installed - 1);
     job.undoFailed = false;
     dismissInstall(job);

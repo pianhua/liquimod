@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { currentTags } from "$lib/tagStore.svelte";
+  import { currentManagement } from "$lib/management/store.svelte";
   import { emptyConditions, type ModConditions } from "$lib/tags";
   import {
     api,
@@ -270,6 +271,7 @@
   let batchUninstallOpen = $state(false);
   let confirmationKey = $state("");
   const tagStore = currentTags();
+  const management = currentManagement();
   let sort = $state<ModSort>("recent");
   let selectedModId = $state<number | null>(null);
   let detailWidth = $state(getInitialDetailWidth());
@@ -600,7 +602,7 @@
     let firstError = "";
     for (const m of targets) {
       try {
-        await api.uninstallMod(m.id);
+        await api.uninstallMod(m.id, m.target);
         if (m.storage_kind === "external") externalSuccess++;
         else managedSuccess++;
       } catch (e) {
@@ -746,7 +748,7 @@
   async function uninstallMod(mod: ModDto) {
     error = "";
     try {
-      await api.uninstallMod(mod.id);
+      await api.uninstallMod(mod.id, mod.target);
       mods = mods.filter((m) => m.id !== mod.id);
       if (selectedModId === mod.id) {
         const remaining = filterMods(mods, "", enabledFilter, conditions, tagStore?.byMod);
@@ -754,7 +756,7 @@
         if (mods.length === 0) detailPaneOpen = false;
       }
       onconfigured();
-      toast(mod.storage_kind === "external" ? "已断开外部 Mod，源文件保持不变" : "Mod 已卸载");
+      toast(mod.storage_kind === "external" ? "已断开外部 Mod，源文件保持不变" : "已移入「仓库管理 → 回收站」");
     } catch (e) {
       error = String(e);
     }
@@ -860,6 +862,7 @@
             icon: "tag",
             action: () => tagStore?.openEdit(checkedModList, hiddenSelectionCount),
           },
+          ...(management ? [management.createMenu(checked.map((m) => m.id))] : []),
           {
             id: "batch-move",
             label: `批量移动到分类…`,
@@ -940,6 +943,7 @@
           icon: "tag",
           action: () => tagStore?.openEdit([mod]),
         },
+        ...(management ? [management.createMenu([mod.id])] : []),
         {
           id: "reassign",
           label: assetKind === "weapon" ? "重新分配武器…" : "重新分配角色…",
@@ -1695,7 +1699,7 @@
       <p>
         {singleUninstallTarget.storage_kind === "external"
           ? `确定要断开外部 Mod「${singleUninstallTarget.name}」吗？源文件不会被删除。`
-          : `确定要卸载「${singleUninstallTarget.name}」吗？Mod 文件将被物理删除。`}
+          : `确定要卸载「${singleUninstallTarget.name}」吗？可在「仓库管理 → 回收站」恢复。`}
       </p>
     {/if}
   </Dialog>
@@ -1721,10 +1725,10 @@
     {:else if checkedExternalCount > 0}
       <p>
         确定要批量处理选中的 {checkedModIds.size} 个 Mod 吗？其中 {checkedManagedCount} 个托管 Mod
-        的文件将被物理删除，{checkedExternalCount} 个外部 Mod 仅断开连接，源文件不会被删除。
+        将移入回收站，{checkedExternalCount} 个外部 Mod 仅断开连接，源文件不会被删除。
       </p>
     {:else}
-      <p>确定要批量卸载选中的 {checkedModIds.size} 个 Mod 吗？此操作会物理删除这些 Mod 的文件。</p>
+      <p>确定要批量卸载选中的 {checkedModIds.size} 个 Mod 吗？可在「仓库管理 → 回收站」恢复。</p>
     {/if}
   </Dialog>
 

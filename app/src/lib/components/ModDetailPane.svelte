@@ -674,7 +674,7 @@
 
     {#if confirming}
       <footer class="lm-confirm">
-        <p>{isExternal ? "确定要断开此外部 Mod 吗？源文件不会被删除。" : "确定要彻底卸载此 Mod 吗？所有相关文件将被物理删除。"}</p>
+        <p>{isExternal ? "确定要断开此外部 Mod 吗？源文件不会被删除。" : "确定要卸载此 Mod 吗？可在「仓库管理 → 回收站」恢复。"}</p>
         <div class="flex items-center gap-2 justify-end">
           <button type="button" class="lm-outline" onclick={() => (confirming = false)}>取消</button>
           <button type="button" class="lm-solid" disabled={busy} onclick={confirmUninstall}>
@@ -694,7 +694,7 @@
         <button
           type="button"
           class="lm-plain lm-danger"
-          title={mutationLocked ? `游戏运行期间暂不支持${isExternal ? "断开连接" : "卸载"}` : (isExternal ? "断开外部连接（不删除源文件）" : "彻底删除此 Mod")}
+          title={mutationLocked ? `游戏运行期间暂不支持${isExternal ? "断开连接" : "卸载"}` : (isExternal ? "断开外部连接（不删除源文件）" : "卸载并移入回收站")}
           aria-label={`卸载 ${mod.name}`}
           disabled={mutationLocked || pending}
           onclick={() => (confirming = true)}

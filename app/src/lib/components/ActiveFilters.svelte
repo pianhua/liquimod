@@ -14,6 +14,13 @@
   const store = currentTags();
   const chips = $derived.by(() => {
     const result: { label: string; remove: () => void }[] = [];
+    for (const key of ["collection", "outfit"] as const) {
+      const filter = conditions[key];
+      if (filter) result.push({
+        label: (key === "collection" ? "合集 · " : "外观 · ") + filter.name,
+        remove: () => conditions = { ...conditions, [key]: undefined },
+      });
+    }
     if (conditions.source !== "all") result.push({
       label: conditions.source === "external" ? "外部" : "托管",
       remove: () => conditions = { ...conditions, source: "all" },
