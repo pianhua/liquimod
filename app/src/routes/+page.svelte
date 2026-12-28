@@ -1604,6 +1604,7 @@
 {/if}
 
 <InstallOverlay
+  game={activeGame}
   jobs={installJobs}
   characters={homeCharacters}
   weapons={activeGame === "genshin" ? weapons : []}
