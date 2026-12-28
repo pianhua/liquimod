@@ -50,6 +50,16 @@ function dialog(container: HTMLElement) {
 }
 
 describe("SearchOverlay", () => {
+  it("输入法选词时不跳转，武器结果使用对应图鉴缩略图", async () => {
+    const { container } = renderOpen({ weapons, game: "genshin" });
+    const input = await screen.findByRole("combobox", { name: "全局搜索" });
+    await fireEvent.input(input, { target: { value: "护摩" } });
+    expect(screen.getByRole("option").querySelector("img")).toHaveAttribute("src", "/genshin/images/weapons/Staff_of_Homa.png");
+    await fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(navigated).toHaveLength(0);
+    expect(dialog(container)).toHaveAttribute("open");
+  });
+
   it("打开时聚焦输入框并显示快捷操作", async () => {
     const { container } = renderOpen();
     await waitFor(() => expect(dialog(container)).toHaveAttribute("open"));

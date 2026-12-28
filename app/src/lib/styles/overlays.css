@@ -1,0 +1,91 @@
+.lm-popover, .lm-dialog {
+  background: var(--lm-raise);
+  border-radius: 12px;
+  box-shadow: var(--lm-shadow);
+  border: 1px solid var(--lm-border);
+  color: var(--lm-ink);
+}
+.lm-popover {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: 20;
+  padding: 5px;
+  min-width: 178px;
+  max-width: min(300px, 96vw);
+  max-height: 70vh;
+  overflow: auto;
+}
+.lm-option {
+  font-size: 13px;
+  padding: 8px 11px;
+  border-radius: 7px;
+  min-height: 34px;
+  width: 100%;
+  color: var(--lm-text);
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: left;
+}
+.lm-option svg { width: 16px; }
+.lm-option.lm-chosen svg:last-child { margin-left: auto; color: var(--lm-accent); }
+.lm-dialog {
+  width: min(416px, 94vw);
+  padding: 22px 24px;
+  border-radius: 18px;
+  margin: auto;
+  background: var(--lm-panel);
+  overflow-wrap: anywhere;
+}
+.lm-dialog:has(.lm-art) { width: min(540px, 95vw); }
+.lm-dialog[open] { animation: lm-present .2s var(--lm-ease); }
+.lm-dialog::backdrop { background: var(--lm-veil); backdrop-filter: blur(5px); }
+.lm-dialog header { margin-bottom: 18px; }
+.lm-dialog header .lm-icon { margin-right: -6px; color: var(--lm-sub); }
+.lm-dialog label { font-size: 13px; display: block; margin-top: 15px; color: var(--lm-text); }
+.lm-dialog .lm-field { background: var(--lm-canvas); margin-top: 8px; color: var(--lm-ink); height: 40px; }
+.lm-dialog .lm-field:focus-visible {
+  outline: 1px solid var(--lm-accent);
+  outline-offset: -1px;
+  box-shadow: 0 0 0 3px var(--lm-selected);
+}
+.lm-dialog footer { display: flex; justify-content: flex-end; gap: 9px; margin-top: 24px; }
+.lm-dialog footer button { min-width: 76px; }
+.lm-popover:popover-open { animation: lm-present .12s var(--lm-ease); }
+@keyframes lm-present {
+  from { opacity: 0; transform: translateY(5px) scale(.98); }
+}
+.lm-drop {
+  position: fixed;
+  inset: 12px;
+  z-index: 50;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  border-radius: 18px;
+  border: 2px dashed var(--lm-accent);
+  color: var(--lm-ink);
+  backdrop-filter: blur(12px);
+  background:
+    radial-gradient(ellipse at 50% 85%, var(--lm-selected), transparent 68%),
+    color-mix(in srgb, var(--lm-canvas) 78%, transparent);
+}
+.lm-drop > div {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  animation: lm-present .15s var(--lm-ease);
+  font-size: 20px;
+  font-weight: 600;
+}
+.lm-drop svg {
+  height: 72px;
+  width: 72px;
+  padding: 17px;
+  border: 1px solid var(--lm-border);
+  border-radius: 22px;
+  color: var(--lm-accent);
+  background: var(--lm-panel);
+  box-shadow: var(--lm-shadow);
+}

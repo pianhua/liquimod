@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 136" fill="none">
+  <defs>
+    <linearGradient id="edges">
+      <stop stop-color="white" stop-opacity="0"/>
+      <stop offset=".3" stop-color="white"/>
+      <stop offset=".7" stop-color="white"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="fade"><rect width="760" height="136" fill="url(#edges)"/></mask>
+    <linearGradient id="foam" x1="76" y1="0" x2="700" y2="0" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#69d2ff" stop-opacity="0"/>
+      <stop offset=".3" stop-color="#6fbcff" stop-opacity=".6"/>
+      <stop offset=".5" stop-color="#99ffe7"/>
+      <stop offset=".72" stop-color="#6ce5ff" stop-opacity=".6"/>
+      <stop offset="1" stop-color="#31e1c5" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="wave" x1="0" y1="48" x2="0" y2="128" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#56f8d0" stop-opacity=".42"/>
+      <stop offset=".55" stop-color="#16baac" stop-opacity=".11"/>
+      <stop offset="1" stop-color="#72afff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="glimmer">
+      <stop stop-color="#b5ffff"/>
+      <stop offset=".25" stop-color="#60fbdb" stop-opacity=".33"/>
+      <stop offset="1" stop-color="#58cabd" stop-opacity="0"/>
+    </radialGradient>
+    <path id="star" d="M0-8C1-2 2-1 8 0 2 1 1 2 0 8-1 2-2 1-8 0-2-1-1-2 0-8Z" fill="#cafff6"/>
+  </defs>
+  <g mask="url(#fade)">
+
+  <ellipse cx="379" cy="73" rx="303" ry="61" fill="url(#glimmer)" opacity=".21"/>
+  <path d="M16 111C225 99 310 4 556 16S707 88 502 118" stroke="url(#foam)" stroke-width=".7" opacity=".5"/>
+  <path d="M210 103C314 115 627-1 778 9M190 72C340-8 531 106 758 13" stroke="url(#foam)" stroke-width=".55" opacity=".34"/>
+  <path d="M0 106C84 119 155 63 257 78S386 64 460 62C534 60 597 109 760 65V136H0Z" fill="url(#wave)"/>
+  <path d="M0 102C151 126 241 89 360 67S554 118 760 52V136H0Z" fill="url(#wave)"/>
+  <path d="M0 96C113 140 276 62 375 78S530 78 628 66 691 57 760 69" stroke="url(#foam)" stroke-width="1.1" opacity=".36"/>
+  <path d="M20 97C139 95 193 38 323 68S466 101 584 73 717 96 760 62" stroke="url(#foam)" stroke-width=".8" opacity=".6"/>
+  <path d="M40 108C248 129 279 41 420 64S519 80 698 49" stroke="url(#foam)" stroke-width=".7" opacity=".72"/>
+  <path d="M373 52 464 17 388 50Z" fill="url(#foam)" opacity=".47"/>
+  <ellipse cx="381" cy="51" rx="37" ry="25" fill="url(#glimmer)" opacity=".85"/>
+  <use href="#star" transform="translate(381 51) scale(1.45)"/>
+  <use href="#star" transform="translate(478 62) scale(.55)" opacity=".85"/>
+  <use href="#star" transform="translate(297 42) scale(.47)" opacity=".8"/>
+  <use href="#star" transform="translate(252 79) scale(.32)" opacity=".75"/>
+  <g fill="#aefff5">
+    <circle cx="512" cy="39" r="1.25"/><circle cx="246" cy="35" r=".8"/>
+    <circle cx="440" cy="59" r=".85"/><circle cx="455" cy="28" r=".65"/>
+    <circle cx="320" cy="22" r=".9"/><circle cx="340" cy="40" r="1.2"/>
+    <circle cx="201" cy="50" r=".85"/><circle cx="390" cy="24" r=".8"/>
+    <circle cx="530" cy="20" r=".85"/><circle cx="269" cy="55" r="1"/>
+  </g>
+  </g>
+</svg>

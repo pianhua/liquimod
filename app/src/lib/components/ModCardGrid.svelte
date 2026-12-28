@@ -7,6 +7,7 @@
     type ModSort,
   } from "$lib/view";
   import ModCard from "./ModCard.svelte";
+  import { cardNavigation } from "$lib/gridNavigation";
   import InlineNotice from "./InlineNotice.svelte";
   import EmptyState from "./EmptyState.svelte";
 
@@ -14,7 +15,7 @@
     mods,
     categories,
     sort = $bindable("recent"),
-    query,
+    query = $bindable(),
     enabledFilter = $bindable("all"),
     catLabelOf,
     gameRunning = false,
@@ -83,7 +84,7 @@
 
   <div class="lm-scroll lm-modscroll">
     {#if shown.length > 0}
-      <div class="lm-gallery">
+      <div class="lm-gallery" role="list" use:cardNavigation={".lm-modcard"}>
         {#each shown as m (m.id)}
           <ModCard
             mod={m}
@@ -103,10 +104,21 @@
       <EmptyState
         title={mods.length === 0 ? "暂无 Mod" : "没有匹配的 Mod"}
         description={mods.length === 0
-          ? "直接将压缩包（.zip / .7z / .rar）拖入窗口即可自动安装至此分类"
+          ? (locked ? "退出游戏后即可导入。" : "将 .zip、.7z 或 .rar 压缩包拖入窗口即可安装至此分类。")
           : "请尝试调整上方筛选状态或搜索关键词"}
         variant={mods.length === 0 ? "lian" : "lookup"}
-      />
+      >
+        {#if mods.length > 0}
+          <button
+            type="button"
+            class="lm-outline"
+            onclick={() => {
+              query = "";
+              enabledFilter = "all";
+            }}
+          >清除筛选</button>
+        {/if}
+      </EmptyState>
     {/if}
   </div>
 </div>

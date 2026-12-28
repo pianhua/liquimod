@@ -36,40 +36,43 @@
 
 <style>
   .lm-notice {
+    --notice-tone: var(--lm-info);
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 10px;
-    padding: 9px 12px;
+    padding: 7px 12px;
     border-radius: 10px;
-    border: 1px solid color-mix(in srgb, var(--lm-info) 30%, transparent);
-    background: color-mix(in srgb, var(--lm-info) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--notice-tone) 24%, transparent);
+    background: color-mix(in srgb, var(--notice-tone) 8%, transparent);
     color: var(--lm-text);
     font-size: 13px;
     min-width: 0;
   }
   .lm-notice-warn {
-    border-color: color-mix(in srgb, var(--lm-warn) 32%, transparent);
-    background: color-mix(in srgb, var(--lm-warn) 11%, transparent);
+    --notice-tone: var(--lm-warn);
   }
   .lm-notice-danger {
-    border-color: color-mix(in srgb, var(--lm-bad) 36%, transparent);
-    background: color-mix(in srgb, var(--lm-bad) 10%, transparent);
+    --notice-tone: var(--lm-bad);
+  }
+  :global(.lm-workarea > .lm-notices) .lm-notice {
+    border-radius: 0;
+    border-width: 0 0 1px;
+    padding-inline: var(--lm-edge);
+  }
+  :global(.lm-notices) .lm-notice-body {
+    flex-flow: row wrap;
+    align-items: baseline;
+    column-gap: 12px;
   }
   .lm-notice-icon {
     display: flex;
     flex: none;
-    color: var(--lm-info);
+    color: var(--notice-tone);
   }
   .lm-notice-icon :global(svg) {
     width: 16px;
     height: 16px;
-  }
-  .lm-notice-warn .lm-notice-icon {
-    color: var(--lm-warn);
-  }
-  .lm-notice-danger .lm-notice-icon {
-    color: var(--lm-bad);
   }
   .lm-notice-body {
     display: flex;
@@ -80,12 +83,12 @@
     line-height: 1.45;
   }
   .lm-notice-body b {
-    color: var(--lm-ink);
+    color: var(--notice-tone);
     font-size: 13px;
     font-weight: 600;
   }
   .lm-notice-body span {
-    color: var(--lm-sub);
+    color: var(--lm-text);
     font-size: 12.5px;
     overflow-wrap: anywhere;
   }
@@ -100,5 +103,8 @@
     height: 29px;
     padding: 0 10px;
     font-size: 12px;
+    border-color: color-mix(in srgb, var(--notice-tone) 28%, transparent);
+    color: var(--notice-tone);
+    background-color: color-mix(in srgb, var(--notice-tone) 6%, transparent);
   }
 </style>

@@ -21,10 +21,16 @@
   let busy = $state(false);
   let deleteTarget = $state<PresetDto | null>(null);
   let deleteConfirmOpen = $state(false);
+  let trigger = $state<HTMLButtonElement>();
 
   const closeSelf = () => {
     open = false;
   };
+
+  function closeAndFocus() {
+    closeSelf();
+    trigger?.focus({ preventScroll: true });
+  }
 
   $effect(() => {
     return registerPopover(closeSelf);
@@ -34,7 +40,7 @@
     if (open) {
       notifyPopoverOpened(closeSelf);
       return pushEscHandler(() => {
-        open = false;
+        closeAndFocus();
         return true;
       });
     }
@@ -78,7 +84,7 @@
       toastError(String(e));
     } finally {
       busy = false;
-      open = false;
+      closeAndFocus();
       onapplied(); // 成功与部分失败都刷新（后端可能已部分应用）
     }
   }
@@ -106,15 +112,16 @@
 
 <svelte:window
   onkeydown={(e) => {
-    if (e.key === "Escape" && open && !deleteConfirmOpen) {
+    if (!e.isComposing && e.key === "Escape" && open && !deleteConfirmOpen) {
       e.stopPropagation();
-      open = false;
+      closeAndFocus();
     }
   }}
 />
 
 <div class="lm-preset">
   <button
+    bind:this={trigger}
     type="button"
     class="lm-plain lm-preset-trigger"
     class:lm-preset-block={block}
@@ -131,7 +138,7 @@
       class="lm-preset-backdrop"
       aria-label="关闭预设菜单"
       tabindex="-1"
-      onclick={() => (open = false)}
+      onclick={closeAndFocus}
     ></button>
     <div class="lm-popover lm-preset-pop" class:lm-preset-pop-block={block}>
       <div class="lm-preset-head">
@@ -179,7 +186,7 @@
           placeholder="保存当前启用为预设…"
           aria-label="预设名称"
           class="lm-field lm-preset-input"
-          onkeydown={(e) => e.key === "Enter" && save()}
+          onkeydown={(e) => !e.isComposing && e.key === "Enter" && save()}
         />
         <button
           type="button"

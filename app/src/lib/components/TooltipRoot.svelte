@@ -16,21 +16,22 @@
     };
   });
 
-  let transformStyle = $derived.by(() => {
-    if (!info) return "";
-    const yTrans = info.placement === "bottom" ? "0" : "-100%";
-    let xTrans = "-50%";
-    if (info.align === "right") xTrans = "-100%";
-    else if (info.align === "left") xTrans = "0";
-    return `translate(${xTrans}, ${yTrans})`;
-  });
+  function position(el: HTMLElement, tip: TooltipInfo) {
+    const { width, height } = el.getBoundingClientRect();
+    const shift = tip.align === "left" ? 0 : tip.align === "right" ? width : width / 2;
+    const x = Math.min(window.innerWidth - width - 10, tip.x - shift);
+    const below = tip.placement === "bottom" && tip.y + height + 10 <= window.innerHeight;
+    const y = below ? tip.y : tip.anchorTop - height - 8;
+    el.style.left = Math.max(10, x) + "px";
+    el.style.top = Math.max(10, y) + "px";
+  }
 </script>
 
 {#if info}
   <div
     role="tooltip"
     class="lm-tooltip"
-    style="left: {info.x}px; top: {info.y}px; transform: {transformStyle};"
+    use:position={info}
   >
     <span class="lm-tooltip-text">{info.text}</span>
     {#if info.shortcut}
@@ -48,6 +49,8 @@
     display: flex;
     align-items: center;
     gap: 7px;
+    width: max-content;
+    max-width: min(360px, calc(100vw - 20px));
     padding: 5px 9px;
     border-radius: 8px;
     background: var(--lm-raise);
@@ -59,7 +62,12 @@
     transition: opacity 0.15s;
   }
   .lm-tooltip-text {
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 8;
+    line-clamp: 8;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
     text-align: left;
   }
 </style>

@@ -79,6 +79,83 @@ beforeEach(() => {
 });
 
 describe("CharacterDetail", () => {
+  function renderTwoMods(mode: "list" | "gallery" = "list") {
+    setViewport(1280);
+    localStorage.setItem("liquimod_character_detail_view_mode", mode);
+    mockedInvoke.mockImplementation(async (cmd) => {
+      if (cmd === "list_mods") return [
+        makeMod({ id: 10, name: "当前外观", enabled: true }),
+        makeMod({ id: 20, name: "另一个外观" }),
+      ];
+      return [];
+    });
+    return render(CharacterDetail, { props: baseProps() });
+  }
+
+  it("读取失败时优先显示错误，重新加载成功后显示 Mod", async () => {
+    let fail = true;
+    mockedInvoke.mockImplementation(async (cmd) => {
+      if (cmd !== "list_mods") return [];
+      if (fail) throw new Error("读取超时");
+      return [makeMod({ id: 10, name: "重新加载的外观" })];
+    });
+    render(CharacterDetail, { props: baseProps() });
+    expect(await screen.findByRole("alert")).toHaveTextContent("读取超时");
+    expect(screen.queryByText("还没有 Mod")).toBeNull();
+    fail = false;
+    await fireEvent.click(screen.getByRole("button", { name: "重新加载" }));
+    expect(await screen.findByRole("listitem", { name: "重新加载的外观" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("焦点移到另一行后，空格只切换焦点所在行一次", async () => {
+    renderTwoMods();
+    const row = await screen.findByRole("listitem", { name: "另一个外观" });
+    row.focus();
+    await fireEvent.keyDown(row, { key: " " });
+    expect(mockedInvoke.mock.calls.filter(([cmd]) => cmd === "set_mod_enabled")).toEqual([
+      ["set_mod_enabled", { id: 20, enabled: true }],
+    ]);
+  });
+
+  it("网格按空格打开预览，不联动启停，关闭后焦点返回卡片", async () => {
+    const { container } = renderTwoMods("gallery");
+    const row = await screen.findByRole("listitem", { name: "另一个外观" });
+    row.focus();
+    await fireEvent.keyDown(row, { key: " " });
+    await waitFor(() => expect(container.querySelector(".lm-overlay .lm-caption button")).toHaveFocus());
+    expect(mockedInvoke.mock.calls.filter(([cmd]) => cmd === "set_mod_enabled")).toHaveLength(0);
+    await fireEvent.click(screen.getByRole("button", { name: "关闭详情" }));
+    expect(row).toHaveFocus();
+  });
+
+  it("详情分隔条可以用键盘调整，边界生效且不会触发 Mod 快捷键", async () => {
+    renderTwoMods();
+    const separator = await screen.findByRole("separator", { name: "拖拽调节详情面板宽度" });
+    expect(separator).toHaveAttribute("tabindex", "0");
+    const initial = Number(separator.getAttribute("aria-valuenow"));
+    separator.focus();
+    await fireEvent.keyDown(separator, { key: "ArrowLeft" });
+    expect(Number(separator.getAttribute("aria-valuenow"))).toBeGreaterThan(initial);
+    await fireEvent.keyDown(separator, { key: "Home" });
+    expect(separator).toHaveAttribute("aria-valuenow", "300");
+    expect(localStorage.getItem("liquimod_detail_pane_width")).toBe("300");
+    await fireEvent.keyDown(separator, { key: " " });
+    expect(mockedInvoke.mock.calls.filter(([cmd]) => cmd === "set_mod_enabled")).toHaveLength(0);
+  });
+
+  it("拖动列表被系统取消时不保存预排结果", async () => {
+    const { container } = renderTwoMods();
+    const [handle] = await screen.findAllByRole("button", { name: "拖拽手柄" });
+    await fireEvent.pointerDown(handle, { button: 0, clientY: 0, pointerId: 1 });
+    await fireEvent.pointerMove(window, { clientY: 100, pointerId: 1 });
+    expect(container.querySelector(".lm-dragpreview")).toBeTruthy();
+    await fireEvent.pointerCancel(window, { pointerId: 1 });
+    expect(container.querySelector(".lm-dragpreview")).toBeNull();
+    expect(mockedInvoke.mock.calls.filter(([cmd]) => cmd === "reorder_mods")).toHaveLength(0);
+    expect(document.body.style.userSelect).toBe("");
+  });
+
   it("加载并渲染 Mod 列表", async () => {
     mockedInvoke.mockImplementation(async (cmd: string) => {
       if (cmd === "list_mods") return [makeMod({ id: 7, name: "Summer Skin" })];

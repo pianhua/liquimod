@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 156" fill="none">
+  <defs>
+    <linearGradient id="glaze" x1="66" y1="35" x2="168" y2="126" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#d9fff8"/>
+      <stop offset=".44" stop-color="#92efe0"/>
+      <stop offset="1" stop-color="#45aaaf"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="96" y1="54" x2="122" y2="148" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#40abae"/>
+      <stop offset="1" stop-color="#13556d"/>
+    </linearGradient>
+    <radialGradient id="light">
+      <stop stop-color="#44e4d5" stop-opacity=".26"/>
+      <stop offset="1" stop-color="#44e4d5" stop-opacity="0"/>
+    </radialGradient>
+    <path id="body" d="M58 70C66 39 78 35 96 39Q124 46 148 39C168 35 180 46 186 73L192 102C197 127 182 135 169 121L151 101Q146 95 135 96H106Q98 95 92 103L73 125C60 137 44 128 49 104Z"/>
+    <path id="spark" d="M0-10Q1-1 10 0 1 1 0 10-1 1-10 0-1-1 0-10Z"/>
+  </defs>
+  <ellipse cx="117" cy="78" rx="116" ry="78" fill="url(#light)"/>
+  <g stroke="#54cbbf" stroke-width=".8">
+    <ellipse cx="117" cy="77" rx="114" ry="37" transform="rotate(-19 117 77)" opacity=".6"/>
+    <ellipse cx="117" cy="77" rx="108" ry="49" transform="rotate(-19 117 77)" opacity=".32"/>
+    <circle cx="122" cy="76" r="70" stroke-dasharray="2 6" opacity=".55"/>
+  </g>
+  <g transform="rotate(-12 122 78)">
+    <rect x="74" y="33" width="27" height="16" rx="6" fill="#106378"/>
+    <rect x="142" y="33" width="27" height="16" rx="6" fill="#106378"/>
+    <use href="#body" y="6" fill="url(#edge)"/>
+    <use href="#body" fill="url(#glaze)" stroke="#d1fff5" stroke-width="1.4"/>
+    <path d="M57 80Q63 48 80 44M101 44Q122 50 142 44" stroke="#f0fffc" stroke-opacity=".8" stroke-width="2" stroke-linecap="round"/>
+    <g fill="#18647b">
+      <circle cx="86" cy="66" r="16" opacity=".13"/>
+      <path d="M82 55h8v7h7v8h-7v7h-8v-7h-7v-8h7Z" stroke="#18647b" stroke-width="1.5" stroke-linejoin="round"/>
+      <rect x="112" y="58" width="17" height="4" rx="2" opacity=".7"/>
+      <circle cx="107" cy="85" r="9.5"/><circle cx="135" cy="85" r="9.5"/>
+    </g>
+    <g fill="#59c6c3" stroke="#b9f8ee" stroke-width=".75">
+      <circle cx="107" cy="83" r="7.5"/><circle cx="135" cy="83" r="7.5"/>
+    </g>
+    <g stroke="#166579" stroke-width="1.6">
+      <circle cx="157" cy="55" r="4.5" fill="#dbfff3"/>
+      <circle cx="147" cy="65" r="4.5" fill="#369da0"/>
+      <circle cx="167" cy="65" r="4.5" fill="#ffbf72"/>
+      <circle cx="157" cy="75" r="4.5" fill="#bafae2"/>
+    </g>
+  </g>
+  <use href="#spark" x="45" y="47" fill="#ffbd72"/>
+  <use href="#spark" x="185" y="17" fill="#58ccb7"/>
+  <use href="#spark" x="211" y="111" fill="#61dfcb"/>
+  <path d="M19 68h6m-3-3v6m167 57h6m-3-3v6" stroke="#61c8bc" stroke-linecap="round" stroke-width="2"/>
+</svg>

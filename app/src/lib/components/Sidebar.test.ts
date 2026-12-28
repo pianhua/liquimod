@@ -40,6 +40,22 @@ function props(over: Partial<SidebarProps> = {}) {
 }
 
 describe("Sidebar", () => {
+  it.each(["诊断中心", "设置"])("切到%s后只有一个当前页，收起时仍可访问分类和启动选项", (page) => {
+    const { container } = render(Sidebar, {
+      props: {
+        ...props({ view: { kind: "favorites" }, collapsed: true }),
+        onnewcategory: vi.fn(),
+        showSettings: page === "设置",
+        showDiagnostics: page === "诊断中心",
+      },
+    });
+    const active = container.querySelectorAll("[aria-current=page]");
+    expect(active).toHaveLength(1);
+    expect(active[0]).toHaveAccessibleName(page);
+    expect(screen.getByRole("button", { name: "新建分类" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "启动选项" })).toBeEnabled();
+  });
+
   it("渲染角色库、收藏与分类导航", () => {
     render(Sidebar, { props: props() });
     expect(screen.getByText("角色")).toBeTruthy();
@@ -110,7 +126,8 @@ describe("Sidebar", () => {
     await fireEvent.click(screen.getByRole("button", { name: /模组启动/ }));
     expect(onlaunch).toHaveBeenCalledTimes(1);
     await rerender({ ...props(), onlaunch, gameRunning: true });
-    expect(screen.getAllByText("游戏运行中").length).toBeGreaterThan(0);
+    expect(screen.getByText("游戏运行中")).toBeVisible();
+    expect(screen.getByRole("button", { name: "游玩模式 · 启动与模式" })).toBeVisible();
     expect(startBtn().disabled).toBe(true);
     expect(startBtn().classList.contains("lm-running")).toBe(true);
   });

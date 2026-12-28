@@ -114,6 +114,29 @@ describe("DiagnosticsCenter", () => {
     vi.mocked(api.openPathInExplorer).mockClear();
   });
 
+  it.each(["empty", "unknown", "pass"])("环境检查区分无结果、未知和已通过 (%s)", async (state) => {
+    const result = structuredClone(report);
+    result.mods = [];
+    result.pending_operations = [];
+    result.hash_conflicts = [];
+    result.variable_conflicts = [];
+    result.environment.checks = state === "empty" ? [] : [{
+      ...result.environment.checks[0],
+      state: state === "pass" ? "pass" : "unknown",
+    }];
+    vi.mocked(api.getDiagnosticsCenter).mockResolvedValueOnce(result);
+    render(DiagnosticsCenter, { props: { onback: vi.fn(), onchanged: vi.fn() } });
+
+    const title = state === "pass" ? "运行检查通过" : "运行检查未完成";
+    expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
+    if (state === "pass") {
+      expect(screen.getByText("已通过检查").closest("details")).toHaveAttribute("open");
+    } else {
+      expect(screen.queryByText("运行检查通过")).toBeNull();
+      expect(screen.getByText(state === "empty" ? "暂无环境检查记录。" : "未知")).toBeInTheDocument();
+    }
+  });
+
   it("展示部署摘要、环境检查和 Mod 状态", async () => {
     render(DiagnosticsCenter, { props: { onback: vi.fn(), onchanged: vi.fn() } });
 

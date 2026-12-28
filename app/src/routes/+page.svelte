@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import { open } from "@tauri-apps/plugin-dialog";
   import { listen } from "@tauri-apps/api/event";
   import {
@@ -15,14 +16,16 @@
     clearCharacterImageCache,
   } from "$lib/api";
   import { toast, toastError } from "$lib/toast.svelte";
-  import { applyTheme } from "$lib/theme";
+  import { applyTheme, type ThemeChoice } from "$lib/theme";
   import { viewKey, type EnabledFilter, type ModSort, type View } from "$lib/view";
-  import { dispatchEscape } from "$lib/esc";
+  import { dispatchEscape, notifyPopoverOpened } from "$lib/esc";
   import { enqueueInstalls, installJobs } from "$lib/install.svelte";
   import InstallOverlay from "$lib/components/InstallOverlay.svelte";
   import TitleBar from "$lib/components/TitleBar.svelte";
   import Sidebar from "$lib/components/Sidebar.svelte";
+  import { IconUpload } from "$lib/components/icons";
   import PageHeading from "$lib/components/PageHeading.svelte";
+  import CollectionStatus from "$lib/components/CollectionStatus.svelte";
   import MenuPopover, { type MenuOption } from "$lib/components/MenuPopover.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
   import InlineNotice from "$lib/components/InlineNotice.svelte";
@@ -46,6 +49,7 @@
   let config = $state<ConfigDto | null>(null);
   let homeCharacters = $state<CharacterSummary[]>([]);
   let characters = $state<CharacterSummary[]>([]);
+  let pendingFavorites = $state.raw(new SvelteSet<string>());
   let weapons = $state<WeaponSummary[]>([]);
   let categories = $state<CategoryDto[]>([]);
   let view = $state<View>({ kind: "home" });
@@ -55,11 +59,13 @@
   let modIndex = $state<ModIndexDto[]>([]);
   let modIndexLoading = $state(false);
   let modIndexError = $state("");
-  let modIndexRevision = -1;
+  // 仅记录已请求或已缓存的版本。失败时允许下次打开重试，不触发响应式刷新。
+  let requestedIndexRevision = -1;
   let modIndexSeq = 0;
   let sort = $state<ModSort>("recent");
   let charSort = $state<CharacterSortOption>("default");
   let weaponSort = $state<CharacterSortOption>("default");
+  let compactLibrary = $state(false);
   let enabledFilter = $state<EnabledFilter>("all");
   let showSettings = $state(false);
   let showDiagnostics = $state(false);
@@ -73,6 +79,8 @@
   let windowMaximized = $state(false);
   let sidebarCollapsed = $state(false);
   let resolvedTheme = $state<"light" | "dark">("dark");
+  let themePending = $state(false);
+  let themeRevision = 0;
   let settingsTabRequest = $state<{ id: string; seq: number } | undefined>(undefined);
   let diagnosticsInitialSection = $state<"environment" | "deployment" | undefined>();
   let tabSeq = 0;
@@ -83,6 +91,10 @@
   let activeGame: "hsr" | "genshin" = $derived(config?.active_game === "genshin" ? "genshin" : "hsr");
   let gameName = $derived(activeGame === "genshin" ? "原神" : "崩坏：星穹铁道");
   let weaponCategoryId = $derived(categories.find((c) => c.kind === "weapon")?.id ?? null);
+  // 角色与武器详情共用详情页内的配置提示和目录选择按钮。
+  let showSetupNotice = $derived(
+    config && !config.mods_dir && view.kind !== "character" && view.kind !== "weapon",
+  );
 
   let isCharGrid = $derived.by((): boolean => {
     const v = view;
@@ -188,6 +200,15 @@
         icon: "settings",
         keywords: "设置 偏好 外观 主题 配置 游戏 核心 存储 外部源 更新 网络 解压 密码 关于 settings",
         run: () => openSettings(),
+      },
+      {
+        id: "preferences",
+        label: "通用偏好",
+        detail: "界面主题、常用快捷键、风险提示与解压密码",
+        meta: "设置",
+        icon: "settings",
+        keywords: "快捷键 键盘 快捷方式 外观 preferences shortcuts keyboard",
+        run: () => openSettings("通用偏好"),
       },
       {
         id: "diagnostics",
@@ -315,25 +336,29 @@
   }
 
   let refreshSeq = 0;
+  let loadedViewKey = $state<string | null>(null);
+  const waitingForCollection = $derived(
+    view.kind !== "character" && view.kind !== "weapon" && loadedViewKey !== viewKey(view),
+  );
 
   async function refresh() {
     const seq = ++refreshSeq;
     const target = view;
     const key = viewKey(target);
     const isCurrent = () => seq === refreshSeq && key === viewKey(view);
+    // 同一视图的后台刷新保留现有内容。切换视图时隐藏上一页的条目和操作。
+    if (loadedViewKey !== key) loadedViewKey = null;
     error = "";
     try {
+      const themeAtRequest = themeRevision;
       const cfg = await api.getConfig();
       if (!isCurrent()) return;
-      config = cfg;
+      config = themeAtRequest !== themeRevision && config ? { ...cfg, theme: config.theme } : cfg;
+      displayTheme(config.theme);
       const statusVersion = gameStatusVersion;
       const gameStatus = await api.getGameStatus().catch(() => null);
       if (!isCurrent()) return;
       if (gameStatus && statusVersion === gameStatusVersion) gameRunning = gameStatus.running;
-      applyTheme(config.theme);
-      try {
-        localStorage.setItem("liquimod_theme", config.theme);
-      } catch {}
 
       const cats = await api.listCategories();
       if (!isCurrent()) return;
@@ -379,6 +404,7 @@
         const mods = await api.listCategoryMods(target.id);
         if (isCurrent()) viewMods = mods;
       }
+      if (isCurrent()) loadedViewKey = key;
     } catch (e) {
       if (isCurrent()) error = String(e);
     }
@@ -414,6 +440,9 @@
 
   function resetGameScopedState() {
     clearCharacterImageCache();
+    pendingFavorites = new SvelteSet<string>();
+    refreshSeq++;
+    loadedViewKey = null;
     backStack = [];
     forwardStack = [];
     view = { kind: "home" };
@@ -426,9 +455,11 @@
     gridFilters.clear();
     weaponFilters.clear();
     viewSearchMemory.clear();
-    modIndexRevision = -1;
+    requestedIndexRevision = -1;
     modIndex = [];
     modIndexSeq++;
+    modIndexLoading = false;
+    modIndexError = "";
     searchOpen = false;
     contextMenu = null;
   }
@@ -886,17 +917,31 @@
     }
   }
 
-  async function toggleTheme() {
-    const next = resolvedTheme === "dark" ? "light" : "dark";
+  function displayTheme(theme: string) {
+    applyTheme(theme);
     try {
-      config = await api.setTheme(next);
-      applyTheme(config.theme);
-      try {
-        localStorage.setItem("liquimod_theme", config.theme);
-      } catch {}
+      localStorage.setItem("liquimod_theme", theme);
+    } catch {}
+  }
+
+  async function pickTheme(next: ThemeChoice) {
+    if (themePending || config?.theme === next) return;
+    themePending = true;
+    try {
+      const saved = await api.setTheme(next);
+      themeRevision++;
+      // 仅应用本次改动，避免覆盖并发刷新带回的游戏或仓库信息。
+      config = config ? { ...config, theme: saved.theme } : saved;
+      displayTheme(saved.theme);
     } catch (e) {
       toastError(String(e));
+    } finally {
+      themePending = false;
     }
+  }
+
+  function toggleTheme() {
+    return pickTheme(resolvedTheme === "dark" ? "light" : "dark");
   }
 
   let contextMenu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
@@ -911,6 +956,28 @@
     }
   }
 
+  async function toggleFavorite(c: CharacterSummary) {
+    const requests = pendingFavorites;
+    const name = c.internal_name;
+    if (requests.has(name)) return;
+    requests.add(name);
+    try {
+      const next = await api.toggleFavoriteCharacter(name);
+      if (requests !== pendingFavorites) return;
+      const update = (item: CharacterSummary) => item.internal_name === name
+        ? { ...item, is_favorite: next }
+        : item;
+      homeCharacters = homeCharacters.map(update);
+      characters = characters.map(update);
+      toast(next ? `已收藏 ${c.display_name}` : `已取消收藏 ${c.display_name}`);
+      await refresh();
+    } catch (err) {
+      if (requests === pendingFavorites) toastError(String(err));
+    } finally {
+      requests.delete(name);
+    }
+  }
+
   function handleCharacterContextMenu(e: MouseEvent, c: CharacterSummary) {
     contextMenu = {
       x: e.clientX,
@@ -920,16 +987,7 @@
           id: "toggle-fav",
           label: c.is_favorite ? "取消收藏" : "收藏（置顶）",
           icon: c.is_favorite ? "unfav" : "fav",
-          action: async () => {
-            try {
-              const next = await api.toggleFavoriteCharacter(c.internal_name);
-              c.is_favorite = next;
-              toast(next ? `已收藏 ${c.display_name}` : `已取消收藏 ${c.display_name}`);
-              await refresh();
-            } catch (err) {
-              toastError(String(err));
-            }
-          },
+          action: () => toggleFavorite(c),
         },
         { id: "d0", label: "", divider: true },
         {
@@ -1077,35 +1135,36 @@
   async function loadModIndex() {
     const seq = ++modIndexSeq;
     const revision = libraryRevision;
+    requestedIndexRevision = revision;
+    modIndex = [];
     modIndexLoading = true;
     modIndexError = "";
     try {
       const list = await api.listModIndex();
-      if (seq !== modIndexSeq) return;
+      if (seq !== modIndexSeq || revision !== libraryRevision) return;
       modIndex = Array.isArray(list) ? list : [];
-      modIndexRevision = revision;
     } catch (e) {
-      if (seq !== modIndexSeq) return;
-      modIndexError = String(e);
+      if (seq !== modIndexSeq || revision !== libraryRevision) return;
+      requestedIndexRevision = -1;
+      modIndexError = String(e) || "Mod 索引不可用";
     } finally {
       if (seq === modIndexSeq) modIndexLoading = false;
     }
   }
 
   function openSearch() {
+    // 键盘打开搜索不会产生 pointerdown，先收起仍在捕获方向键的菜单。
+    notifyPopoverOpened();
     searchOpen = true;
-    if (modIndexRevision !== libraryRevision && !modIndexLoading) void loadModIndex();
   }
 
   $effect(() => {
-    // 搜索窗口打开期间库发生变化时刷新 Mod 索引，避免展示过期搜索结果
-    void libraryRevision;
-    if (searchOpen && modIndexRevision !== libraryRevision && !modIndexLoading) {
-      void loadModIndex();
-    }
+    // 只响应打开和仓库版本变化，不能由 loading 的结束触发下一次请求。
+    if (searchOpen && requestedIndexRevision !== libraryRevision) void loadModIndex();
   });
 
   function handleKeydown(e: KeyboardEvent) {
+    if (e.defaultPrevented || e.isComposing) return;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     if (mod && key === "k") {
@@ -1123,8 +1182,9 @@
     }
     if (mod && key === "f") {
       e.preventDefault();
-      const input = document.querySelector('input[type="search"]') as HTMLInputElement | null;
+      const input = document.querySelector<HTMLInputElement>('.lm-bar input[type="search"]');
       if (input) {
+        notifyPopoverOpened();
         input.focus();
         input.select();
       }
@@ -1156,7 +1216,7 @@
         contextMenu = null;
         return;
       }
-      if (query) {
+      if (query && !showSettings && !showDiagnostics) {
         query = "";
         return;
       }
@@ -1312,10 +1372,12 @@
     onback={() => void travel(true)}
     onforward={() => void travel(false)}
     onabout={() => openSettings("关于")}
+    onsearch={openSearch}
     collapsed={sidebarCollapsed}
     ontogglesidebar={() => (sidebarCollapsed = !sidebarCollapsed)}
     theme={resolvedTheme}
     ontoggletheme={toggleTheme}
+    {themePending}
     {gameRunning}
     onreload={refreshGame}
     onmaximizedchange={(maximized) => (windowMaximized = maximized)}
@@ -1346,7 +1408,7 @@
   />
 
   <main class="lm-main">
-    {#if error}
+    {#if error && !waitingForCollection}
       <div class="lm-errorbar" role="alert">
         <span>{error}</span>
         <button type="button" class="lm-icon" aria-label="关闭错误提示" title="关闭" onclick={() => (error = "")}>
@@ -1359,7 +1421,7 @@
 
     <!-- 正常工作区：隐藏保活，避免 DOM 销毁与返回滚动抖动；display:none 也不会被 Tab 聚焦 -->
     <div bind:this={contentEl} class="lm-workarea" class:hidden={showSettings || showDiagnostics}>
-      {#if gameRunning || (config && !config.mods_dir && view.kind !== "character")}
+      {#if gameRunning || showSetupNotice}
         <div class="lm-notices">
           {#if gameRunning}
             <InlineNotice
@@ -1368,7 +1430,7 @@
               detail="可启停 Mod，并使用顶部热重载（F10）；安装、卸载、预设、迁移等操作已锁定。"
             />
           {/if}
-          {#if config && !config.mods_dir && view.kind !== "character"}
+          {#if showSetupNotice}
             <InlineNotice
               tone="warn"
               title="尚未配置 3Dmigoto Mods 目录"
@@ -1381,10 +1443,21 @@
           {/if}
         </div>
       {/if}
-      {#if isCharGrid}
+      {#if waitingForCollection}
+        <PageHeading title={view.kind === "favorites" ? "我的收藏" : charGridTitle} library />
+        <div class="lm-scroll lm-library">
+          <CollectionStatus
+            label={isWeaponGrid ? "武器图鉴" : isCharGrid ? "角色列表" : "分类内容"}
+            layout={isWeaponGrid || isCharGrid ? (compactLibrary ? "compact" : "cards") : "gallery"}
+            {error}
+            onretry={refresh}
+          />
+        </div>
+      {:else if isCharGrid}
         <CharacterGrid
           {characters}
-          {query}
+          bind:query
+          bind:compact={compactLibrary}
           game={activeGame}
           bind:sort={charSort}
           warnMultipleEnabled={config?.warn_multiple_mods ?? true}
@@ -1399,12 +1472,14 @@
           onapplied={refresh}
           onselect={(c) => onSelectCharacter(view, c)}
           onmenu={handleCharacterContextMenu}
-          ontogglefavorite={refresh}
+          {pendingFavorites}
+          ontogglefavorite={toggleFavorite}
           onbrowsehome={() => void navigate({ kind: "home" })}
         />
       {:else if view.kind === "character" && selectedCharacter}
         <CharacterDetail
           character={selectedCharacter}
+          workspaceActive={!showSettings && !showDiagnostics}
           {categories}
           game={activeGame}
           categoryId={view.categoryId}
@@ -1414,7 +1489,7 @@
           {gameRunning}
           libraryRoot={config?.library_root}
           {libraryRevision}
-          {query}
+          bind:query
           onback={() => void onBackFromCharacter()}
           onconfigured={refresh}
           onimport={openImportMenu}
@@ -1423,6 +1498,7 @@
       {:else if view.kind === "weapon" && selectedWeapon && selectedWeaponAsCharacter}
         <CharacterDetail
           character={selectedWeaponAsCharacter}
+          workspaceActive={!showSettings && !showDiagnostics}
           {categories}
           game={activeGame}
           assetKind="weapon"
@@ -1434,7 +1510,7 @@
           {gameRunning}
           libraryRoot={config?.library_root}
           {libraryRevision}
-          {query}
+          bind:query
           onback={() => void onBackFromCharacter()}
           onconfigured={refresh}
           onimport={openImportMenu}
@@ -1443,7 +1519,8 @@
       {:else if isWeaponGrid && view.kind === "type"}
         <WeaponGrid
           {weapons}
-          {query}
+          bind:query
+          bind:compact={compactLibrary}
           bind:sort={weaponSort}
           warnMultipleEnabled={config?.warn_multiple_mods ?? true}
           viewId={viewKey(view)}
@@ -1480,7 +1557,7 @@
           mods={viewMods}
           {categories}
           {sort}
-          {query}
+          bind:query
           bind:enabledFilter
           {catLabelOf}
           {gameRunning}
@@ -1499,6 +1576,8 @@
         {config}
         onback={() => void closeSettings()}
         onchanged={refreshLibrary}
+        onpicktheme={pickTheme}
+        {themePending}
         ongamechanged={resetGameScopedState}
         openTab={settingsTabRequest}
         ondiagnose={openDiagnostics}
@@ -1519,7 +1598,9 @@
 </div>
 
 {#if dragHover}
-  <div class="lm-drop">松开以导入 Mod</div>
+  <div class="lm-drop" role="status">
+    <div><IconUpload />松开以导入 Mod</div>
+  </div>
 {/if}
 
 <InstallOverlay
@@ -1533,6 +1614,7 @@
 
 <SearchOverlay
   bind:open={searchOpen}
+  game={activeGame}
   characters={homeCharacters}
   weapons={activeGame === "genshin" ? weapons : []}
   categories={categories}
@@ -1540,6 +1622,7 @@
   actions={searchActions}
   loading={modIndexLoading}
   loadError={modIndexError}
+  onretry={loadModIndex}
   onnavigate={(v, filter) => void navigate(v, filter)}
 />
 

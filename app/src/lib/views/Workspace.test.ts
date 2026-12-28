@@ -3,8 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Page from "../../routes/+page.svelte";
-import type { ModDto } from "$lib/api";
+import { api, type ModDto, type ModIndexDto } from "$lib/api";
 import { installJobs } from "$lib/install.svelte";
+import { toasts } from "$lib/toast.svelte";
 
 type Drop = { type: "enter" | "drop" | "over" | "leave"; paths?: string[] };
 const native = vi.hoisted(() => ({
@@ -57,6 +58,7 @@ beforeEach(() => {
         theme: "dark", character_category_name: "角色库",
       } as never;
       case "get_game_status": return { running: false } as never;
+      case "list_passwords": return [] as never;
       case "list_categories": return [
         { id: 1, name: "场景", kind: "scene", ord: 1 },
         { id: 2, name: "道具", kind: null, ord: 2 },
@@ -86,6 +88,144 @@ afterEach(() => {
 });
 
 describe("主窗口整合", () => {
+  it("主题保存期间避免重复写入，失败保留原主题，成功后不重新读取角色库", async () => {
+    render(Page);
+    await screen.findByRole("button", { name: /^流萤/ });
+    await click("设置");
+    await fireEvent.click(screen.getByRole("tab", { name: "通用偏好" }));
+    const readCount = () => ipc.mock.calls.filter(([cmd]) => cmd === "get_characters").length;
+    const before = readCount();
+    const initial = await api.getConfig();
+    let reject!: (error: string) => void;
+    const write = vi.spyOn(api, "setTheme")
+      .mockImplementationOnce(() => new Promise<never>((_, fail) => (reject = fail)))
+      .mockResolvedValue({ ...initial, theme: "light" });
+    try {
+      await click("亮色");
+      await click("跟随系统");
+      await click("切换明暗主题");
+      expect(write).toHaveBeenCalledTimes(1);
+      reject("主题保存失败");
+      await waitFor(() => expect(screen.getByRole("group", { name: "界面主题" })).toHaveAttribute("aria-busy", "false"));
+      expect(document.documentElement.dataset.theme).toBe("dark");
+      expect(screen.getByRole("button", { name: "暗色" })).toHaveAttribute("aria-pressed", "true");
+      expect(toasts).toContainEqual(expect.objectContaining({ kind: "warn", message: "主题保存失败" }));
+      await click("亮色");
+      expect(write).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+      expect(localStorage.getItem("liquimod_theme")).toBe("light");
+      expect(readCount()).toBe(before);
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it("全局搜索索引失败后保留输入和角色结果，仅在用户重试时重新加载", async () => {
+    const read = vi.spyOn(api, "listModIndex")
+      .mockRejectedValueOnce(new Error("索引暂时不可用"))
+      .mockResolvedValue([{
+        id: 1, name: "流萤礼服", character: "Firefly", enabled: false, category_id: null, storage_kind: "managed",
+      }]);
+    try {
+      render(Page);
+      await screen.findByRole("button", { name: /^流萤/ });
+      await fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+      const search = await screen.findByRole("combobox", { name: "全局搜索" });
+      await fireEvent.input(search, { target: { value: "流萤" } });
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("option", { name: /流萤/ })).toBeVisible();
+      await click("重试加载 Mod 索引");
+      await screen.findByRole("option", { name: /流萤礼服/ });
+      expect(search).toHaveFocus();
+      expect(search).toHaveValue("流萤");
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText("Mod 索引不可用")).toBeNull();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it("搜索中切换仓库版本时不接受晚到的旧索引", async () => {
+    let finish!: (items: ModIndexDto[]) => void;
+    const item: ModIndexDto = {
+      id: 1, name: "新外观", character: "Firefly", enabled: false, category_id: null, storage_kind: "managed",
+    };
+    const read = vi.spyOn(api, "listModIndex")
+      .mockImplementationOnce(() => new Promise((done) => (finish = done)))
+      .mockResolvedValue([item]);
+    try {
+      render(Page);
+      await screen.findByRole("button", { name: /^流萤/ });
+      await fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+      const search = await screen.findByRole("combobox", { name: "全局搜索" });
+      await fireEvent.input(search, { target: { value: "外观" } });
+      native.events.get("library-changed")?.({ payload: { added: 1, removed: 1 } });
+      await tick();
+      expect(read).toHaveBeenCalledTimes(2);
+      finish([{ ...item, name: "旧外观" }]);
+      await tick();
+      expect(await screen.findByRole("option", { name: /新外观/ })).toBeVisible();
+      expect(screen.queryByRole("option", { name: /旧外观/ })).toBeNull();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it("收藏请求期间不重复提交，保存失败时通知用户并保持原状", async () => {
+    render(Page);
+    const button = await screen.findByRole("button", { name: "收藏流萤" });
+    let reject!: (error: string) => void;
+    ipc.mockImplementationOnce(() => new Promise<never>((_, fail) => (reject = fail)));
+    await fireEvent.click(button);
+    expect(button).toBeDisabled();
+    await fireEvent.click(button);
+    expect(ipc.mock.calls.filter(([cmd]) => cmd === "toggle_favorite_character")).toHaveLength(1);
+    reject("无法保存收藏");
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(button).toHaveAttribute("aria-pressed", "false");
+    expect(toasts).toContainEqual(expect.objectContaining({ kind: "warn", message: "无法保存收藏" }));
+  });
+
+  it("清除筛选会同步清空标题栏搜索，紧凑布局在详情往返后保留", async () => {
+    const { container } = render(Page);
+    await screen.findByRole("button", { name: /^流萤/ });
+    await click("紧凑视图");
+    await click("火");
+    await click("仅看有 Mod");
+    await fireEvent.input(screen.getByRole("searchbox"), { target: { value: "没有结果" } });
+    await click("清除筛选");
+    expect(screen.getByRole("searchbox")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "全部" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "仅看有 Mod" })).toHaveAttribute("aria-pressed", "false");
+    await click(/^流萤/);
+    await screen.findByRole("heading", { name: "流萤" });
+    await click("后退");
+    await screen.findByRole("button", { name: /^流萤/ });
+    expect(screen.getByRole("button", { name: "紧凑视图" })).toHaveAttribute("aria-pressed", "true");
+    expect(container.querySelectorAll(".lm-grid-compact .lm-character")).toHaveLength(3);
+  });
+
+  it("设置打开时隐藏的 Mod 列表不接收空格键，Esc 返回时保留原详情", async () => {
+    const width = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1280 });
+    try {
+      const { container } = render(Page);
+      await screen.findByRole("button", { name: /^流萤/ });
+      await click(/^流萤/);
+      await screen.findByRole("separator", { name: "拖拽调节详情面板宽度" });
+      await click("设置");
+      await screen.findByRole("heading", { name: "设置" });
+      expect(container.querySelectorAll(".lm-nav [aria-current=page]")).toHaveLength(1);
+      await fireEvent.keyDown(window, { key: " " });
+      expect(ipc.mock.calls.some(([cmd]) => cmd === "set_mod_enabled")).toBe(false);
+      await fireEvent.keyDown(window, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("heading", { name: "设置" })).toBeNull());
+      expect(screen.getByRole("separator", { name: "拖拽调节详情面板宽度" })).toBeTruthy();
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: width });
+    }
+  });
+
   it("后退恢复角色筛选和搜索词", async () => {
     render(Page);
     const card = await screen.findByRole("button", { name: /^流萤/ });
@@ -110,6 +250,9 @@ describe("主窗口整合", () => {
     await screen.findByRole("button", { name: "场景" });
     await click("场景");
     await waitFor(() => expect(finishFirst).toBeDefined());
+    expect(screen.getByText("正在读取分类内容")).toBeInTheDocument();
+    expect(screen.queryByText("暂无 Mod")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^流萤/ })).toBeNull();
     await click("道具");
     await screen.findByText("当前选中的分类内容");
     finishFirst([newMod(1, "过期的分类内容")]);
@@ -118,12 +261,32 @@ describe("主窗口整合", () => {
     expect(screen.queryByText("过期的分类内容")).toBeNull();
   });
 
+  it("分类读取失败给出重试入口，不显示空仓库提示", async () => {
+    categoryMods = vi.fn().mockRejectedValueOnce("目录暂不可用").mockResolvedValueOnce([newMod(6, "重试后可见")]);
+    render(Page);
+    await screen.findByRole("button", { name: "场景" });
+    await click("场景");
+    expect(await screen.findByRole("alert")).toHaveTextContent("目录暂不可用");
+    expect(screen.queryByText("暂无 Mod")).toBeNull();
+    await click("重新加载");
+    expect(await screen.findByText("重试后可见")).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("游戏运行时拦下拖放，退出后安装会刷新当前角色详情", async () => {
     render(Page);
     await screen.findByRole("button", { name: /^流萤/ });
     await click(/^流萤/);
     await screen.findByRole("switch", { name: /启用 原有外观/ });
     await waitFor(() => expect(native.drop).toBeDefined());
+
+    native.drop?.({ payload: { type: "enter", paths: ["C:/test/mod.zip"] } });
+    await tick();
+    expect(screen.getByText("松开以导入 Mod")).toBeVisible();
+    native.drop?.({ payload: { type: "leave" } });
+    await tick();
+    expect(screen.queryByText("松开以导入 Mod")).toBeNull();
+    expect(installJobs).toHaveLength(0);
 
     native.events.get("game-status-changed")?.({ payload: { running: true } });
     native.drop?.({ payload: { type: "enter", paths: ["C:/test/mod.zip"] } });
@@ -317,20 +480,20 @@ describe("主窗口整合", () => {
     await click("设置");
     await screen.findByRole("heading", { name: "设置" });
     await fireEvent.click(screen.getByRole("tab", { name: "游戏配置" }));
-    await click("切换游戏，当前为崩坏：星穹铁道");
+    await click(/^切换游戏，当前为崩坏：星穹铁道 · SRMI 游戏核心/);
     await fireEvent.click(await screen.findByRole("menuitemradio", { name: /原神.*GIMI/ }));
     expect(await screen.findByText("切换到《原神》")).toBeTruthy();
     await click("切换游戏");
     await waitFor(() => expect(ipc).toHaveBeenCalledWith("switch_game", { game: "genshin" }));
     await waitFor(() => expect(ipc.mock.calls.some(([cmd]) => cmd === "get_weapons")).toBe(true));
-    expect(await screen.findByRole("button", { name: "切换游戏，当前为原神" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /^切换游戏，当前为原神 · GIMI 游戏核心/ })).toBeTruthy();
 
     await click("返回");
     await screen.findByRole("button", { name: /^芙宁娜/ });
     expect(screen.getByText("原神", { selector: "b" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^流萤/ })).toBeNull();
 
-    await click("武器");
+    await click("武器 1 个 Mod");
     await screen.findByRole("heading", { name: "武器" });
     await waitFor(() => expect(ipc).toHaveBeenCalledWith("get_weapons", { categoryId: 11 }));
     expect(screen.getByRole("button", { name: /^护摩之杖/ })).toBeTruthy();

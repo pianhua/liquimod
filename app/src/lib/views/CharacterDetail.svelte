@@ -3,9 +3,6 @@
   import {
     api,
     isTauri,
-    portraitUrl,
-    getCachedCharacterImage,
-    resolveCharacterImage,
     type AssetKind,
     type CategoryDto,
     type CharacterSummary,
@@ -18,12 +15,14 @@
     type EnabledFilter,
     type ModSort,
   } from "$lib/view";
+  import PortraitImage from "$lib/components/PortraitImage.svelte";
   import ModRow from "$lib/components/ModRow.svelte";
   import ModGalleryCard from "$lib/components/ModGalleryCard.svelte";
   import ModDetailPane from "$lib/components/ModDetailPane.svelte";
   import EnabledFilterChips from "$lib/components/EnabledFilterChips.svelte";
   import PageHeading from "$lib/components/PageHeading.svelte";
   import EmptyState from "$lib/components/EmptyState.svelte";
+  import CollectionStatus from "$lib/components/CollectionStatus.svelte";
   import MenuPopover, { type MenuOption } from "$lib/components/MenuPopover.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
   import InlineNotice from "$lib/components/InlineNotice.svelte";
@@ -31,6 +30,8 @@
   import { portraitVars } from "$lib/portraits";
   import { open } from "@tauri-apps/plugin-dialog";
   import { toast, toastError } from "$lib/toast.svelte";
+  import { trackPointerDrag } from "$lib/pointerDrag";
+  import { navigateGrid } from "$lib/gridNavigation";
   import { pushEscHandler } from "$lib/esc";
   import { enqueueInstalls } from "$lib/install.svelte";
   import ReassignCharacterModal from "$lib/components/ReassignCharacterModal.svelte";
@@ -42,6 +43,7 @@
 
   let {
     character,
+    workspaceActive = true,
     categories,
     game = "hsr",
     assetKind = "character",
@@ -51,7 +53,7 @@
     modsDirConfigured,
     warnMultipleEnabled = true,
     gameRunning = false,
-    query = "",
+    query = $bindable(""),
     onback,
     onconfigured,
     libraryRoot = "",
@@ -60,6 +62,8 @@
     onapplied,
   }: {
     character: CharacterSummary;
+    /** 设置和诊断打开时，保活列表不参与窗口快捷键和 Esc 分发。 */
+    workspaceActive?: boolean;
     categories: CategoryDto[];
     /** 当前游戏：影响立绘目录 */
     game?: "hsr" | "genshin";
@@ -82,42 +86,6 @@
     /** 预设应用后刷新父级 */
     onapplied?: () => void;
   } = $props();
-
-  let customAvatar = $state<string | null>(null);
-  let avatarFailed = $state(false);
-
-  const imageGame = $derived(game === "genshin" ? "Genshin" : "Honkai");
-  let resolvedAvatar = $derived(
-    customAvatar ||
-      (character.image
-        ? getCachedCharacterImage(character.image, imageGame, assetKind) ||
-          portraitUrl(character.image, game, assetKind)
-        : ""),
-  );
-
-  $effect(() => {
-    let active = true;
-    const imgName = character.image;
-    const targetGame = imageGame;
-    const kind = assetKind;
-    customAvatar = null;
-    if (imgName) {
-      resolveCharacterImage(imgName, targetGame, kind).then((src) => {
-        if (active && src) customAvatar = src;
-      });
-    }
-    return () => {
-      active = false;
-    };
-  });
-
-  $effect(() => {
-    // 角色/武器图片变化时清除加载失败标记，避免残留旧状态
-    void character.image;
-    void game;
-    void assetKind;
-    avatarFailed = false;
-  });
 
   function handlePresetApplied() {
     void refreshMods();
@@ -223,6 +191,7 @@
   }
 
   function clearFilters() {
+    query = "";
     enabledFilter = "all";
   }
 
@@ -283,6 +252,8 @@
   let checkedModIds = $state<Set<number>>(new Set());
   let lastAnchorId = $state<number | null>(null);
   let error = $state("");
+  let loadingMods = $state(true);
+  let readError = $state("");
   let renameTarget = $state<ModDto | null>(null);
   let renameOpen = $state(false);
   let renameKey = $state(0);
@@ -305,7 +276,15 @@
   let refreshSeq = 0;
   let loadedKey: string | null = null;
 
-  let maxDetailWidth = $derived(Math.max(300, Math.min(750, viewportWidth - 40)));
+  let splitWidth = $state(0);
+  const maxDetailWidth = $derived(
+    Math.max(300, Math.min(750, (splitWidth || viewportWidth) - (overlay ? 0 : 340))),
+  );
+  let cancelDrag: (() => void) | undefined;
+
+  $effect(() => {
+    if (!workspaceActive) cancelDrag?.();
+  });
   let effectiveWidth = $derived(Math.max(300, Math.min(maxDetailWidth, detailWidth)));
 
   let shown = $derived(sortMods(filterMods(mods, query, enabledFilter), sort));
@@ -368,6 +347,8 @@
   async function refreshMods(opts: { reset?: boolean } = {}) {
     const seq = ++refreshSeq;
     const key = currentKey();
+    loadingMods = true;
+    readError = "";
     try {
       const next = await api.listMods(character.internal_name, categoryId);
       // 晚到的旧请求不得覆盖当前角色/分类，也不得重新打开用户关闭的抽屉
@@ -388,7 +369,9 @@
       }
     } catch (e) {
       if (seq !== refreshSeq || key !== currentKey()) return;
-      error = String(e);
+      readError = String(e);
+    } finally {
+      if (seq === refreshSeq && key === currentKey()) loadingMods = false;
     }
   }
 
@@ -563,6 +546,7 @@
       void refreshMods();
       return;
     }
+    cancelDrag?.();
     loadedKey = key;
     refreshSeq++;
     mods = [];
@@ -954,8 +938,10 @@
     const rect = row.getBoundingClientRect();
     const hostRect = dragOverlayHostEl.getBoundingClientRect();
 
+    cancelDrag?.();
+    const originalOrder = shown.map((item) => item.id);
     draggingModId = mod.id;
-    dragOrderIds = shown.map((item) => item.id);
+    dragOrderIds = originalOrder;
     dragPreviewRect = {
       left: rect.left - hostRect.left,
       width: rect.width,
@@ -963,7 +949,6 @@
     };
     dragPointerOffsetY = e.clientY - rect.top;
     dragPreviewTop = rect.top - hostRect.top;
-    document.body.style.userSelect = "none";
 
     function onPointerMove(ev: PointerEvent) {
       if (draggingModId == null || !dragOrderIds || !listContainerEl || !dragOverlayHostEl) return;
@@ -994,62 +979,44 @@
       }
     }
 
-    async function onPointerUp() {
-      window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerUp);
-      window.removeEventListener("pointercancel", onPointerUp);
-      document.body.style.userSelect = "";
-
+    cancelDrag = trackPointerDrag(e, onPointerMove, (release) => {
+      cancelDrag = undefined;
       const visibleIds = dragOrderIds;
-      const orderChanged = visibleIds?.some((id, index) => id !== shown[index]?.id) ?? false;
-      if (orderChanged && visibleIds) {
-        const fullIds = mergeVisibleOrder(
-          sortMods(mods, sort).map((item) => item.id),
-          visibleIds,
-        );
-        const positions = new Map(fullIds.map((id, index) => [id, index]));
-        mods = mods.map((item) => ({ ...item, sort_order: positions.get(item.id) ?? item.sort_order }));
-        sort = "custom";
-        await tick();
-        draggingModId = null;
-        dragOrderIds = null;
-        dragPreviewRect = null;
-        try {
-          await api.reorderMods(fullIds);
-          toast("已更新 Mod 自定义排序");
-        } catch (err) {
-          toastError(String(err));
-          await refreshMods();
-        }
-      } else {
-        draggingModId = null;
-        dragOrderIds = null;
-        dragPreviewRect = null;
-      }
-    }
+      draggingModId = null;
+      dragOrderIds = null;
+      dragPreviewRect = null;
+      if (!release || !visibleIds || !workspaceActive) return;
+      // 刷新、筛选可能在拖动中改变可见列表。只提交起始列表的同一组条目。
+      if (shown.length !== originalOrder.length || shown.some((m, i) => m.id !== originalOrder[i])) return;
+      if (visibleIds.some((id, i) => id !== originalOrder[i])) void saveOrder(visibleIds);
+    });
+  }
 
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
-    window.addEventListener("pointercancel", onPointerUp);
+  async function saveOrder(visibleIds: number[]) {
+    const fullIds = mergeVisibleOrder(sortMods(mods, sort).map((item) => item.id), visibleIds);
+    const positions = new Map(fullIds.map((id, index) => [id, index]));
+    mods = mods.map((item) => ({ ...item, sort_order: positions.get(item.id) ?? item.sort_order }));
+    sort = "custom";
+    try {
+      await api.reorderMods(fullIds);
+      toast("已更新 Mod 自定义排序");
+    } catch (err) {
+      toastError(String(err));
+      await refreshMods();
+    }
   }
 
   function onListKeydown(e: KeyboardEvent) {
-    if (shown.length <= 1) return;
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      const currentIndex = shown.findIndex((m) => m.id === selectedMod?.id);
-      if (e.key === "ArrowDown") {
-        const nextIndex = (currentIndex + 1) % shown.length;
-        selectedModId = shown[nextIndex].id;
-      } else {
-        const prevIndex = (currentIndex - 1 + shown.length) % shown.length;
-        selectedModId = shown[prevIndex].id;
-      }
-    }
+    if (draggingModId !== null || !workspaceActive || !selectedMod) return;
+    const grid = listContainerEl?.querySelector<HTMLElement>("[role=list]");
+    if (!grid) return;
+    const selected = grid.querySelector<HTMLElement>(`[data-mod-id="${selectedMod.id}"]`);
+    const target = navigateGrid(e, grid, "[data-mod-id]", selected);
+    if (target) selectedModId = Number(target.dataset.modId);
   }
 
   $effect(() => {
-    if (contextMenu) {
+    if (workspaceActive && contextMenu) {
       return pushEscHandler(() => {
         contextMenu = null;
         return true;
@@ -1058,7 +1025,7 @@
   });
 
   $effect(() => {
-    if (checkedModIds.size > 0) {
+    if (workspaceActive && checkedModIds.size > 0) {
       return pushEscHandler(() => {
         clearSelection();
         return true;
@@ -1067,7 +1034,7 @@
   });
 
   $effect(() => {
-    if (detailPaneOpen && checkedModIds.size === 0 && !contextMenu && !warnDialogOpen) {
+    if (workspaceActive && detailPaneOpen && checkedModIds.size === 0 && !contextMenu && !warnDialogOpen) {
       return pushEscHandler(() => {
         void closeDetail();
         return true;
@@ -1095,6 +1062,7 @@
       .catch(() => {});
 
     function handleKey(e: KeyboardEvent) {
+      if (!workspaceActive || e.isComposing || e.defaultPrevented || draggingModId !== null || isDragging) return;
       // 模态对话框打开时由对话框接管按键，避免触发底层列表的快捷键
       if (document.querySelector("dialog[open]")) return;
       const target = e.target as HTMLElement | null;
@@ -1108,7 +1076,7 @@
         return;
       }
       const onControl = Boolean(
-        target?.closest?.("button, a, [role='button'], [role='switch'], [role='menuitem'], [role='option']"),
+        target?.closest?.("button, a, [role='button'], [role='switch'], [role='menuitem'], [role='option'], [role='separator']"),
       );
       if ((e.ctrlKey || e.metaKey) && (e.key === "a" || e.key === "A")) {
         if (onControl) return;
@@ -1145,39 +1113,54 @@
 
     window.addEventListener("keydown", handleKey);
     return () => {
+      cancelDrag?.();
       window.removeEventListener("keydown", handleKey);
       window.removeEventListener("resize", handleResize);
     };
   });
 
-  function startDrag(e: MouseEvent) {
-    e.preventDefault();
-    isDragging = true;
-    const startX = e.clientX;
-    const startWidth = effectiveWidth;
-    let rafId: number | null = null;
-
-    function onMouseMove(moveEvent: MouseEvent) {
-      if (rafId !== null) cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(() => {
-        const delta = startX - moveEvent.clientX;
-        const newWidth = Math.max(300, Math.min(maxDetailWidth, startWidth + delta));
-        detailWidth = newWidth;
-      });
-    }
-
-    function onMouseUp() {
-      if (rafId !== null) cancelAnimationFrame(rafId);
-      isDragging = false;
+  function updateDetailWidth(width: number, save: boolean) {
+    detailWidth = Math.round(Math.max(300, Math.min(maxDetailWidth, width)));
+    if (save) {
       try {
-        localStorage.setItem("liquimod_detail_pane_width", String(effectiveWidth));
+        localStorage.setItem("liquimod_detail_pane_width", String(detailWidth));
       } catch {}
-      window.removeEventListener("mousemove", onMouseMove);
-      window.removeEventListener("mouseup", onMouseUp);
     }
+  }
 
-    window.addEventListener("mousemove", onMouseMove, { passive: true });
-    window.addEventListener("mouseup", onMouseUp, { once: true });
+  function resizeByKey(e: KeyboardEvent) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    let width: number;
+    switch (e.key) {
+      case "ArrowLeft": width = effectiveWidth + 16; break;
+      case "ArrowRight": width = effectiveWidth - 16; break;
+      case "Home": width = 300; break;
+      case "End": width = maxDetailWidth; break;
+      default: return;
+    }
+    e.preventDefault();
+    updateDetailWidth(width, true);
+  }
+
+  function startDrag(e: PointerEvent) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    cancelDrag?.();
+    isDragging = true;
+    const startWidth = effectiveWidth;
+    const originalWidth = detailWidth;
+    const widthAt = (event: PointerEvent) => startWidth + e.clientX - event.clientX;
+    let frame = 0;
+    cancelDrag = trackPointerDrag(e, (event) => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => updateDetailWidth(widthAt(event), false));
+    }, (release) => {
+      cancelAnimationFrame(frame);
+      isDragging = false;
+      cancelDrag = undefined;
+      if (release) updateDetailWidth(widthAt(release), true);
+      else detailWidth = originalWidth;
+    });
   }
 
   async function handleImportArchive() {
@@ -1253,11 +1236,9 @@
   <PageHeading title={character.display_name} back={onback}>
     {#snippet avatar()}
       <span class="lm-avatar" style={portraitVars(character.image)}>
-        {#if character.image && !avatarFailed}
-          <img src={resolvedAvatar} alt="" draggable="false" onerror={() => (avatarFailed = true)} />
-        {:else}
+        <PortraitImage image={character.image} {game} kind={assetKind} eager>
           <span class="lm-avatar-initial" aria-hidden="true">{character.display_name.slice(0, 1)}</span>
-        {/if}
+        </PortraitImage>
       </span>
     {/snippet}
 
@@ -1294,7 +1275,7 @@
         class="lm-plain lm-sort"
         aria-haspopup="menu"
         aria-expanded={sortMenuOpen}
-        aria-label="排序"
+        aria-label={`排序 · ${sortLabel}`}
         title="排序"
         onclick={openSortMenu}
       >
@@ -1374,7 +1355,7 @@
     </div>
   {/if}
 
-  <div class="lm-split">
+  <div class="lm-split" bind:clientWidth={splitWidth}>
     <div
       bind:this={dragOverlayHostEl}
       class="lm-collection"
@@ -1389,6 +1370,12 @@
       {#if error}
         <p class="lm-detail-error" role="alert">{error}</p>
       {/if}
+      {#if readError && mods.length}
+        <p class="lm-detail-error" role="alert">
+          刷新失败，已保留上次结果。{readError}
+          <button type="button" class="lm-outline" onclick={() => refreshMods()}>重新加载</button>
+        </p>
+      {/if}
 
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
       <div
@@ -1400,8 +1387,15 @@
         tabindex="0"
         onkeydown={onListKeydown}
       >
-        {#if shown.length > 0}
-          <div class={viewMode === "gallery" ? "lm-gallery" : "lm-listing"}>
+        {#if !mods.length && (loadingMods || readError)}
+          <CollectionStatus
+            label="Mod 列表"
+            error={readError}
+            layout={viewMode === "gallery" ? "gallery" : "rows"}
+            onretry={() => refreshMods({ reset: true })}
+          />
+        {:else if shown.length > 0}
+          <div class={viewMode === "gallery" ? "lm-gallery" : "lm-listing"} role="list">
             {#if viewMode === "gallery"}
               {#each shown as mod (mod.id)}
                 <ModGalleryCard
@@ -1528,14 +1522,20 @@
           onclick={closeDetail}
         ></button>
       {:else}
-        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
         <div
           role="separator"
+          tabindex="0"
+          aria-valuemin={300}
+          aria-valuemax={maxDetailWidth}
+          aria-valuenow={effectiveWidth}
+          aria-valuetext={`详情面板 ${effectiveWidth} 像素`}
           aria-orientation="vertical"
           aria-label="拖拽调节详情面板宽度"
           class="lm-splitter"
           title="拖拽调节详情面板宽度"
-          onmousedown={startDrag}
+          onpointerdown={startDrag}
+          onkeydown={resizeByKey}
         >
           <span></span>
         </div>
@@ -1721,9 +1721,6 @@
     position: relative;
     min-height: 0;
   }
-  .lm-modscroll {
-    outline: none;
-  }
   .lm-listing.lm-dragpreview {
     display: block;
   }
@@ -1748,6 +1745,7 @@
     align-items: center;
     justify-content: center;
     cursor: col-resize;
+    touch-action: none;
     z-index: 3;
     user-select: none;
   }
@@ -1758,6 +1756,7 @@
     background: var(--lm-border);
     transition: background 0.14s, height 0.14s;
   }
+  .lm-splitter:focus-visible span,
   .lm-splitter:hover span,
   .lm-splitter:active span {
     background: var(--lm-accent);

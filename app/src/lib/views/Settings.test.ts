@@ -385,7 +385,7 @@ describe("Settings", () => {
       props: { config, onback: vi.fn(), onchanged, ongamechanged },
     });
     await openTab("游戏配置");
-    const trigger = screen.getByRole("button", { name: "切换游戏，当前为崩坏：星穹铁道" });
+    const trigger = screen.getByRole("button", { name: "切换游戏，当前为崩坏：星穹铁道 · SRMI 游戏核心" });
     trigger.focus();
     await fireEvent.keyDown(trigger, { key: "ArrowDown" });
     const current = await screen.findByRole("menuitemradio", { name: /崩坏：星穹铁道/, checked: true });
@@ -408,7 +408,7 @@ describe("Settings", () => {
       props: { config, onback: vi.fn(), onchanged: vi.fn(), gameRunning: true },
     });
     await openTab("游戏配置");
-    const btn = screen.getByRole("button", { name: "切换游戏，当前为崩坏：星穹铁道" }) as HTMLButtonElement;
+    const btn = screen.getByRole("button", { name: "切换游戏，当前为崩坏：星穹铁道 · SRMI 游戏核心" }) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
     expect(btn).toHaveAccessibleDescription("游戏运行中，退出后可切换游戏。");
   });

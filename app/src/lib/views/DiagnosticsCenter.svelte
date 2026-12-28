@@ -138,8 +138,10 @@
   let conflictCount = $derived((report?.hash_conflicts.length ?? 0) + (report?.variable_conflicts.length ?? 0));
   const checks = $derived(report?.environment.checks ?? []);
   const environmentIssues = $derived(checks.filter((check) => check.state === "warn" || check.state === "fail"));
-  const otherChecks = $derived(checks.filter((check) => check.state === "pass" || check.state === "unknown"));
-  const unknownCount = $derived(otherChecks.filter((check) => check.state === "unknown").length);
+  const passedChecks = $derived(checks.filter((check) => check.state === "pass"));
+  const unknownChecks = $derived(checks.filter((check) => check.state === "unknown"));
+  const unknownCount = $derived(unknownChecks.length);
+  const incomplete = $derived(unknownCount > 0 || checks.length === 0);
   const gamePathMissing = $derived(report?.environment.game_configured === false);
   const environmentCount = $derived(environmentIssues.length + Number(gamePathMissing));
   const deploymentCount = $derived(attentionModCount + pendingOperationCount);
@@ -324,18 +326,19 @@
           </div>
         {/if}
 
-        <section class="diag-overview" class:diag-attention={issueCount > 0}>
+        <section class="diag-overview" class:diag-attention={issueCount > 0} class:diag-unknown={!issueCount && incomplete}>
           <div class="diag-overview-symbol">
             {#if issueCount > 0}<IconAlertTriangle size={24} duotone={false} />
-            {:else if unknownCount > 0}<IconInfo size={24} duotone={false} />
+            {:else if incomplete}<IconInfo size={24} duotone={false} />
             {:else}<IconShieldCheck size={24} duotone={false} />{/if}
           </div>
           <div class="diag-overview-copy">
-            <h2>{issueCount ? issueCount + " 项需要关注" : unknownCount ? "部分运行检查未确认" : "运行检查通过"}</h2>
+            <h2>{issueCount ? issueCount + " 项需要关注" : incomplete ? "运行检查未完成" : "运行检查通过"}</h2>
             <p>
               {#if gamePathMissing}尚未配置游戏主程序。
               {:else if issueCount}运行环境 {environmentCount} 项 · Mod 部署 {deploymentCount} 项
               {:else if unknownCount}{unknownCount} 项检查未获得结果。
+              {:else if !checks.length}未收到环境检查结果，请重新检查。
               {:else}未发现运行环境或部署问题。{/if}
               {#if conflictCount > 0}<span class="diag-conflict-hint">{conflictCount} 组冲突仅供诊断</span>{/if}
             </p>
@@ -378,17 +381,20 @@
             {#each environmentIssues as check (check.id)}
               {@render checkRow(check)}
             {/each}
-            {#if environmentCount === 0}
-              <p class="diag-note">{unknownCount > 0 ? "暂无已确认的问题。" : "没有需要处理的环境检查项。"}</p>
+            {#each unknownChecks as check (check.id)}
+              {@render checkRow(check)}
+            {/each}
+            {#if !gamePathMissing && checks.length === 0}
+              <p class="diag-note">暂无环境检查记录。</p>
             {/if}
-            {#if otherChecks.length > 0}
-              <details class="diag-details" open={environmentCount === 0 && unknownCount > 0}>
+            {#if passedChecks.length > 0}
+              <details class="diag-details" open={environmentCount === 0 && unknownCount === 0}>
                 <summary>
-                  其他检查
-                  <small>{otherChecks.length - unknownCount} 项正常{unknownCount ? " · " + unknownCount + " 项未确认" : ""}</small>
+                  已通过检查
+                  <small>{passedChecks.length} 项正常</small>
                   <IconChevronDown size={14} />
                 </summary>
-                {#each otherChecks as check (check.id)}
+                {#each passedChecks as check (check.id)}
                   {@render checkRow(check)}
                 {/each}
               </details>
@@ -572,34 +578,48 @@
 <style>
   .diag-shell {
     container-type: inline-size;
-    max-width: 940px;
+    max-width: 1050px;
     margin: 0 auto;
-    padding: 24px var(--lm-edge) 44px;
+    padding: 10px var(--lm-edge) 44px;
   }
   .diag-overview {
+    --tone: var(--lm-accent);
+    position: relative;
+    overflow: hidden;
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding: 17px 19px;
-    border: 1px solid var(--lm-line);
-    border-radius: 12px;
-    background: var(--lm-panel);
+    gap: 20px;
+    padding: 24px 28px;
+    border: 1px solid color-mix(in srgb, var(--tone) 20%, transparent);
+    border-radius: 16px;
+    background: linear-gradient(110deg, color-mix(in srgb, var(--tone) 11%, var(--lm-panel)), var(--lm-panel));
+    box-shadow: var(--lm-card-shadow);
+  }
+  .diag-attention { --tone: var(--lm-warn); }
+  .diag-unknown { --tone: var(--lm-info); }
+  .diag-overview:not(.diag-attention, .diag-unknown)::before {
+    content: "";
+    position: absolute;
+    inset: 0 -4% 0 48%;
+    background: url("../assets/brand/tideline.svg") right center / auto 98% no-repeat;
+    mask-image: linear-gradient(to right, transparent, black 70%);
+    opacity: .64;
+    pointer-events: none;
   }
   .diag-overview-symbol {
     display: grid;
     flex: none;
     place-items: center;
-    width: 42px;
-    height: 42px;
-    border-radius: 10px;
-    background: var(--lm-selected);
-    color: var(--lm-accent);
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--tone) 15%, var(--lm-panel));
+    color: var(--tone);
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--tone) 8%, transparent);
+    border: 1px solid color-mix(in srgb, var(--tone) 32%, transparent);
   }
-  .diag-attention .diag-overview-symbol {
-    background: color-mix(in srgb, var(--lm-warn) 14%, transparent);
-    color: var(--lm-warn);
-  }
-  .diag-overview-copy { flex: 1; min-width: 0; }
+  .diag-overview-symbol :global(svg) { width: 26px; height: 26px; }
+  .diag-overview-copy { flex: 1; min-width: 0; position: relative; }
   .diag-overview h2 { margin-bottom: 3px; font-size: 18px; font-weight: 650; }
   .diag-conflict-hint { display: inline-block; margin-inline-start: 9px; color: var(--lm-sub); }
   .diag-sections {
@@ -609,7 +629,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    margin-block: 17px;
+    margin-block: 17px 20px;
     border-bottom: 1px solid var(--lm-line);
     background: var(--lm-canvas);
   }
@@ -618,8 +638,8 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    padding-inline: 11px;
-    min-height: 38px;
+    padding-inline: 15px;
+    min-height: 42px;
     color: var(--lm-sub);
     border-radius: 7px 7px 0 0;
     border-bottom: 2px solid transparent;
@@ -627,7 +647,7 @@
   }
   .diag-sections button[aria-pressed="true"] {
     border-bottom-color: var(--lm-accent);
-    color: var(--lm-ink);
+    color: var(--lm-accent);
     font-weight: 600;
   }
   .diag-sections button:hover { background: var(--lm-hover); }
@@ -650,6 +670,8 @@
   .diag-panel-head p, .diag-row p { margin-top: 3px; }
   .diag-row { padding-block: 12px; border-bottom: 1px solid var(--lm-line); }
   .diag-row > div { min-width: 0; }
+  .diag-row .diag-check { flex: 1; }
+  .diag-check > div { min-width: 0; }
   .diag-row strong { font-size: 13px; font-weight: 625; }
   .diag-row :is(p, code), .diag-notice p { overflow-wrap: anywhere; }
   .diag-check { display: flex; gap: 9px; align-items: start; }
@@ -680,6 +702,12 @@
   }
   .diag-notice[role="alert"]:first-child { margin-bottom: 12px; }
   .diag-details { border-bottom: 1px solid var(--lm-line); }
+  .diag-details[open] { border: 0; }
+  .diag-details summary:hover { color: var(--lm-accent); }
+  .diag-details .diag-row { padding-inline: 14px; background: var(--lm-panel); }
+  .diag-details .diag-row:first-of-type { border-radius: 12px 12px 0 0; }
+  .diag-details .diag-row:last-child { border-bottom: 0; border-radius: 0 0 12px 12px; }
+  .diag-details .diag-row:only-of-type { border-radius: 12px; }
   .diag-details summary, .diag-conflict summary {
     display: flex;
     align-items: center;

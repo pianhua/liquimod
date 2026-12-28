@@ -1,0 +1,179 @@
+/* 通用控件，按钮和图标的基础样式在 app.css 的 base 层。 */
+.lm-icon, .lm-outline, .lm-plain, .lm-primary, .lm-segment button, .lm-hot, .lm-solid {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--lm-r);
+  color: var(--lm-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+.lm-icon { flex: none; width: 34px; padding: 0; }
+.lm-icon:enabled:hover, .lm-plain:enabled:hover, .lm-option:enabled:hover,
+.lm-navitem:not(.lm-active):hover, .lm-segment button:not([aria-pressed=true]):hover {
+  background: var(--lm-hover);
+  color: var(--lm-ink);
+}
+.lm-outline, .lm-hot {
+  border: 1px solid var(--lm-border);
+  background: var(--lm-control);
+  color: var(--lm-ink);
+}
+.lm-outline:hover:enabled, .lm-hot:hover:enabled {
+  background: color-mix(in srgb, var(--lm-control), var(--lm-ink) 6%);
+  border-color: color-mix(in srgb, var(--lm-control-border) 55%, transparent);
+}
+.lm-primary {
+  background: linear-gradient(112deg, var(--lm-accent), var(--lm-mark));
+  color: var(--lm-on);
+  font-weight: 600;
+  box-shadow: var(--lm-button-shadow);
+}
+.lm-primary:enabled:hover {
+  box-shadow: var(--lm-button-shadow), 0 0 0 3px var(--lm-selected);
+  filter: brightness(1.06);
+}
+.lm-primary svg { stroke-width: 2; }
+.lm-solid { background: var(--lm-bad); color: var(--lm-canvas); }
+.lm-warning, .lm-warnText { color: var(--lm-warn) !important; }
+.lm-danger { color: var(--lm-bad); }
+.lm-enabled, .lm-hot { color: var(--lm-accent); }
+.lm-vline { height: 16px; width: 1px; background: var(--lm-border); margin: 0 6px; flex: none; }
+.lm-segment {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid var(--lm-border);
+  background: var(--lm-inset);
+  border-radius: 10px;
+}
+.lm-segment button { height: 26px; border-radius: 7px; color: var(--lm-sub); }
+.lm-segment button[aria-pressed=true] {
+  background: var(--lm-raise);
+  color: var(--lm-accent);
+  box-shadow: 0 1px 4px #0002, inset 0 0 0 1px var(--lm-line);
+}
+.lm-segment .lm-icon { width: 30px; padding: 0; }
+.lm-segment .lm-icon svg { width: 16px; }
+
+textarea, .lm-field {
+  resize: none;
+  background: var(--lm-inset);
+  font-size: 13px;
+  padding: 10px 12px;
+  width: 100%;
+  border: 1px solid var(--lm-control-border);
+  border-radius: var(--lm-r);
+}
+.lm-field { height: 38px; padding: 0 10px; display: block; }
+
+/* 标题、筛选和滚动区域 */
+.lm-heading, .lm-meta, .lm-actions, .lm-filters, .lm-elements, .lm-caption {
+  display: flex;
+  align-items: center;
+}
+.lm-heading { padding: 0 var(--lm-edge); min-height: 78px; flex: none; gap: 14px; }
+.lm-heading-copy { min-width: 0; }
+.lm-heading h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.lm-meta { white-space: nowrap; gap: 10px; margin-top: 3px; }
+.lm-meta > span { overflow: hidden; text-overflow: ellipsis; }
+.lm-meta > span:last-child { flex-shrink: 0; }
+.lm-heading .lm-meta { max-width: 100%; }
+.lm-actions { margin-left: auto; gap: 8px; flex: none; }
+.lm-actions .lm-plain { padding: 0 10px; }
+.lm-actions .lm-sort svg:last-child { width: 13px; color: var(--lm-sub); }
+.lm-actions .lm-primary { padding: 0 15px; }
+.lm-actions .lm-segment { margin-right: 4px; }
+.lm-return { margin-left: -6px; }
+.lm-avatar {
+  height: 42px;
+  width: 42px;
+  overflow: hidden;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--lm-tone) 40%, var(--lm-panel));
+  flex: none;
+  box-shadow: inset 0 0 0 1px var(--lm-line);
+}
+.lm-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  transform: translateY(var(--lm-y)) scale(var(--lm-zoom));
+}
+.lm-caption { justify-content: space-between; gap: 6px; height: 44px; padding: 0 13px; }
+.lm-filters {
+  flex: none;
+  justify-content: space-between;
+  gap: 10px;
+  height: 43px;
+  margin: 0 var(--lm-edge);
+  border-bottom: 1px solid var(--lm-line);
+}
+.lm-elements { height: 100%; gap: 18px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.lm-el {
+  position: relative;
+  flex: none;
+  gap: 6px;
+  font-size: 13px;
+  height: 100%;
+  padding: 0 2px;
+  color: var(--lm-sub);
+}
+.lm-el:hover, .lm-el[aria-pressed=true] { color: var(--lm-ink); }
+.lm-el[aria-pressed=true] { font-weight: 600; }
+.lm-el[aria-pressed=true]::after {
+  content: "";
+  position: absolute;
+  height: 2px;
+  background: var(--lm-accent);
+  bottom: 0;
+  inset-inline: 0;
+  border-radius: 2px;
+}
+.lm-scroll, .lm-info {
+  overflow-y: auto;
+  min-height: 0;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  flex: 1;
+}
+.lm-scroll[role=tabpanel]:focus-visible { outline: 2px solid var(--lm-accent); outline-offset: -2px; }
+.lm-library, .lm-modscroll { padding: 18px calc(var(--lm-edge) - 8px) 28px var(--lm-edge); }
+.lm-notices { display: flex; flex-direction: column; gap: 8px; flex: none; margin: 12px var(--lm-edge) 0; }
+.lm-heading + .lm-notices { margin-block: 0 12px; }
+.lm-workarea > .lm-notices { margin: 0; gap: 0; }
+.lm-empty { text-align: center; padding: clamp(22px, 8vh, 90px) 12px 30px; }
+.lm-empty .lm-lian { display: block; width: min(185px, 32vh); margin: 0 auto 14px; }
+.lm-empty p { margin: 6px 0 18px; }
+
+@media (max-height: 740px) {
+  .lm-heading { min-height: 62px; }
+  .lm-filters { height: 40px; }
+  .lm-library { padding-top: 14px; }
+}
+@container (max-width: 880px) {
+  .lm-detail .lm-sort span, .lm-detail .lm-actions .lm-vline { display: none; }
+  .lm-heading { gap: 9px; }
+  .lm-heading h1 { font-size: 21px; }
+  .lm-actions { gap: 4px; }
+  .lm-actions .lm-plain { padding: 0 7px; }
+  .lm-elements { gap: 12px; }
+}
+@container (max-width: 700px) {
+  .lm-sort span, .lm-actions .lm-vline { display: none; }
+}
+@container (max-width: 760px) {
+  .lm-detail .lm-preset-trigger span, .lm-detail .lm-sort svg:last-child { display: none; }
+  .lm-detail .lm-actions .lm-primary { padding-inline: 10px; }
+  .lm-detail .lm-meta { font-size: 12px; gap: 6px; }
+}
+@container (max-width: 590px) {
+  .lm-meta { display: none; }
+  .lm-heading { flex-wrap: wrap; padding-block: 10px; gap: 6px; }
+  .lm-heading h1 { font-size: 19px; }
+  .lm-sort svg:last-child, .lm-avatar { display: none; }
+  .lm-actions { flex-wrap: wrap; }
+  .lm-actions .lm-primary { padding: 0 9px; }
+  .lm-filters { overflow-x: auto; }
+}

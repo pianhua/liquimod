@@ -96,8 +96,8 @@ describe("WeaponGrid", () => {
 
   it("排序菜单可切换排序方式", async () => {
     render(WeaponGrid, { props: props() });
-    await fireEvent.click(screen.getByRole("button", { name: "排序" }));
+    await fireEvent.click(screen.getByRole("button", { name: "排序 · 默认排序" }));
     await fireEvent.click(screen.getByRole("menuitemradio", { name: "星级稀有度" }));
-    expect(screen.getByRole("button", { name: "排序" }).textContent).toContain("星级稀有度");
+    expect(screen.getByRole("button", { name: "排序 · 星级稀有度" }).textContent).toContain("星级稀有度");
   });
 });

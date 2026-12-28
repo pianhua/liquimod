@@ -66,6 +66,7 @@
   } = $props();
 
   let menuAnchor = $state<HTMLElement | null>(null);
+  let modeButton = $state<HTMLButtonElement>();
   let menuOpen = $state(false);
 
   const fixedTypes = $derived(
@@ -76,8 +77,11 @@
   );
 
   const modeLabel = $derived(workMode === "dev" ? "抓取模式" : "游玩模式");
+  const inLibrary = $derived(!showSettings && !showDiagnostics);
+  const favoritesActive = $derived(inLibrary && view.kind === "favorites");
 
   function isCategoryActive(id: number): boolean {
+    if (!inLibrary) return false;
     if (view.kind === "type") return view.id === id;
     if (view.kind === "character" || view.kind === "weapon") {
       return (view.categoryId ?? null) === id;
@@ -86,7 +90,7 @@
   }
 
   const homeActive = $derived(
-    view.kind === "home" || (view.kind === "character" && (view.categoryId ?? null) === null),
+    inLibrary && (view.kind === "home" || (view.kind === "character" && view.categoryId == null)),
   );
 
   function openMenu(e: MouseEvent) {
@@ -150,9 +154,9 @@
     <button
       type="button"
       class="lm-navitem"
-      class:lm-active={view.kind === "favorites"}
-      aria-current={view.kind === "favorites" ? "page" : undefined}
-      aria-label="我的收藏"
+      class:lm-active={favoritesActive}
+      aria-current={favoritesActive ? "page" : undefined}
+      aria-label={`我的收藏 ${favCount} 位角色`}
       title="我的收藏"
       onclick={() => onnavigate({ kind: "favorites" })}
     >
@@ -161,14 +165,14 @@
       <small>{favCount}</small>
     </button>
 
-    <div class="lm-navlabel">资源分类</div>
+    <div class="lm-navlabel"><span>资源分类</span></div>
     {#each fixedTypes as c (c.id)}
       <button
         type="button"
         class="lm-navitem"
         class:lm-active={isCategoryActive(c.id)}
         aria-current={isCategoryActive(c.id) ? "page" : undefined}
-        aria-label={c.name}
+        aria-label={c.mod_count > 0 ? `${c.name} ${c.mod_count} 个 Mod` : c.name}
         title={c.name}
         onclick={() => onnavigate({ kind: "type", id: c.id, name: c.name })}
       >
@@ -188,11 +192,12 @@
           <IconPackage />
         {/if}
         <span>{c.name}</span>
+        {#if c.mod_count > 0}<small>{c.mod_count}</small>{/if}
       </button>
     {/each}
 
     <div class="lm-navlabel">
-      自定义
+      <span>自定义</span>
       <button
         type="button"
         class="lm-icon"
@@ -212,7 +217,7 @@
         class="lm-navitem"
         class:lm-active={isCategoryActive(c.id)}
         aria-current={isCategoryActive(c.id) ? "page" : undefined}
-        aria-label={c.name}
+        aria-label={c.mod_count > 0 ? `${c.name} ${c.mod_count} 个 Mod` : c.name}
         title={oncategorymenu ? `${c.name} · 右键可改名、排序或删除` : c.name}
         onclick={() => onnavigate({ kind: "type", id: c.id, name: c.name })}
         oncontextmenu={(e) => {
@@ -229,6 +234,7 @@
       >
         <IconFolder />
         <span>{c.name}</span>
+        {#if c.mod_count > 0}<small>{c.mod_count}</small>{/if}
       </button>
     {/each}
   </div>
@@ -237,8 +243,8 @@
     <button
       type="button"
       class="lm-navitem"
-      class:lm-active={showDiagnostics}
-      aria-current={showDiagnostics ? "page" : undefined}
+      class:lm-active={showDiagnostics && !showSettings}
+      aria-current={showDiagnostics && !showSettings ? "page" : undefined}
       aria-label="诊断中心"
       title="诊断中心"
       onclick={() => onopendiagnostics?.()}
@@ -262,27 +268,26 @@
 
   <div class="lm-launcher">
     <OrbitArt id="lm-orbit-nav" />
+    <div class="lm-launch-sky" aria-hidden="true"></div>
     <b>{gameName}</b>
     <button
       type="button"
       class="lm-mode"
+      bind:this={modeButton}
       aria-haspopup="menu"
-      aria-expanded={menuOpen}
-      aria-label="启动与模式"
+      aria-expanded={menuOpen && menuAnchor === modeButton}
+      aria-label={`${modeLabel} · 启动与模式`}
       title="启动与模式"
       onclick={openMenu}
     >
-      {#if gameRunning}
-        <i></i>游戏运行中
-      {:else}
-        {modeLabel}<IconChevronDown />
-      {/if}
+      {modeLabel}<IconChevronDown />
     </button>
     <div class="lm-pair">
       <button
         type="button"
         class="lm-start"
         class:lm-running={gameRunning}
+        aria-label={gameRunning ? "游戏运行中" : launchBusy ? launchStage || "启动中…" : "模组启动"}
         disabled={gameRunning || launchBusy}
         aria-busy={launchBusy}
         title={gameRunning ? "游戏运行中" : "自动启动 3DMigoto 注入引擎并拉起游戏"}
@@ -303,7 +308,7 @@
         aria-label="启动选项"
         title="启动选项"
         aria-haspopup="menu"
-        aria-expanded={menuOpen}
+        aria-expanded={menuOpen && menuAnchor !== modeButton}
         onclick={openMenu}
       >
         <IconChevronDown />

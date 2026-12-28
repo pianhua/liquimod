@@ -123,4 +123,14 @@ describe("ReassignCharacterModal", () => {
     );
     expect(p.onReassigned).toHaveBeenCalledWith("Castorice");
   });
+
+  it("输入法选词时回车不会提交迁移", async () => {
+    const { onReassigned, onClose } = setup();
+    const input = screen.getByRole("textbox", { name: "搜索角色" });
+    await fireEvent.input(input, { target: { value: "正在输入" } });
+    await fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(mockedInvoke.mock.calls.some(([cmd]) => cmd === "reassign_mod")).toBe(false);
+    expect(onReassigned).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });

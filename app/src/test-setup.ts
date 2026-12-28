@@ -1,5 +1,14 @@
 import "@testing-library/jest-dom/vitest";
 
+// jsdom 不做布局。允许 Svelte 注册宽度监听，实际分栏宽度由浏览器回归检查覆盖。
+if (typeof ResizeObserver === "undefined") {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
 type SimpleAnimation = {
   onfinish: (() => void) | null;
   effect: unknown;

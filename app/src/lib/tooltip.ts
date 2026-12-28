@@ -7,6 +7,7 @@ export interface TooltipInfo {
   shortcut?: string;
   x: number;
   y: number;
+  anchorTop: number;
   placement: "top" | "bottom";
   align: "left" | "center" | "right";
 }
@@ -158,6 +159,11 @@ export function initGlobalTooltip(): () => void {
   if (typeof window === "undefined") return () => {};
 
   function handlePointerOver(e: PointerEvent) {
+    // 顶层原生窗口和菜单采用系统提示，避免将标题移到被遮挡的工作区里。
+    if ((e.target as Element).closest?.("dialog[open], [popover]")) {
+      hideTooltip();
+      return;
+    }
     const found = findTooltipTarget(e.target as HTMLElement);
     if (!found) {
       hideTooltip();
@@ -184,6 +190,7 @@ export function initGlobalTooltip(): () => void {
         shortcut: parsed.shortcut,
         x: pos.x,
         y: pos.y,
+        anchorTop: rect.top,
         placement: pos.placement,
         align: pos.align,
       });
@@ -210,6 +217,9 @@ export function initGlobalTooltip(): () => void {
   window.addEventListener("pointerout", handlePointerOut, { capture: true, passive: true });
   window.addEventListener("pointerdown", handlePointerDown, { capture: true, passive: true });
   window.addEventListener("scroll", handleScroll, { capture: true, passive: true });
+  window.addEventListener("blur", hideTooltip);
+  window.addEventListener("keydown", hideTooltip, true);
+  window.addEventListener("resize", hideTooltip);
 
   return () => {
     hideTooltip();
@@ -217,5 +227,8 @@ export function initGlobalTooltip(): () => void {
     window.removeEventListener("pointerout", handlePointerOut, { capture: true });
     window.removeEventListener("pointerdown", handlePointerDown, { capture: true });
     window.removeEventListener("scroll", handleScroll, { capture: true });
+    window.removeEventListener("blur", hideTooltip);
+    window.removeEventListener("keydown", hideTooltip, true);
+    window.removeEventListener("resize", hideTooltip);
   };
 }

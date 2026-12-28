@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
+  import { listen } from "@tauri-apps/api/event";
   import {
     api,
     isTauri,
@@ -12,7 +13,9 @@
     type GameInfoDto,
     type ModDto,
   } from "$lib/api";
-  import { applyTheme } from "$lib/theme";
+  import type { ThemeChoice } from "$lib/theme";
+  import ThemePicker from "$lib/components/ThemePicker.svelte";
+  import ShortcutReference from "$lib/components/ShortcutReference.svelte";
   import { toast, toastError } from "$lib/toast.svelte";
   import { open } from "@tauri-apps/plugin-dialog";
   import PageHeading from "$lib/components/PageHeading.svelte";
@@ -62,6 +65,8 @@
     ondiagnose,
     onworkmode,
     ongamechanged,
+    onpicktheme,
+    themePending = false,
     gameRunning = false,
   }: {
     config: ConfigDto | null;
@@ -75,6 +80,8 @@
     onworkmode?: (mode: "play" | "dev") => void;
     /** 可选：切换游戏成功后通知父级重置会话内视图状态。 */
     ongamechanged?: () => void;
+    onpicktheme?: (theme: ThemeChoice) => void;
+    themePending?: boolean;
     /** 游戏运行中：工作模式行与游戏切换禁用。 */
     gameRunning?: boolean;
   } = $props();
@@ -311,11 +318,9 @@
     void api.listGames().then((value) => { if (!disposed && Array.isArray(value)) games = value; }).catch(() => {});
     void api.readLog().then((value) => { if (!disposed) logText = value; }).catch(() => {});
     if (isTauri()) {
-      void import("@tauri-apps/api/event").then(({ listen }) =>
-        listen<AssetSyncProgressDto>("asset-sync-progress", ({ payload }) => {
-          if (!disposed && syncing) syncProgress = payload;
-        }),
-      ).then((dispose) => {
+      void listen<AssetSyncProgressDto>("asset-sync-progress", ({ payload }) => {
+        if (!disposed && syncing) syncProgress = payload;
+      }).then((dispose) => {
         if (disposed) dispose();
         else unlistenProgress = dispose;
       }).catch(() => {});
@@ -338,16 +343,6 @@
       catNameDraft = external;
     }
   });
-
-  async function pickTheme(t: string) {
-    try {
-      const c = await api.setTheme(t);
-      applyTheme(c.theme);
-      onchanged();
-    } catch (e) {
-      toastError(String(e));
-    }
-  }
 
   async function saveCatName() {
     const v = catNameDraft.trim();
@@ -878,7 +873,17 @@
   }
 </script>
 
-<PageHeading title="设置" back={onback} />
+<PageHeading title="设置" back={onback}>
+  {#snippet meta()}
+    {#if activeTab === "游戏配置" || activeTab === "运行组件" || activeTab === "诊断与维护"}
+      <span>{activeGame.display_name}</span>
+    {:else if activeTab === "Mod 与存储"}
+      <span>数据仓库 · {activeGame.display_name}</span>
+    {:else}
+      <span>应用设置</span>
+    {/if}
+  {/snippet}
+</PageHeading>
 
 <div class="lm-settings">
   <div class="lm-subnav settings-nav" role="tablist" aria-label="设置分类" aria-orientation="vertical">
@@ -913,21 +918,13 @@
     {/each}
   </div>
 
-  <div class="lm-scroll" bind:this={settingsScroll} onscroll={() => {
+  <div class="lm-scroll" id="settings-pane" role="tabpanel" tabindex="0"
+    aria-labelledby={'settings-tab-' + tabs.findIndex((tab) => tab.id === activeTab)}
+    bind:this={settingsScroll} onscroll={() => {
     if (gameMenuOpen && settingsScroll?.scrollTop !== gameMenuScrollTop) closeGameMenu();
   }}>
-    <div class="lm-sheet settings-sheet" id="settings-pane" role="tabpanel"
-      aria-labelledby={'settings-tab-' + tabs.findIndex((tab) => tab.id === activeTab)}>
-      <header class="settings-page-head">
-        {#if activeTab === "游戏配置" || activeTab === "运行组件" || activeTab === "诊断与维护"}
-          <p>{activeGame.display_name}</p>
-        {:else if activeTab === "Mod 与存储"}
-          <p>数据仓库 · {activeGame.display_name}</p>
-        {:else}
-          <p>应用设置</p>
-        {/if}
-        <h2>{activeTab}</h2>
-      </header>
+    <div class="lm-sheet settings-sheet">
+      <h2 class="settings-page-head">{activeTab}</h2>
 
       {#key scopeKey}
         <div hidden={activeTab !== "运行组件"}>
@@ -985,7 +982,7 @@
                 bind:this={gameMenuAnchor}
                 type="button"
                 class="lm-game-trigger"
-                aria-label={`切换游戏，当前为${activeGame.display_name}`}
+                aria-label={`切换游戏，当前为${activeGame.display_name} · ${switchingGame ? "切换中…" : coreName + " 游戏核心"}`}
                 aria-haspopup="menu"
                 aria-expanded={gameMenuOpen}
                 aria-busy={switchingGame}
@@ -1321,7 +1318,7 @@
                 bind:value={catNameDraft}
                 aria-label="角色分类名称"
                 class="lm-field lm-alias-input"
-                onkeydown={(e) => e.key === "Enter" && saveCatName()}
+                onkeydown={(e) => !e.isComposing && e.key === "Enter" && saveCatName()}
               />
               <button
                 type="button"
@@ -1357,27 +1354,13 @@
 
         </section>
       {:else if activeTab === "通用偏好"}
-        <section class="settings-group"><h3>外观与提示</h3>
-          <div class="lm-setting">
-            <div>
-              <b>界面主题</b>
-              <p>选择高对比度亮色、纯净深色或跟随系统。</p>
-            </div>
-            <div>
-              <div class="lm-segment" role="group" aria-label="界面主题">
-                {#each [["auto", "跟随系统"], ["light", "亮色"], ["dark", "暗色"]] as [value, label] (value)}
-                  <button type="button" aria-pressed={config?.theme === value} onclick={() => pickTheme(value)}>
-                    {label}
-                  </button>
-                {/each}
-              </div>
-            </div>
-          </div>
+        <section class="settings-group"><h3>界面主题</h3>
+          <ThemePicker value={config?.theme ?? "auto"} busy={themePending} onpick={onpicktheme} />
 
           <div class="lm-setting">
             <div>
               <b>多 Mod 风险提示</b>
-              <p>同一角色启用两个及以上 Mod 时显示黄灯与详情提示。</p>
+              <p>同一角色启用多个 Mod 时，在卡片和详情页显示提醒。</p>
             </div>
             <div>
               <button
@@ -1390,8 +1373,7 @@
               ></button>
             </div>
           </div>
-
-
+          <ShortcutReference />
         </section>
         <section class="settings-group"><h3>压缩包</h3>
           <div class="lm-setting">
@@ -1406,7 +1388,7 @@
                 placeholder="添加解压密码…"
                 aria-label="添加解压密码"
                 class="lm-field"
-                onkeydown={(e) => e.key === "Enter" && addPassword()}
+                onkeydown={(e) => !e.isComposing && e.key === "Enter" && addPassword()}
               />
               <button
                 type="button"
@@ -1604,26 +1586,38 @@
   }
   .settings-nav-group { margin-bottom: 15px; }
   .settings-nav .lm-navitem span { display: inline; }
-  .settings-nav-group > p { font-size: 11px; color: var(--lm-sub); margin: 0 0 5px 9px; }
-  .settings-sheet { max-width: 885px; }
-  .settings-page-head { margin-bottom: 17px; }
-  .settings-page-head p { margin-bottom: 2px; font-size: 12px; }
-  .settings-page-head h2 { font-size: 23px; font-weight: 660; line-height: 1.3; }
+  .settings-nav-group > p { font-size: 12px; color: var(--lm-sub); margin: 0 0 6px 12px; }
+  .settings-sheet { max-width: 920px; padding-top: 20px; container-type: inline-size; }
+  .settings-sheet .settings-page-head { margin-bottom: 15px; font-size: 21px; line-height: 1.3; }
   .settings-hero {
-    padding: 17px 20px;
-    background: color-mix(in srgb, var(--lm-selected) 70%, var(--lm-panel));
-    border: 1px solid var(--lm-line);
-    border-radius: 11px;
+    padding: 18px 32% 18px 21px;
+    background:
+      url("../assets/brand/controller.svg") right 4% center / 28% auto no-repeat,
+      radial-gradient(ellipse 55% 160% at 85% 90%, var(--lm-selected), transparent),
+      linear-gradient(115deg, var(--lm-panel), var(--lm-inset));
+    border: 1px solid color-mix(in srgb, var(--lm-accent) 20%, transparent);
+    border-radius: 16px;
+    box-shadow: var(--lm-card-shadow);
     overflow-wrap: anywhere;
   }
-  .settings-hero h3 { font-size: 17px; margin-block: 5px 2px; font-weight: 660; }
+  .settings-hero h3 { font-size: 18px; margin-block: 5px 3px; font-weight: 650; }
   .settings-state { display: flex; align-items: center; gap: 5px; color: var(--lm-accent); font-size: 12px; }
   .settings-hero-actions { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 11px; }
   .settings-hero-actions:empty { display: none; }
   .settings-group { margin-top: 22px; }
-  .settings-group > h3 { font-size: 15px; font-weight: 630; padding-bottom: 7px; border-bottom: 1px solid var(--lm-line); }
+  .settings-group > h3 { font-size: 15px; font-weight: 630; padding-bottom: 9px; border-bottom: 1px solid var(--lm-border); }
   .settings-group > .lm-setting { min-height: 62px; padding-block: 12px; }
   .settings-group > .lm-setting > div:only-child { display: block; max-width: 100%; }
+  @container (max-width: 580px) {
+    .settings-hero { padding-block: 15px; }
+    .settings-group > .lm-setting { gap: 10px; }
+    .lm-setting .lm-game-trigger { width: 186px; }
+  }
+  @container (max-width: 460px) {
+    .settings-hero { padding: 14px 16px; background: var(--lm-panel); }
+    .settings-group > .lm-setting { align-items: flex-start; flex-direction: column; }
+    .settings-group > .lm-setting > div:last-child { max-width: 100%; }
+  }
   .settings-notice { margin: 8px 0; color: var(--lm-sub); overflow-wrap: anywhere; }
   .settings-group progress { width: 100%; height: 7px; accent-color: var(--lm-accent); }
   .settings-advanced { padding: 12px 0; color: var(--lm-sub); font-size: 12px; }

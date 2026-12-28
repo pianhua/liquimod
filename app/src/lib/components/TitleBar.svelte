@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { isTauri } from "$lib/api";
-  import { IconSidebar, IconSun, IconMoon, IconRefresh } from "$lib/components/icons";
+  import { IconSidebar, IconSun, IconMoon, IconRefresh, IconSearch } from "$lib/components/icons";
   import SearchBar from "./SearchBar.svelte";
   import lockupDark from "$lib/assets/brand/lockup-on-dark.svg?url";
   import lockupLight from "$lib/assets/brand/lockup-on-light.svg?url";
@@ -15,9 +15,11 @@
     onback,
     onforward,
     onabout,
+    onsearch,
     collapsed = false,
     ontogglesidebar,
     theme = "dark",
+    themePending = false,
     ontoggletheme,
     gameRunning = false,
     onreload,
@@ -31,9 +33,11 @@
     onback?: () => void;
     onforward?: () => void;
     onabout?: () => void;
+    onsearch?: () => void;
     collapsed?: boolean;
     ontogglesidebar?: () => void;
     theme?: "light" | "dark";
+    themePending?: boolean;
     ontoggletheme?: () => void;
     gameRunning?: boolean;
     onreload?: () => void;
@@ -134,8 +138,23 @@
     {/if}
 
     <div class="lm-right" data-tauri-drag-region="false">
+      {#if onsearch}
+        <button
+          type="button"
+          class="lm-plain lm-search-all"
+          aria-label="全局搜索 Ctrl K"
+          title="全局搜索与快捷操作 · Ctrl K"
+          aria-haspopup="dialog"
+          aria-keyshortcuts="Control+k"
+          onclick={onsearch}
+        >
+          <IconSearch />
+          <span>全局搜索</span>
+          <kbd>Ctrl K</kbd>
+        </button>
+      {/if}
       {#if gameRunning}
-        <button type="button" class="lm-hot" aria-label="手动热重载 F10" title="手动热重载 F10" onclick={() => onreload?.()}>
+        <button type="button" class="lm-hot" aria-label="手动热重载 F10" aria-keyshortcuts="F10" title="手动热重载 F10" onclick={() => onreload?.()}>
           <IconRefresh />
           热重载 <kbd>F10</kbd>
         </button>
@@ -145,7 +164,8 @@
         class="lm-icon"
         aria-label="切换明暗主题"
         title="切换明暗主题"
-        onclick={() => ontoggletheme?.()}
+        aria-disabled={themePending}
+        onclick={() => !themePending && ontoggletheme?.()}
       >
         {#if theme === "dark"}<IconSun />{:else}<IconMoon />{/if}
       </button>

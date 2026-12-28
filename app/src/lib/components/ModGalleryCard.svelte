@@ -1,9 +1,9 @@
 <script lang="ts">
+  import { fmtSize } from "$lib/modFormat";
   import type { CategoryDto, CharacterSummary, ModDto } from "$lib/api";
-  import { portraitVars } from "$lib/portraits";
-  import OrbitArt from "./OrbitArt.svelte";
+  import ModPreview from "./ModPreview.svelte";
   import Toggle from "./Toggle.svelte";
-  import { IconStar, IconLink, IconFolder } from "$lib/components/icons";
+  import { IconStar } from "$lib/components/icons";
 
   let {
     mod,
@@ -23,7 +23,7 @@
   }: {
     mod: ModDto;
     categories?: CategoryDto[];
-    /** 所属角色：用于立绘色调与取景参数 */
+    /** 所属角色：用于预览背景色调 */
     character?: CharacterSummary;
     selected?: boolean;
     checked?: boolean;
@@ -39,12 +39,10 @@
     onmenu?: (e: MouseEvent, mod: ModDto) => void;
   } = $props();
 
-  let failedThumb = $state<string | null>(null);
   let isExternal = $derived(mod.storage_kind === "external");
   let sourceOffline = $derived(isExternal && mod.source_available === false);
   let switchDisabled = $derived(sourceOffline || disabledReason !== "");
   let switchTitle = $derived(sourceOffline ? "外部源离线" : disabledReason);
-  let hasThumb = $derived(Boolean(mod.thumb) && failedThumb !== mod.thumb);
   let badgeText = $derived(
     isExternal
       ? sourceOffline
@@ -52,14 +50,6 @@
         : "外部"
       : mod.active_variant || (mod.variants && mod.variants.length > 0 ? mod.variants[0].name : ""),
   );
-
-  function fmtSize(b: number): string {
-    if (b < 0) return "—";
-    if (b < 1024) return `${b} B`;
-    if (b < 1024 * 1024) return `${(b / 1024).toFixed(0)} KB`;
-    if (b < 1024 * 1024 * 1024) return `${(b / 1024 / 1024).toFixed(1)} MB`;
-    return `${(b / 1024 / 1024 / 1024).toFixed(2)} GB`;
-  }
 
   function onCardClick(e: MouseEvent) {
     if ((e.target as HTMLElement).closest("button, input, select, a, [role='switch']")) return;
@@ -103,37 +93,19 @@
   <button
     type="button"
     class="lm-choose"
-    aria-label={`查看 ${mod.name}`}
     title={`查看 ${mod.name}`}
     onclick={(e) => {
       e.stopPropagation();
       onselect?.(e);
     }}
   >
-    <div
-      class="lm-art"
-      class:lm-noart={!hasThumb}
-      style={portraitVars(character?.image)}
-    >
-      {#if hasThumb}
-        <OrbitArt id={`lm-card-sky-${mod.id}`} />
-        <span class="lm-cameo">
-          <img
-            src={mod.thumb}
-            alt={mod.name}
-            draggable="false"
-            onerror={() => (failedThumb = mod.thumb)}
-          />
-        </span>
-      {:else}
-        {#if isExternal}
-          <IconLink size={22} />
-        {:else}
-          <IconFolder size={22} />
-        {/if}
-        <span>暂无预览图</span>
-      {/if}
-    </div>
+    <span class="sr-only">查看</span>
+    <ModPreview
+      thumb={mod.thumb}
+      name={mod.name}
+      characterImage={character?.image}
+      external={isExternal}
+    />
     <div class="lm-rowtext">
       <div>
         <b title={mod.name}>{mod.name}</b>
