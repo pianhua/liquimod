@@ -1,5 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { currentManagement } from "$lib/management/store.svelte";
+  import { currentLibrary } from "$lib/libraryContext";
   import { currentTags } from "$lib/tagStore.svelte";
   import {
     api,
@@ -86,6 +88,10 @@
   let lightboxOpen = $state(false);
   let activeImageIndex = $state(0);
   let activeFallbackImage = $state<string | null>(null);
+  const management = currentManagement();
+  const library = currentLibrary();
+  const conflicts = $derived(mod && mod.enabled && management?.conflicts?.revision === library?.revision
+    ? management?.conflicts?.hits.get(mod.id) : undefined);
   let keys = $state<ModKeyBindingDto[]>([]);
   let loadingKeys = $state(false);
   let images = $state<ModImageDto[]>([]);
@@ -144,25 +150,28 @@
   });
   $effect(() => {
     const id = modId;
-    let active = true;
     confirming = false;
     renaming = false;
     coverRequest++;
     lightboxOpen = false;
     activeFallbackImage = null;
-    keys = [];
     images = [];
     galleryError = "";
     untrack(() => {
       noteDraft = mod?.note || "";
     });
 
-    if (id == null) {
-      loadingKeys = false;
-      loadingImages = false;
-      return;
-    }
+    if (id == null) loadingImages = false;
+    else void loadGallery(id);
+    return () => { galleryRequest++; };
+  });
 
+  $effect(() => {
+    const id = modId;
+    void management?.keyRevision;
+    let active = true;
+    keys = [];
+    if (id == null) { loadingKeys = false; return; }
     loadingKeys = true;
     api.getModKeys(id)
       .then((res) => {
@@ -175,12 +184,7 @@
         if (active) loadingKeys = false;
       });
 
-    void loadGallery(id);
-
-    return () => {
-      active = false;
-      galleryRequest++;
-    };
+    return () => { active = false; };
   });
 
   $effect(() => {
@@ -570,9 +574,19 @@
         <div class="lm-kv lm-kv-path"><span>路径</span><span title={mod.path}>{mod.path}</span></div>
       </section>
 
+      {#if conflicts?.length}
+        <section aria-label="最近一次冲突检查">
+          <h3>最近一次冲突检查</h3>
+          <p class="lm-warning">与其他已启用项重复 · {conflicts.slice(0, 3).join("、")}{conflicts.length > 3 ? " 等 " + conflicts.length + " 组" : ""}</p>
+          <small>在诊断中心复核，启停不受限制。</small>
+        </section>
+      {/if}
       <section>
         <h3>
           <span>切换按键</span>
+          {#if management && modId != null && keys.length}
+            <button type="button" class="manage-keys" onclick={() => modId != null && management.open("keys", [modId])}>按键管理</button>
+          {/if}
           <small>{loadingKeys ? "扫描中…" : keys.length > 0 ? `${keys.length} 组按键` : ""}</small>
         </h3>
         {#if keys.length > 0}
@@ -580,7 +594,9 @@
             {#each keys as k, i (`${k.section}_${k.key}_${i}`)}
               <div class="lm-kv lm-keyrow">
                 <span class="lm-keyinfo">
-                  {#if k.variable}
+                  {#if k.alias}
+                    <b>{k.alias}</b><small>{k.variable ?? k.section}</small>
+                  {:else if k.variable}
                     <b title={`控制变量：${k.variable}`}>{k.variable}</b>
                     {#if k.comment && k.comment !== k.variable}<small>{k.comment}</small>{/if}
                   {:else if k.comment}
@@ -598,7 +614,7 @@
             {/each}
           </div>
         {:else if !loadingKeys}
-          <p class="lm-hint">此 Mod 为静态外观，未配置 INI 动态切换热键。</p>
+          <p class="lm-hint">未读取到可识别的 INI 切换按键。</p>
         {/if}
       </section>
 
@@ -727,6 +743,8 @@
 {/if}
 
 <style>
+  button.manage-keys { color: var(--lm-accent); font-size: 12px; margin-left: auto; padding: 2px 4px; }
+  button.manage-keys:hover { text-decoration: underline; }
   .mod-tags h3 { margin: -4px 0; }
   .mod-tags button { height: 28px; padding-inline: 8px; margin-right: -8px; font-size: 12px; color: var(--lm-accent); }
   .tag-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }

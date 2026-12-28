@@ -212,7 +212,20 @@ export interface StorageMigrationDto {
   deployment_warning: string | null;
 }
 
+export interface DesktopOptions { close_to_tray: boolean; shortcut: string | null }
+export interface DesktopStatus { active: DesktopOptions; warning: string | null }
+export interface QuickMod extends ModRef {
+  label: string; enabled: boolean; is_favorite: boolean; source_available: boolean;
+}
+export interface QuickIndex extends LibraryIdentity {
+  display_name: string; theme: string; configured: boolean; warn_multiple: boolean;
+  running: boolean; mods: QuickMod[]; tags: ModTag[];
+}
+export type KeyAlias = { section: string; key: string; alias: string };
+export type KeyRow = { entry: ModRef; enabled: boolean; keys: ModKeyBindingDto[] };
+export type KeyReport = { rows: KeyRow[]; checked: number; partial: number; truncated: boolean };
 export interface ModKeyBindingDto {
+  alias?: string | null;
   section: string;
   key: string;
   formatted_key: string;
@@ -396,6 +409,8 @@ const mockPresets: PresetDto[] = [
 const mockPresetMembers = new Map<number, number[]>([[1, [1]], [2, [2, 3]]]);
 const mockPresetNotes = new Map<number, string>();
 
+let mockDesktop: DesktopOptions = { close_to_tray: false, shortcut: null };
+const mockAliases = new Map<string, string>();
 const mockPasswords: string[] = ["1234"];
 const mockCoreVersions = new Map<string, string>();
 
@@ -885,9 +900,44 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
           game_exe: "D:/Games/Star Rail/Game/StarRail.exe",
           loader_exe: null,
         } as T;
+      case "get_desktop_status":
+        return { active: mockDesktop, warning: null } as T;
+      case "set_desktop_options":
+        mockDesktop = args?.options as DesktopOptions;
+        return { active: mockDesktop, warning: null } as T;
+      case "open_quick_window":
+        window.open("/quick", "liquimod-quick", "popup,width=398,height=564");
+        return undefined as T;
+      case "show_main_window":
+        window.opener?.focus();
+        return undefined as T;
+      case "quick_index": {
+        const game = mockConfig.active_game as LibraryIdentity["game"];
+        const context = { game, library_root: mockConfig.library_root };
+        const entries = await call<ModIndexDto[]>("list_mod_index");
+        return {
+          ...context, display_name: mockGames.find((x) => x.id === game)?.display_name, theme: mockConfig.theme,
+          configured: true, running: false, warn_multiple: mockConfig.warn_multiple_mods, tags: mockTagCatalog(context),
+          mods: entries.map((m) => ({ ...m, source_available: true,
+            label: activeCharacters().find((x) => x.internal_name === m.character)?.display_name ?? m.character })),
+        } as T;
+      }
+      case "quick_preview":
+        return mockMods.find((m) => m.id === (args?.target as ModRef).id)?.thumb as T;
+      case "edit_key_alias":
+        mockAliases.set(mockConfig.active_game + (args?.target as ModRef).id, (args?.item as KeyAlias).alias.trim());
+        return undefined as T;
+      case "scan_library_keys": {
+        const mods = await call<(ModIndexDto & ModRef)[]>("list_mod_index");
+        const rows = await Promise.all(mods.slice(0, 2).map(async (entry) => ({
+          entry, enabled: entry.enabled, keys: await call<ModKeyBindingDto[]>("get_mod_keys", { id: entry.id }),
+        })));
+        return { rows, checked: mods.length, partial: 0, truncated: false } as T;
+      }
       case "get_mod_keys":
         return [
           {
+            alias: mockAliases.get(mockConfig.active_game + String(args?.id)) || null,
             section: "KeySwapHead",
             key: "VK_SHIFT VK_UP",
             formatted_key: "Shift + ↑",
@@ -1090,6 +1140,15 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 }
 
 export const api = {
+  desktopStatus: () => call<DesktopStatus>("get_desktop_status"),
+  setDesktopOptions: (options: DesktopOptions) => call<DesktopStatus>("set_desktop_options", { options }),
+  openQuick: () => call<void>("open_quick_window"),
+  showMain: () => call<void>("show_main_window"),
+  quickIndex: () => call<QuickIndex>("quick_index"),
+  quickPreview: (context: LibraryIdentity, target: ModRef) => call<string | null>("quick_preview", { context, target }),
+  scanLibraryKeys: (context: LibraryIdentity) => call<KeyReport>("scan_library_keys", { context }),
+  editKeyAlias: (context: LibraryIdentity, target: ModRef, item: KeyAlias) =>
+    call<void>("edit_key_alias", { context, target, item }),
   getConfig: () => call<ConfigDto>("get_config"),
   listGames: () => call<GameInfoDto[]>("list_games"),
   switchGame: (game: string) => call<ConfigDto>("switch_game", { game }),
@@ -1106,8 +1165,8 @@ export const api = {
     call<WeaponSummary[]>("get_weapons", { categoryId: categoryId ?? null }),
   listMods: (character: string, categoryId?: number | null) =>
     call<ModDto[]>("list_mods", { character, categoryId: categoryId ?? null }),
-  setModEnabled: (id: number, enabled: boolean) =>
-    call<void>("set_mod_enabled", { id, enabled }),
+  setModEnabled: (id: number, enabled: boolean, target?: { context: LibraryIdentity; entry: ModRef }) =>
+    call<void>("set_mod_enabled", { id, enabled, ...(target ? { target } : {}) }),
   setModVariant: (id: number, variant: string | null) =>
     call<void>("set_mod_variant", { id, variant }),
   listImportDestinations: (context: ImportContext) =>

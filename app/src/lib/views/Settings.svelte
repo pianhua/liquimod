@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DesktopOptions from "$lib/desktop/Options.svelte";
   import { onMount, tick, untrack } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import {
@@ -1374,6 +1375,10 @@
             </div>
           </div>
           <ShortcutReference />
+        </section>
+        <section class="settings-group">
+          <h3>桌面与小窗</h3>
+          <DesktopOptions />
         </section>
         <section class="settings-group"><h3>压缩包</h3>
           <div class="lm-setting">

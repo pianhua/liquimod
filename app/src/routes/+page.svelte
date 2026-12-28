@@ -8,7 +8,7 @@
   import TagDialog from "$lib/components/TagDialog.svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { open } from "@tauri-apps/plugin-dialog";
-  import { listen } from "@tauri-apps/api/event";
+  import { emit, listen } from "@tauri-apps/api/event";
   import {
     api,
     isTauri,
@@ -109,6 +109,22 @@
   const tagStore = provideTags();
   const management = provideManagement();
   const displayNames = $derived(new Map([...homeCharacters, ...weapons].map((item) => [item.internal_name, item.display_name])));
+  function openQuick() {
+    void api.openQuick().catch((e) => toastError(String(e)));
+  }
+
+  $effect(() => {
+    if (!isTauri() || !config) return;
+    void libraryIdentity;
+    void indexRevision;
+    void config.theme;
+    void config.warn_multiple_mods;
+    void config.mods_dir;
+    void tagStore.tags;
+    const timer = window.setTimeout(() => void emit("quick-invalidated").catch(console.error), 100);
+    return () => clearTimeout(timer);
+  });
+
   function locateMod(mod: ModIndexDto) {
     const hit = buildSearchResults({ query: "", scope: "mod", characters: homeCharacters, weapons,
       categories, mods: [mod], actions: [] })[0];
@@ -239,12 +255,21 @@
         run: () => openSettings(),
       },
       {
+        id: "quick",
+        label: "打开置顶小窗",
+        detail: "搜索、预览和切换 Mod",
+        meta: "窗口",
+        icon: "settings",
+        keywords: "迷你窗口 浮窗 桌面 小窗 overlay quick",
+        run: openQuick,
+      },
+      {
         id: "preferences",
         label: "通用偏好",
         detail: "界面主题、常用快捷键、风险提示与解压密码",
         meta: "设置",
         icon: "settings",
-        keywords: "快捷键 键盘 快捷方式 外观 preferences shortcuts keyboard",
+        keywords: "托盘 常驻 小窗快捷键 键盘 快捷方式 外观 preferences shortcuts keyboard",
         run: () => openSettings("通用偏好"),
       },
       {
@@ -1500,6 +1525,7 @@
     {themePending}
     {gameRunning}
     onreload={refreshGame}
+    onquick={openQuick}
     onmaximizedchange={(maximized) => (windowMaximized = maximized)}
   />
 

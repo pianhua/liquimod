@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { currentManagement } from "$lib/management/store.svelte";
+  import { currentLibrary } from "$lib/libraryContext";
   import { onMount } from "svelte";
   import {
     api,
@@ -43,6 +45,8 @@
   type ModFilter = "all" | "attention" | "enabled" | "external";
   type Section = "environment" | "deployment" | "conflicts";
 
+  const management = currentManagement();
+  const library = currentLibrary();
   let report = $state<DiagnosticsCenterDto | null>(null);
   let loading = $state(true);
   let refreshing = $state(false);
@@ -159,12 +163,16 @@
 
   async function refresh(showSpinner = true) {
     const seq = ++requestSeq;
+    const identity = library?.identity;
+    const revision = library?.revision;
     if (showSpinner) refreshing = true;
     error = "";
     try {
       const next = await api.getDiagnosticsCenter();
       if (seq !== requestSeq) return;
+      if (identity !== library?.identity) return;
       report = next;
+      if (revision != null && revision === library?.revision) management?.recordConflicts(next, revision);
     } catch (e) {
       if (seq === requestSeq) error = String(e);
     } finally {

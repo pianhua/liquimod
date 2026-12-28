@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { isTauri } from "$lib/api";
-  import { IconSidebar, IconSun, IconMoon, IconRefresh, IconSearch } from "$lib/components/icons";
+  import { IconSidebar, IconSun, IconMoon, IconRefresh, IconSearch, IconMonitor } from "$lib/components/icons";
   import SearchBar from "./SearchBar.svelte";
   import lockupDark from "$lib/assets/brand/lockup-on-dark.svg?url";
   import lockupLight from "$lib/assets/brand/lockup-on-light.svg?url";
@@ -23,6 +23,7 @@
     ontoggletheme,
     gameRunning = false,
     onreload,
+    onquick,
     onmaximizedchange = () => {},
   }: {
     query?: string;
@@ -41,6 +42,7 @@
     ontoggletheme?: () => void;
     gameRunning?: boolean;
     onreload?: () => void;
+    onquick?: () => void;
     onmaximizedchange?: (maximized: boolean) => void;
   } = $props();
 
@@ -151,6 +153,11 @@
           <IconSearch />
           <span>全局搜索</span>
           <kbd>Ctrl K</kbd>
+        </button>
+      {/if}
+      {#if onquick}
+        <button type="button" class="lm-icon" aria-label="打开置顶小窗" title="打开置顶小窗" onclick={onquick}>
+          <IconMonitor />
         </button>
       {/if}
       {#if gameRunning}

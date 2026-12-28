@@ -1,5 +1,6 @@
 mod commands;
 mod config;
+mod desktop;
 mod state;
 #[cfg(target_os = "windows")]
 mod taskbar_icon;
@@ -304,11 +305,28 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build());
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_denylist(&["quick"])
+                .build(),
+        )
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, key, event| {
+                    if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                        desktop::on_shortcut(app, key);
+                    }
+                })
+                .build(),
+        )
+        .on_menu_event(desktop::menu_event);
     #[cfg(target_os = "windows")]
     let builder = builder.on_window_event(|window, event| {
         if window.label() != "main" {
             return;
+        }
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            desktop::close_main(window, api);
         }
         if let tauri::WindowEvent::ScaleFactorChanged { scale_factor, .. } = event {
             taskbar_icon::update(window, *scale_factor);
@@ -384,6 +402,11 @@ pub fn run() {
                 }
             }
             let app_handle = app.handle().clone();
+            let preferences = lock_mutex(&state.config, "config")
+                .map_err(std::io::Error::other)?
+                .desktop
+                .clone();
+            desktop::setup(&app_handle, preferences);
             start_watcher(&app_handle, app.state::<AppState>().inner());
             start_game_watchdog(&app_handle, app.state::<AppState>().inner());
             // Windows 11 默认把顶层窗口裁成 8px 圆角；关闭系统裁切（DONOTROUND），
@@ -435,6 +458,10 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            desktop::get_desktop_status,
+            desktop::set_desktop_options,
+            desktop::open_quick_window,
+            desktop::show_main_window,
             commands::get_config,
             commands::list_games,
             commands::switch_game,
@@ -500,6 +527,10 @@ pub fn run() {
             commands::inspect_3dmigoto_dir,
             commands::import_3dmigoto_dir,
             commands::get_mod_keys,
+            commands::scan_library_keys,
+            commands::edit_key_alias,
+            commands::quick_index,
+            commands::quick_preview,
             commands::set_mod_custom_cover,
             commands::get_active_conflicts,
             commands::get_active_variable_conflicts,

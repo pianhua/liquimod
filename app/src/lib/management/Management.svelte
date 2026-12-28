@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { api, type LibraryIdentity, type ModIndexDto } from "$lib/api";
-  import { IconClose, IconTrash, IconLayers, IconGrid, IconBroom, IconBookmark } from "$lib/components/icons";
+  import { IconClose, IconTrash, IconLayers, IconGrid, IconBroom, IconBookmark, IconKeyboard } from "$lib/components/icons";
   import { tools, type ManagementStore, type Section } from "./store.svelte";
+  import Keys from "./Keys.svelte";
   import Recycle from "./Recycle.svelte";
   import Tidy from "./Tidy.svelte";
   import Plans from "./Plans.svelte";
@@ -20,6 +21,7 @@
   let recycle = $state<Recycle>();
   let tidy = $state<Tidy>();
   let plans = $state<Plans>();
+  let keys = $state<Keys>();
   let mods = $state.raw<ModIndexDto[]>([]);
   let error = $state("");
   let loading = $state(true);
@@ -50,7 +52,7 @@
 
   function cancel(e: Event) {
     e.preventDefault();
-    if (store.busy || recycle?.cancel() || groups?.cancel() || tidy?.cancel() || plans?.cancel()) return;
+    if (store.busy || recycle?.cancel() || groups?.cancel() || tidy?.cancel() || plans?.cancel() || keys?.cancel()) return;
     close();
   }
 
@@ -82,6 +84,7 @@
         {#if tool.id === "bin"}<IconTrash size={16} />
         {:else if tool.id === "outfits"}<IconGrid size={16}/>
         {:else if tool.id === "tidy"}<IconBroom size={16}/>
+        {:else if tool.id === "keys"}<IconKeyboard size={16}/>
         {:else if tool.id === "plans"}<IconBookmark size={16}/>
         {:else}<IconLayers size={16}/>{/if}
         {tool.label}
@@ -98,6 +101,8 @@
     {#key current.id}
       {#if current.id === "bin"}
         <Recycle {store} {scope} {gameRunning} {names} onchanged={changed} bind:this={recycle}/>
+      {:else if current.id === "keys"}
+        <Keys {store} {scope} {names} bind:this={keys}/>
       {:else if current.id === "tidy"}
         <Tidy {store} {scope} {names} {gameRunning} onchanged={changed} bind:this={tidy}/>
       {:else if error}

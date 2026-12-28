@@ -2,10 +2,12 @@ mod config;
 mod diagnostics;
 mod explorer;
 mod imports;
+mod keys;
 mod launch;
 mod library;
 mod management;
 mod plans;
+mod quick;
 mod tags;
 
 use crate::config::Config;
@@ -329,19 +331,6 @@ pub struct MigotoInspectDto {
     pub game_exe: Option<String>,
     pub loader_exe: Option<String>,
     pub mods_dir: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct ModKeyBindingDto {
-    pub section: String,
-    pub key: String,
-    pub formatted_key: String,
-    pub back: Option<String>,
-    pub formatted_back: Option<String>,
-    pub key_type: Option<String>,
-    pub variable: Option<String>,
-    pub steps: Option<usize>,
-    pub comment: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -1101,11 +1090,13 @@ pub use config::*;
 pub use diagnostics::*;
 pub use explorer::*;
 pub use imports::*;
+pub use keys::*;
 pub use launch::*;
 pub(crate) use library::open_in_explorer;
 pub use library::*;
 pub use management::*;
 pub use plans::*;
+pub use quick::*;
 pub use tags::*;
 
 #[cfg(test)]
@@ -1136,6 +1127,7 @@ mod tests {
             injection_delay_ms: 0,
             github_token: String::new(),
             github_mirror: String::new(),
+            desktop: Default::default(),
             migoto_version: None,
         };
         let state = AppState {
@@ -1359,6 +1351,7 @@ mod tests {
             injection_delay_ms: 500,
             github_token: String::new(),
             github_mirror: String::new(),
+            desktop: Default::default(),
             migoto_version: None,
         };
         assert!(set_mods_dir(&mut c, PathBuf::from("C:/no/such/dir")).is_err());
@@ -1729,6 +1722,7 @@ mod tests {
             injection_delay_ms: 500,
             github_token: String::new(),
             github_mirror: String::new(),
+            desktop: Default::default(),
             migoto_version: None,
         };
         maybe_auto_enable(&lib, &c, m.id, None);

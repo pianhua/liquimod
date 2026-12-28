@@ -109,18 +109,47 @@ pub async fn list_mods(
     .map_err(|e| format!("读取 Mod 列表失败：{e}"))?
 }
 
+#[derive(serde::Deserialize)]
+pub struct QuickTarget {
+    context: LibraryIdentity,
+    entry: liquimod_core::db::groups::ModRef,
+}
+
 #[tauri::command]
 pub async fn set_mod_enabled(
     state: tauri::State<'_, AppState>,
+    window: tauri::WebviewWindow,
     id: i64,
     enabled: bool,
+    target: Option<QuickTarget>,
 ) -> Result<(), String> {
+    let quick = window.label() == "quick";
+    if quick && target.is_none() {
+        return Err("请在小窗重新选择 Mod".into());
+    }
+    let guard = target
+        .as_ref()
+        .map(|_| LaunchExclusiveGuard::acquire(&state, "小窗切换 Mod"))
+        .transpose()?;
     let library = std::sync::Arc::clone(&state.library);
     let deferred_runtime_cleanup = std::sync::Arc::clone(&state.deferred_runtime_cleanup);
-    let game_running = state.game_running.load(Ordering::Relaxed);
-    let mods_dir = lock_mutex(&state.config, "config")?.mods_dir.clone();
+    let running = state.game_running.clone();
+    let config = state.config.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let _guard=guard;
+        let (root,mods_dir)={
+            let c=lock_mutex(&config,"config")?;
+            if target.as_ref().is_some_and(|t|!t.context.matches(&c)){return Err("游戏或仓库已切换，请重新选择".to_string());}
+            (c.library_root.clone(),c.mods_dir.clone())
+        };
         let lib = lock_mutex(&library, "library")?;
+        if lib.layout.root!=root {return Err("仓库已切换，请重试".into());}
+        let game_running=running.load(Ordering::Acquire);
+        if let Some(t)=target{
+            let current=t.entry.check(&lib.db).map_err(|e|e.to_string())?;
+            if current.id!=id || current.enabled==enabled {return Err("Mod 状态已更新，请重新选择".into());}
+            lib.entry_source_dir(&current).map_err(|e|e.to_string())?;
+        }
         let mods_dir = mods_dir
             .as_deref()
             .ok_or("未配置 3Dmigoto Mods 目录，请先选择目录")?;
@@ -167,7 +196,15 @@ pub async fn set_mod_enabled(
         Ok(())
     })
     .await
-    .map_err(|e| format!("切换 Mod 失败：{e}"))?
+    .map_err(|e| format!("切换 Mod 失败：{e}"))??;
+    if quick {
+        let _ = window.emit_to(
+            "main",
+            "library-changed",
+            serde_json::json!({"added":0,"removed":0}),
+        );
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -675,38 +712,6 @@ pub async fn list_uncategorized_mods(
     })
     .await
     .map_err(|e| format!("读取未分类 Mod 失败：{e}"))?
-}
-
-#[tauri::command]
-pub async fn get_mod_keys(
-    state: tauri::State<'_, AppState>,
-    id: i64,
-) -> Result<Vec<ModKeyBindingDto>, String> {
-    let library = std::sync::Arc::clone(&state.library);
-    tauri::async_runtime::spawn_blocking(move || {
-        let mod_dir = {
-            let lib = lock_mutex(&library, "library")?;
-            let row = lib.db.get_mod(id).map_err(|e| e.to_string())?;
-            lib.entry_source_dir(&row).map_err(|e| e.to_string())?
-        };
-        let keys = liquimod_core::d3d::scan_mod_keys(&mod_dir);
-        Ok(keys
-            .into_iter()
-            .map(|k| ModKeyBindingDto {
-                section: k.section,
-                key: k.key,
-                formatted_key: k.formatted_key,
-                back: k.back,
-                formatted_back: k.formatted_back,
-                key_type: k.key_type,
-                variable: k.variable,
-                steps: k.steps,
-                comment: k.comment,
-            })
-            .collect())
-    })
-    .await
-    .map_err(|e| format!("读取 Mod 按键任务失败：{e}"))?
 }
 
 #[tauri::command]
