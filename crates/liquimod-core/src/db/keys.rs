@@ -7,9 +7,10 @@ use crate::{
     managed_path,
     models::{ModEntry, ModStorageKind},
 };
+use rayon::prelude::*;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
 pub(super) fn init(conn: &Connection) -> Result<()> {
     conn.execute_batch(
@@ -35,12 +36,15 @@ pub struct KeyAlias {
 pub struct NamedKey {
     #[serde(flatten)]
     pub binding: ModKeyBinding,
+    /// 仅有回退键时也要有稳定的别名标识，避免同段的多个回退键互相覆盖。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alias_key: Option<String>,
     pub alias: Option<String>,
 }
 
 pub struct KeySource {
     pub entry: ModEntry,
-    layout: crate::paths::LibraryLayout,
+    layout: Arc<crate::paths::LibraryLayout>,
     aliases: Vec<KeyAlias>,
 }
 
@@ -50,18 +54,27 @@ impl KeySource {
             return (vec![], true);
         };
         let (keys, partial) = scan_key_details(&dir);
-        let names: std::collections::HashMap<_, _> = self
+        let names: HashMap<_, _> = self
             .aliases
             .iter()
-            .map(|x| ((&x.section, &x.key), &x.alias))
+            .map(|x| ((x.section.as_str(), x.key.as_str()), &x.alias))
             .collect();
         let named = keys
             .into_iter()
             .map(|binding| {
+                let alias_key = binding
+                    .key
+                    .is_empty()
+                    .then(|| format!("back:{}", binding.back.as_deref().unwrap_or_default()));
+                let id = alias_key.as_deref().unwrap_or(&binding.key);
                 let alias = names
-                    .get(&(&binding.section, &binding.key))
+                    .get(&(binding.section.as_str(), id))
                     .map(|x| (*x).clone());
-                NamedKey { binding, alias }
+                NamedKey {
+                    binding,
+                    alias_key,
+                    alias,
+                }
             })
             .collect();
         (named, partial)
@@ -91,9 +104,24 @@ impl Library {
     pub fn key_source(&self, m: &ModEntry) -> Result<KeySource> {
         Ok(KeySource {
             entry: m.clone(),
-            layout: self.layout.clone(),
+            layout: Arc::new(self.layout.clone()),
             aliases: self.db.key_aliases(m.id)?,
         })
+    }
+
+    /// 两次查询取出整库快照。调用者释放库锁后再读取文件。
+    pub fn key_sources(&self) -> Result<Vec<KeySource>> {
+        let entries = self.db.list_mods()?;
+        let mut aliases = self.db.all_key_aliases()?;
+        let layout = Arc::new(self.layout.clone());
+        Ok(entries
+            .into_iter()
+            .map(|entry| KeySource {
+                aliases: aliases.remove(&entry.id).unwrap_or_default(),
+                entry,
+                layout: Arc::clone(&layout),
+            })
+            .collect())
     }
 
     pub fn edit_key_alias(&self, target: &ModRef, mut item: KeyAlias) -> Result<()> {
@@ -101,17 +129,15 @@ impl Library {
         if item.alias.chars().count() > 48
             || item.alias.chars().any(char::is_control)
             || item.section.len() > 4096
-            || item.key.len() > 4096
+            || item.key.len() > 4096 + "back:".len()
         {
             return Err(Invalid("别名最多 48 个字符且不能换行"));
         }
         let source = self.key_source(&target.check(&self.db)?)?;
-        if !source
-            .read()
-            .0
-            .iter()
-            .any(|k| k.binding.key == item.key && k.binding.section == item.section)
-        {
+        if !source.read().0.iter().any(|k| {
+            k.alias_key.as_deref().unwrap_or(&k.binding.key) == item.key
+                && k.binding.section == item.section
+        }) {
             return Err(Invalid("按键已变化或源不可用，请重新读取"));
         }
         self.db.store_key_alias(target.id, &item)
@@ -119,6 +145,22 @@ impl Library {
 }
 
 impl Database {
+    fn all_key_aliases(&self) -> Result<HashMap<i64, Vec<KeyAlias>>> {
+        let mut statement = self
+            .conn
+            .prepare_cached("SELECT mod_id,section,binding,alias FROM key_aliases")?;
+        let mut rows = statement.query([])?;
+        let mut aliases = HashMap::<i64, Vec<KeyAlias>>::new();
+        while let Some(r) = rows.next()? {
+            aliases.entry(r.get(0)?).or_default().push(KeyAlias {
+                section: r.get(1)?,
+                key: r.get(2)?,
+                alias: r.get(3)?,
+            });
+        }
+        Ok(aliases)
+    }
+
     pub(super) fn key_aliases(&self, id: i64) -> Result<Vec<KeyAlias>> {
         let mut q = self
             .conn
@@ -150,9 +192,110 @@ impl Database {
     }
 }
 
+#[derive(Serialize)]
+pub struct KeyRow {
+    pub entry: ModRef,
+    pub enabled: bool,
+    pub category_id: Option<i64>,
+    pub storage_kind: &'static str,
+    pub keys: Vec<NamedKey>,
+}
+
+#[derive(Default, Serialize)]
+pub struct KeyReport {
+    pub rows: Vec<KeyRow>,
+    pub checked: usize,
+    pub partial: usize,
+    pub truncated: bool,
+}
+
+/// 限制并行读取量。按原有库顺序合并批次，达到上限时保留末项能显示的部分。
+pub fn scan_key_sources(sources: &[KeySource]) -> KeyReport {
+    scan_limited(sources, 12_000)
+}
+
+fn scan_limited(sources: &[KeySource], limit: usize) -> KeyReport {
+    let mut report = KeyReport::default();
+    let mut remaining = limit;
+    for batch in sources.chunks(4) {
+        let results: Vec<_> = batch.par_iter().map(KeySource::read).collect();
+        for (source, (mut keys, partial)) in batch.iter().zip(results) {
+            report.checked += 1;
+            report.partial += usize::from(partial);
+            if keys.len() > remaining {
+                keys.truncate(remaining);
+                report.truncated = true;
+            }
+            remaining -= keys.len();
+            if !keys.is_empty() {
+                report.rows.push(KeyRow {
+                    entry: (&source.entry).into(),
+                    enabled: source.entry.enabled,
+                    category_id: source.entry.category_id,
+                    storage_kind: source.entry.storage_kind.as_str(),
+                    keys,
+                });
+            }
+            if report.truncated {
+                return report;
+            }
+        }
+    }
+    report
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bulk_scan_keeps_aliases_local_and_the_last_partial_row() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lib = Library::init(tmp.path()).unwrap();
+        for name in ["One", "Two", "Three", "Four", "Five"] {
+            let dir = lib.layout.mod_dir("Anby", name);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("key.ini"),
+                "[KeySwap]\nkey = F\nback = Q\nback = E\n",
+            )
+            .unwrap();
+        }
+        lib.scan().unwrap();
+        let mods = lib.db.list_mods().unwrap();
+        for (i, m) in mods.iter().enumerate() {
+            lib.edit_key_alias(
+                &m.into(),
+                KeyAlias {
+                    section: "KeySwap".into(),
+                    key: "back:E".into(),
+                    alias: format!("回退 {i}"),
+                },
+            )
+            .unwrap();
+        }
+        let sources = lib.key_sources().unwrap();
+        let report = scan_limited(&sources, 9);
+        assert_eq!(
+            (report.checked, report.partial, report.truncated),
+            (5, 0, true)
+        );
+        assert_eq!(report.rows.last().unwrap().keys.len(), 1);
+        let all = scan_limited(&sources, 10);
+        assert!(!all.truncated);
+        for (i, row) in all.rows.iter().enumerate() {
+            assert_eq!(row.entry.id, mods[i].id);
+            assert!(row.keys[0].alias.is_none());
+            assert_eq!(row.keys[1].alias, Some(format!("回退 {i}")));
+        }
+        std::fs::remove_file(lib.layout.mod_dir("Anby", "One").join("key.ini")).unwrap();
+        std::fs::remove_dir(lib.layout.mod_dir("Anby", "One")).unwrap();
+        let report = scan_key_sources(&sources);
+        assert_eq!(
+            (report.checked, report.partial, report.rows.len()),
+            (5, 1, 4)
+        );
+    }
+
     #[test]
     fn aliases_survive_recovery_and_do_not_touch_ini() {
         let tmp = tempfile::tempdir().unwrap();

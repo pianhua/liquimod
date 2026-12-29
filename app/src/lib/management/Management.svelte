@@ -46,8 +46,19 @@
     }
   }
 
+  const needsIndex = $derived(["collections", "outfits", "plans"].includes(current.id));
+  $effect(() => {
+    if (needsIndex) void load();
+    else {
+      serial++;
+      mods = [];
+      loading = true;
+      error = "";
+    }
+  });
+
   async function changed() {
-    await Promise.all([load(true), onchanged()]);
+    await Promise.all([needsIndex ? load(true) : undefined, onchanged()]);
   }
 
   function close() {
@@ -68,7 +79,6 @@
     const previous = document.activeElement;
     dialog.showModal();
     dialog.querySelector<HTMLElement>("nav [aria-current]")?.focus();
-    void load();
     return () => {
       serial++;
       dialog.close();
@@ -103,7 +113,7 @@
       {:else if current.id === "online"}
         <Catalog online={store.online} blocked={gameRunning} {onpreview}/>
       {:else if current.id === "keys"}
-        <Keys {store} {scope} {names} bind:this={keys}/>
+        <Keys {store} {scope} {names} {onlocate} bind:this={keys}/>
       {:else if current.id === "tidy"}
         <Tidy {store} {scope} {names} {gameRunning} onchanged={changed} bind:this={tidy}/>
       {:else if error}

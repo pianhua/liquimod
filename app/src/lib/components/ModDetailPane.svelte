@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { currentManagement } from "$lib/management/store.svelte";
+  import { displayChord } from "$lib/management/keys";
   import { currentLibrary } from "$lib/libraryContext";
   import { currentTags } from "$lib/tagStore.svelte";
   import {
@@ -607,8 +608,8 @@
                   {#if k.steps}<small>{k.steps} 档</small>{/if}
                 </span>
                 <span class="lm-keycaps">
-                  <kbd>{k.formatted_key}</kbd>
-                  {#if k.formatted_back}<span>/</span><kbd>{k.formatted_back}</kbd>{/if}
+                  {#if k.formatted_key}<kbd title={k.key}>{displayChord(k.formatted_key)}</kbd>{/if}
+                  {#if k.formatted_back}<span>{k.formatted_key ? "/" : "回退"}</span><kbd title={k.back ?? ""}>{displayChord(k.formatted_back)}</kbd>{/if}
                 </span>
               </div>
             {/each}

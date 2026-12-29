@@ -55,6 +55,50 @@ describe("CharacterCard", () => {
     }
   });
 
+  it.each([["zzz", "ZZZ"], ["wuwa", "WuWa"]] as const)(
+    "%s 无内置立绘也会在卡片进入视口时加载本地图鉴，同步后可重试",
+    async (game, assetKey) => {
+      clearCharacterImageCache();
+      const reader = vi.spyOn(api, "getCharacterImageData")
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce("data:image/png;base64,AA==");
+      let observed: Element | undefined;
+      let notify: (visible: boolean) => void;
+      const disconnect = vi.fn();
+      vi.stubGlobal("IntersectionObserver", class {
+        constructor(callback: (entries: Partial<IntersectionObserverEntry>[]) => void) {
+          notify = (isIntersecting) => callback([{ target: observed, isIntersecting }]);
+        }
+        observe(target: Element) { observed = target; }
+        unobserve() {}
+        disconnect = disconnect;
+      });
+      const card = render(CharacterCard, {
+        props: { character: c(0, 0, { image: "local.webp" }), game, onclick: vi.fn() },
+      });
+      try {
+        expect(card.container.querySelector("img")).toBeNull();
+        expect(observed).toBeInstanceOf(HTMLElement);
+        notify!(false);
+        expect(reader).not.toHaveBeenCalled();
+        notify!(true);
+        await waitFor(() => expect(reader).toHaveBeenCalledWith("local.webp", assetKey, "character"));
+        expect(disconnect).toHaveBeenCalledOnce();
+        expect(card.container.querySelector(".lm-noportrait")).toBeTruthy();
+        clearCharacterImageCache();
+        await waitFor(() => expect(card.container.querySelector("img"))
+          .toHaveAttribute("src", "data:image/png;base64,AA=="));
+        expect(reader).toHaveBeenCalledTimes(2);
+        expect(card.container.querySelector(".lm-noportrait")).toBeNull();
+      } finally {
+        card.unmount();
+        vi.unstubAllGlobals();
+        reader.mockRestore();
+        clearCharacterImageCache();
+      }
+    },
+  );
+
   it("图鉴同步后刷新同名图片，坏图依次回退到内置图和占位", async () => {
     clearCharacterImageCache();
     const reader = vi.spyOn(api, "getCharacterImageData")

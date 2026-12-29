@@ -495,6 +495,39 @@ fn release_signature(body: &str) -> Option<String> {
         })
 }
 
+/// GitHub 的基础限流给出 UTC 重置时间，次级限流可能只给出等待秒数。
+/// 保留手动重试，服务器给出的两个时间同时生效时以较晚的一个为准。
+fn github_failure_hint(
+    status: reqwest::StatusCode,
+    headers: &reqwest::header::HeaderMap,
+    now: u64,
+) -> String {
+    use reqwest::StatusCode;
+    if !matches!(
+        status,
+        StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS
+    ) {
+        return String::new();
+    }
+    let number = |key: &str| headers.get(key)?.to_str().ok()?.parse::<u64>().ok();
+    let exhausted = number("x-ratelimit-remaining") == Some(0);
+    let retry = number("retry-after");
+    if !exhausted && retry.is_none() && status == StatusCode::FORBIDDEN {
+        return "，访问被拒绝。请检查网络和连接设置。".into();
+    }
+    let reset = if exhausted {
+        number("x-ratelimit-reset").and_then(|time| time.checked_sub(now))
+    } else {
+        None
+    };
+    let delay = match retry.max(reset) {
+        Some(seconds @ 1..=60) => format!("{seconds} 秒"),
+        Some(seconds @ 61..=86_400) => format!("{} 分钟", seconds.div_ceil(60)),
+        _ => return "，已达到 GitHub 请求上限，请稍后重新检查。".into(),
+    };
+    format!("，已达到 GitHub 请求上限，请等待 {delay} 后重新检查。")
+}
+
 async fn fetch_latest_package_release(
     package: &str,
     owner: &str,
@@ -521,18 +554,11 @@ async fn fetch_latest_package_release(
         )))
     })?;
     if !response.status().is_success() {
-        let limited = response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS
-            || response
-                .headers()
-                .get("x-ratelimit-remaining")
-                .is_some_and(|v| v == "0");
-        let hint = if limited {
-            "，已达到 GitHub 请求上限，请稍后重新检查。"
-        } else if response.status() == reqwest::StatusCode::FORBIDDEN {
-            "，访问被拒绝。请检查网络和连接设置。"
-        } else {
-            ""
-        };
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let hint = github_failure_hint(response.status(), response.headers(), now);
         return Err(LiquiModError::Io(std::io::Error::other(format!(
             "{package} GitHub API 返回状态码：{}{hint}",
             response.status()
@@ -1559,6 +1585,30 @@ mod tests {
         let statuses = package_statuses_for(tempfile::tempdir().unwrap().path(), "GIMI");
         assert_eq!(statuses[0].package, PackageKind::Gimi);
         assert_eq!(statuses[1].package, PackageKind::Xxmi);
+    }
+
+    #[test]
+    fn github_throttle_uses_retry_after_and_only_exhausted_reset() {
+        use reqwest::StatusCode;
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert("x-ratelimit-reset", "1121".parse().unwrap());
+        assert!(github_failure_hint(StatusCode::FORBIDDEN, &headers, 1000).contains("访问被拒绝"));
+        assert!(
+            github_failure_hint(StatusCode::TOO_MANY_REQUESTS, &headers, 1000).contains("稍后")
+        );
+        headers.insert("retry-after", "25".parse().unwrap());
+        assert!(github_failure_hint(StatusCode::FORBIDDEN, &headers, 1000).contains("25 秒"));
+        headers.insert("x-ratelimit-remaining", "0".parse().unwrap());
+        assert!(
+            github_failure_hint(StatusCode::TOO_MANY_REQUESTS, &headers, 1000).contains("3 分钟")
+        );
+        assert!(github_failure_hint(StatusCode::FORBIDDEN, &headers, 1120).contains("25 秒"));
+        headers.remove("retry-after");
+        assert!(github_failure_hint(StatusCode::FORBIDDEN, &headers, 1120).contains("1 秒"));
+        assert!(github_failure_hint(StatusCode::FORBIDDEN, &headers, 1122).contains("稍后"));
+        headers.insert("x-ratelimit-reset", "invalid".parse().unwrap());
+        assert!(github_failure_hint(StatusCode::FORBIDDEN, &headers, 1000).contains("稍后"));
+        assert!(github_failure_hint(StatusCode::NOT_FOUND, &headers, 1000).is_empty());
     }
 
     #[test]
