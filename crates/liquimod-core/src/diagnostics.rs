@@ -52,13 +52,14 @@ pub fn collect_checks_for(
 ) -> Vec<DiagnosticCheck> {
     let (core, injector) = match (library_root.parent(), mods_dir) {
         (Some(data_root), Some(mods)) if is_managed_mods_dir(data_root, mods) => {
-            let (core, id, label) = if game.core_package_name() == "GIMI" {
-                (PackageKind::Gimi, "gimi_core", "GIMI 原神核心套件")
-            } else {
-                (PackageKind::Srmi, "srmi_core", "SRMI 骨骼蒙皮套件")
-            };
+            let core = PackageKind::game_core(game.core_package_name())
+                .map(|core| {
+                    let (id, label) = core_diagnostic(core);
+                    check_managed_package(data_root, core, id, label)
+                })
+                .unwrap_or_else(|_| warn("game_core", "游戏核心", "未知的游戏组件"));
             (
-                check_managed_package(data_root, core, id, label),
+                core,
                 check_managed_package(data_root, PackageKind::Xxmi, "xxmi_core", "XXMI 注入器"),
             )
         }
@@ -170,11 +171,57 @@ fn check_mods_dir(mods_dir: Option<&Path>) -> DiagnosticCheck {
     }
 }
 
+fn core_diagnostic(core: PackageKind) -> (&'static str, &'static str) {
+    match core {
+        PackageKind::Gimi => ("gimi_core", "GIMI 原神核心套件"),
+        PackageKind::Srmi => ("srmi_core", "SRMI 骨骼蒙皮套件"),
+        PackageKind::Zzmi => ("zzmi_core", "ZZMI 绝区零核心套件"),
+        PackageKind::Wwmi => ("wwmi_core", "WWMI 鸣潮核心套件"),
+        PackageKind::Xxmi => ("xxmi_core", "XXMI 注入器"),
+    }
+}
+
 fn check_core_package(mods_dir: Option<&Path>, core_package: &str) -> DiagnosticCheck {
-    if core_package.eq_ignore_ascii_case("GIMI") {
-        check_gimi_core(mods_dir)
+    let Ok(core) = PackageKind::game_core(core_package) else {
+        return warn("game_core", "游戏核心", "未知的游戏组件");
+    };
+    if core == PackageKind::Srmi {
+        return check_srmi_core(mods_dir);
+    }
+    if core == PackageKind::Gimi {
+        return check_gimi_core(mods_dir);
+    }
+    let (id, label) = core_diagnostic(core);
+    let Some(root) = mods_dir.and_then(Path::parent) else {
+        return warn(id, label, "尚未配置 Mods 目录，无法检查游戏核心");
+    };
+    let entry = core.core_include().expect("game core");
+    let conf = std::fs::read_to_string(root.join("d3dx.ini")).unwrap_or_default();
+    let mut include_section = false;
+    let included = conf.lines().any(|line| {
+        let text = line.trim();
+        if text.starts_with('[') {
+            include_section = text.eq_ignore_ascii_case("[Include]");
+        }
+        include_section
+            && text.split_once('=').is_some_and(|(k, v)| {
+                k.trim().eq_ignore_ascii_case("include")
+                    && v.trim().replace('/', "\\").eq_ignore_ascii_case(entry)
+            })
+    });
+    if root.join(entry).is_file() && included {
+        pass(id, label, "游戏核心及配置入口已就绪")
     } else {
-        check_srmi_core(mods_dir)
+        DiagnosticCheck {
+            id: id.to_owned(),
+            label: label.to_owned(),
+            state: CheckState::Warn,
+            detail: format!("未找到 {entry} 或对应的 [Include] 配置"),
+            remediation: Some(format!(
+                "请在「运行组件」核对 {} 并检查运行工作区。",
+                core.name()
+            )),
+        }
     }
 }
 

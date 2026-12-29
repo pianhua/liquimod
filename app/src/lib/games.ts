@@ -16,6 +16,21 @@ export function normalizeGame(value?: string | null): GameId {
   return isGameId(id) ? id : "hsr";
 }
 
-export function supportsRuntime(game: string): game is "hsr" | "genshin" {
-  return game === "hsr" || game === "genshin";
+export const gameCores = { hsr: "SRMI", genshin: "GIMI", zzz: "ZZMI", wuwa: "WWMI" } as const satisfies Record<GameId, string>;
+export const assetKeys = { hsr: "Honkai", genshin: "Genshin", zzz: "ZZZ", wuwa: "WuWa" } as const satisfies Record<GameId, string>;
+export const gamePrograms = {
+  hsr: ["StarRail.exe"],
+  genshin: ["GenshinImpact.exe", "YuanShen.exe"],
+  zzz: ["ZenlessZoneZero.exe"],
+  wuwa: ["Wuthering Waves.exe", "WutheringWaves.exe"],
+} as const satisfies Record<GameId, readonly string[]>;
+
+export const builtInGames = (Object.keys(gameNames) as GameId[]).map((id) => ({
+  id, display_name: gameNames[id], core_package: gameCores[id], asset_key: assetKeys[id],
+  supports_runtime: true,
+  process_names: id === "wuwa" ? ["Client-Win64-Shipping.exe", ...gamePrograms[id]] : [...gamePrograms[id]],
+}));
+
+export function supportsRuntime(game: string): game is GameId {
+  return Object.hasOwn(gameCores, game);
 }

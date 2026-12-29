@@ -184,17 +184,13 @@ pub fn launch_with_mod_progress(
     if !d3dx_ini.is_file() || !d3d11.is_file() {
         return Err(LiquiModError::Io(std::io::Error::new(
             std::io::ErrorKind::NotFound,
-            "标准 3DMigoto 工作区不完整，请先安装/修复 XXMI 与 SRMI 核心",
+            "标准 3DMigoto 工作区不完整，请先安装或修复 XXMI 与当前游戏核心",
         )));
     }
     if opts.sync_d3dx_ini && d3dx_ini.is_file() {
         update_d3dx_ini_mode(&d3dx_ini, opts.work_mode)?;
-        let target_name = opts
-            .game_exe
-            .file_name()
-            .map(PathBuf::from)
-            .unwrap_or_else(|| opts.game_exe.clone());
-        update_d3dx_ini_target(&d3dx_ini, &target_name)?;
+        let target_name = crate::discovery::game_process_name(&opts.game_exe)?;
+        update_d3dx_ini_target(&d3dx_ini, Path::new(target_name))?;
     }
 
     #[cfg(windows)]
@@ -209,11 +205,7 @@ pub fn launch_with_mod_progress(
             )));
         }
         let process_name = if opts.process_name.trim().is_empty() {
-            opts.game_exe
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("StarRail.exe")
-                .to_string()
+            crate::discovery::game_process_name(&opts.game_exe)?.to_string()
         } else {
             opts.process_name.clone()
         };
@@ -408,6 +400,9 @@ fn spawn_game_process(exe: &Path, work_dir: &Path) -> Result<Option<std::process
     const CREATE_DEFAULT_ERROR_MODE: u32 = 0x04000000;
 
     let mut command = std::process::Command::new(exe);
+    // 只为鸣潮模组模式选用上游支持的 D3D11。原版启动沿用玩家设置。
+    let graphics_arg = crate::discovery::wuwa_client_path(exe).map(|_| "-dx11");
+    command.args(graphics_arg);
     command
         .current_dir(work_dir)
         // 与 XXMI 的 Native 启动上下文一致；GUI 游戏不会因此显示命令行窗口。
@@ -419,7 +414,7 @@ fn spawn_game_process(exe: &Path, work_dir: &Path) -> Result<Option<std::process
             if error.raw_os_error() == Some(740)
                 || error.kind() == std::io::ErrorKind::PermissionDenied =>
         {
-            spawn_program_with_uac(exe, work_dir, None, false)?;
+            spawn_program_with_uac(exe, work_dir, graphics_arg, false)?;
             Ok(None)
         }
         Err(error) => Err(LiquiModError::Io(error)),

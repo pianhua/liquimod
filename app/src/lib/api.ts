@@ -1,4 +1,4 @@
-import { isGameId, normalizeGame, supportsRuntime, type GameId } from "./games";
+import { assetKeys, builtInGames, gameCores, isGameId, normalizeGame, supportsRuntime, type GameId } from "./games";
 import { resourceCatalog } from "./mockCatalog";
 import { invoke } from "@tauri-apps/api/core";
 import { readonly, writable } from "svelte/store";
@@ -40,7 +40,7 @@ export interface MigotoReleaseInfoDto {
   manifest_url?: string | null;
 }
 
-export type CorePackage = "SRMI" | "XXMI" | "GIMI";
+export type CorePackage = (typeof gameCores)[GameId] | "XXMI";
 
 export interface CorePackageStatusDto {
   package: CorePackage;
@@ -416,6 +416,7 @@ let mockDesktop: DesktopOptions = { close_to_tray: false, shortcut: null };
 const mockAliases = new Map<string, string>();
 const mockPasswords: string[] = ["1234"];
 const mockCoreVersions = new Map<string, string>();
+const mockAssetVersions = new Map<string, string>([["hsr", "2026.08.18"], ["genshin", "2026.08.18"]]);
 
 const mockConfig: ConfigDto = {
   active_game: "hsr",
@@ -471,12 +472,12 @@ const mockGenshinWeapons: WeaponSummary[] = [
   { internal_name: "Verdict", display_name: "裁断", image: "Verdict.webp", total: 0, enabled: 0, weapon_type: "Claymore", rarity: 5 },
 ];
 
-const mockGames: GameInfoDto[] = [
-  { id: "hsr", display_name: "崩坏：星穹铁道", core_package: "SRMI", asset_key: "Honkai", process_names: ["StarRail.exe"] },
-  { id: "genshin", display_name: "原神", core_package: "GIMI", asset_key: "Genshin", process_names: ["GenshinImpact.exe", "YuanShen.exe"] },
-  { id: "zzz", display_name: "绝区零", core_package: "", asset_key: "zzz", process_names: [], supports_runtime: false },
-  { id: "wuwa", display_name: "鸣潮", core_package: "", asset_key: "wuwa", process_names: [], supports_runtime: false },
-];
+const mockGames: GameInfoDto[] = builtInGames;
+// 保留未配置目录的原神档案以覆盖首次配置提示，其余新档案使用独立托管目录。
+const mockPaths = new Map<string, Pick<ConfigDto, "game_exe" | "mods_dir">>([
+  ["genshin", { game_exe: null, mods_dir: null }],
+]);
+const mockReleases = { hsr: "v2.4.3", genshin: "v8.9.6", zzz: "v1.5.3", wuwa: "v1.2.2" };
 
 const mockRosters = { hsr: mockCharacters, genshin: mockGenshinCharacters, zzz: resourceCatalog("zzz"), wuwa: resourceCatalog("wuwa") };
 const mockLibraries = new Map<string, {
@@ -523,6 +524,7 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
           mockLibraries.set(mockConfig.active_game, { mods: mockMods, categories: mockCategories, plans: mockPresets,
             members: mockPresetMembers, notes: mockPresetNotes });
           const next = mockLibraries.get(game);
+          mockPaths.set(mockConfig.active_game, { game_exe: mockConfig.game_exe, mods_dir: mockConfig.mods_dir });
           mockConfig.active_game = game;
           mockCategories = next?.categories ?? (game === "genshin" ? mockGenshinCategories : [
             { id: 1, name: "装备", ord: 1, kind: "equipment", mod_count: 0 }, ...structuredClone(mockHsrCategories.slice(1, 5)),
@@ -532,7 +534,9 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
           mockPresetMembers = next?.members ?? new Map();
           mockPresetNotes = next?.notes ?? new Map();
           mockConfig.library_root = game === "hsr" ? "C:/mock/Library" : "C:/mock/Games/" + game + "/Library";
-          mockConfig.mods_dir = null;
+          const saved = mockPaths.get(game);
+          mockConfig.game_exe = saved?.game_exe ?? null;
+          mockConfig.mods_dir = saved ? saved.mods_dir : mockConfig.library_root.replace(/\/Library$/, "/3DMigoto/Mods");
         }
         return structuredClone(mockConfig) as T;
       }
@@ -848,6 +852,7 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
       case "read_log":
         return "2026-08-18T10:00:00 INFO LiquiMod starting\n2026-08-18T10:01:00 INFO installed mod 99" as T;
       case "choose_game_exe": {
+        if (args?.game && args.game !== mockConfig.active_game) throw new Error("当前游戏已切换。");
         const p = String(args?.path ?? "");
         if (!p.toLowerCase().endsWith(".exe")) throw "请选择 .exe 可执行文件";
         mockConfig.game_exe = p;
@@ -976,11 +981,19 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
       case "get_character_image_data":
         return null as T;
       case "get_local_asset_version":
-        return "2026.08.18" as T;
+        return (mockAssetVersions.get(mockConfig.active_game) ?? null) as T;
       case "check_game_assets_update":
-        return { has_update: false, remote_version: "2026.08.18", local_version: "2026.08.18" } as T;
-      case "sync_game_assets":
-        return { success: true, message: "已是最新版本", version: "2026.08.18", downloaded_count: 0, deleted_count: 0 } as T;
+      case "sync_game_assets": {
+        const game = normalizeGame(mockConfig.active_game);
+        if (args?.game !== assetKeys[game]) throw new Error("当前游戏已切换。");
+        const local = mockAssetVersions.get(game) ?? null;
+        const version = "2026.08.18";
+        if (cmd === "check_game_assets_update") {
+          return { has_update: local !== version, remote_version: version, local_version: local } as T;
+        }
+        mockAssetVersions.set(game, version);
+        return { success: true, message: "同步完成", version, downloaded_count: local ? 0 : 1, deleted_count: 0 } as T;
+      }
       case "get_mod_images": {
         const cover = mockMods.find((m) => m.id === Number(args?.id))?.cover_image;
         return mockModImages(cover) as T;
@@ -1094,14 +1107,14 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         return structuredClone(mockConfig) as T;
       case "check_migoto_update":
         return {
-          tag_name: mockConfig.active_game === "genshin" ? "v8.9.6" : "v2.4.3",
+          tag_name: mockReleases[normalizeGame(mockConfig.active_game)],
           name: "3DMigoto Mock Release",
           body: "Browser preview release",
           published_at: "2026-08-18T00:00:00Z",
           download_url: "https://example.invalid/liquimod-mock.zip",
           asset_name: "3DMigoto-mock.zip",
           size_bytes: 1024,
-          package: mockConfig.active_game === "genshin" ? "GIMI" : "SRMI",
+          package: gameCores[normalizeGame(mockConfig.active_game)],
         } as T;
       case "check_xxmi_update":
         return {
@@ -1115,17 +1128,19 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
           package: "XXMI",
         } as T;
       case "get_core_package_status": {
-        const core = mockConfig.active_game === "genshin"
-          ? { package: "GIMI", installed_version: "8.9.5", package_dir: "C:/mock/Packages/GIMI", ready: true, missing_files: [] }
-          : { package: "SRMI", installed_version: "2.4.2", package_dir: "C:/mock/Packages/SRMI", ready: true, missing_files: [] };
+        const game = normalizeGame(mockConfig.active_game);
+        const core = gameCores[game];
+        const version = mockCoreVersions.get(game + ":" + core) ?? ({ hsr: "2.4.2", genshin: "8.9.5", zzz: null, wuwa: null })[game];
+        const root = mockConfig.library_root.replace(/\/Library$/, "/Packages/");
         return [
-          core,
-          { package: "XXMI", installed_version: "1.0.4", package_dir: "C:/mock/Packages/XXMI", ready: true, missing_files: [] },
-        ].map((status) => ({ ...status, installed_version: mockCoreVersions.get(`${mockConfig.active_game}:${status.package}`) ?? status.installed_version })) as T;
+          { package: core, installed_version: version, package_dir: root + core, ready: !!version,
+            missing_files: version ? [] : ["d3dx.ini", core === "WWMI" ? "Core/WWMI/WuWa-Model-Importer.ini" : "Core/" + core + "/main.ini"] },
+          { package: "XXMI", installed_version: mockCoreVersions.get(game + ":XXMI") ?? "1.0.4", package_dir: root + "XXMI", ready: true, missing_files: [] },
+        ] as T;
       }
       case "install_core_package": {
         const target = args?.target as CoreInstallTarget;
-        if (target.game !== mockConfig.active_game) throw new Error("当前游戏已切换。");
+        if (target.game !== mockConfig.active_game || (target.package !== "XXMI" && target.package !== gameCores[normalizeGame(target.game)])) throw new Error("游戏与组件不匹配。");
         mockCoreVersions.set(`${target.game}:${target.package}`, target.tag.replace(/^v/i, ""));
         return structuredClone(mockConfig) as T;
       }
@@ -1245,7 +1260,7 @@ export const api = {
   editTags: (context: LibraryIdentity, edit: TagEdit) => call<ModTag[]>("edit_tags", { context, edit }),
   listUncategorizedMods: () => call<ModDto[]>("list_uncategorized_mods"),
   readLog: () => call<string>("read_log"),
-  chooseGameExe: (path: string) => call<ConfigDto>("choose_game_exe", { path }),
+  chooseGameExe: (path: string, game?: GameId) => call<ConfigDto>("choose_game_exe", { path, game }),
   getGameStatus: () => call<GameStatusDto>("get_game_status"),
   launchGame: () => call<LaunchResultDto>("launch_game"),
   launchGameNative: () => call<LaunchResultDto>("launch_game_native"),
@@ -1445,7 +1460,8 @@ export type AssetKind = "character" | "weapon";
 /// 静态立绘 URL（SvelteKit files.assets 指向 assets/ui）。
 /// HSR：/hsr/images/<file>；原神：/genshin/images/{characters,weapons}/<file>。
 export function portraitUrl(image: string, game = "hsr", kind: AssetKind = "character"): string {
-  if (!supportsRuntime(normalizeGame(game))) return "";
+  const id = normalizeGame(game);
+  if (id === "zzz" || id === "wuwa") return "";
   if (normalizeGame(game) === "genshin") {
     const dir = kind === "weapon" ? "weapons" : "characters";
     return `/genshin/images/${dir}/${image}`;
@@ -1468,8 +1484,7 @@ export async function resolveCharacterImage(
   kind: AssetKind = "character",
 ): Promise<string> {
   const normalized = normalizeGame(game);
-  if (!supportsRuntime(normalized)) return "";
-  if (!filename) return normalized === "genshin" ? "" : "/hsr/images/Others.png";
+  if (!filename) return normalized === "hsr" ? "/hsr/images/Others.png" : "";
   const key = imageCacheKey(filename, normalized, kind);
   if (characterImageCache.has(key)) {
     return characterImageCache.get(key)!;
@@ -1480,7 +1495,7 @@ export async function resolveCharacterImage(
   const fallback = portraitUrl(filename, normalized, kind);
   const request = api.getCharacterImageData(
     filename,
-    normalized === "genshin" ? "Genshin" : "Honkai",
+    assetKeys[normalized],
     kind,
   ).then((data) => data || fallback, () => fallback);
   pendingPortraits.set(key, request);

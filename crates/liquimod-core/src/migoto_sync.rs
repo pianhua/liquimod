@@ -1,4 +1,4 @@
-//! 3Dmigoto (SRMI) 核心套件内置初始化、云端下载安装与版本同步模块
+//! 各游戏 3Dmigoto 核心套件的工作区初始化、下载、签名校验与版本同步。
 
 use crate::error::{LiquiModError, Result};
 use base64::Engine;
@@ -48,12 +48,19 @@ include_recursive = Mods
 exclude_recursive = DISABLED*
 "#;
 
-fn embedded_template(core_package: &str) -> &'static str {
-    if core_package.eq_ignore_ascii_case("GIMI") {
-        EMBEDDED_D3DX_INI_TEMPLATE_GIMI
-    } else {
-        EMBEDDED_D3DX_INI_TEMPLATE
-    }
+fn embedded_template(core: PackageKind) -> Result<String> {
+    let target = match core {
+        PackageKind::Srmi => return Ok(EMBEDDED_D3DX_INI_TEMPLATE.to_owned()),
+        PackageKind::Gimi => return Ok(EMBEDDED_D3DX_INI_TEMPLATE_GIMI.to_owned()),
+        PackageKind::Zzmi => "ZenlessZoneZero.exe",
+        PackageKind::Wwmi => "Client-Win64-Shipping.exe",
+        PackageKind::Xxmi => return Err(std::io::Error::other("XXMI 不能单独作为游戏核心").into()),
+    };
+    // 工作区占位文件仅用于初次配置。启动前用验签后的上游配置替换。
+    Ok(format!(
+        "; Managed by LiquiMod\r\n[Loader]\r\ntarget = {target}\r\n\r\n[Include]\r\ninclude = {}\r\ninclude_recursive = Mods\r\nexclude_recursive = DISABLED*\r\n",
+        core.core_include().expect("game core")
+    ))
 }
 
 pub const EMBEDDED_D3DX_INI_TEMPLATE: &str = r#"; 3Dmigoto for Honkai: Star Rail (SRMI) Configuration File
@@ -134,8 +141,9 @@ pub fn init_migoto_workspace(target_dir: &Path) -> Result<PathBuf> {
     init_migoto_workspace_for(target_dir, "SRMI")
 }
 
-/// 按游戏核心套件（SRMI / GIMI）初始化 3Dmigoto 工作区占位配置
+/// 按游戏核心套件初始化 3Dmigoto 工作区占位配置
 pub fn init_migoto_workspace_for(target_dir: &Path, core_package: &str) -> Result<PathBuf> {
+    let core = PackageKind::game_core(core_package)?;
     if !target_dir.exists() {
         std::fs::create_dir_all(target_dir)?;
     }
@@ -152,7 +160,7 @@ pub fn init_migoto_workspace_for(target_dir: &Path, core_package: &str) -> Resul
 
     let ini_path = target_dir.join("d3dx.ini");
     if !ini_path.exists() {
-        std::fs::write(&ini_path, embedded_template(core_package))?;
+        std::fs::write(&ini_path, embedded_template(core)?)?;
     }
 
     Ok(ini_path)
@@ -173,12 +181,17 @@ pub const XXMI_PUBLIC_KEY: &str =
 pub const GIMI_PUBLIC_KEY: &str =
     "MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAET5SWORxEdlJ3RXWIFiuwMX6oyZedz+DgaxtsbpWyxNQJDgIDj4uKLLJlvhRNpnkFEuQntgJKzJs0SpASBEguPOTE7VSnmp+x5uyDmsQsWzsRSAZip++a02jqR/K2j18H";
 
+/// ZZMI-Package 的独立签名密钥，来自上游 XXMI-Launcher 的 ZZMI 包定义。
+pub const ZZMI_PUBLIC_KEY: &str = "MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEb11GjbKQS6SmRe8TcIc5VMu5Ob3moo5v2YeD+s53xEe4bVPGcToUNLu3Jgqo0OwWZ4RsNy1nR0HId6pR09HedyEMifxebsyPT3T5PH82QozEXHQlTDySklWUfGItoOdf";
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum PackageKind {
     Srmi,
     Xxmi,
     Gimi,
+    Zzmi,
+    Wwmi,
 }
 
 impl PackageKind {
@@ -187,27 +200,82 @@ impl PackageKind {
             Self::Srmi => "SRMI",
             Self::Xxmi => "XXMI",
             Self::Gimi => "GIMI",
+            Self::Zzmi => "ZZMI",
+            Self::Wwmi => "WWMI",
         }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::Srmi, Self::Gimi, Self::Zzmi, Self::Wwmi, Self::Xxmi]
+            .into_iter()
+            .find(|item| name.eq_ignore_ascii_case(item.name()))
+    }
+
+    pub fn game_core(name: &str) -> Result<Self> {
+        Self::from_name(name)
+            .filter(|kind| *kind != Self::Xxmi)
+            .ok_or_else(|| {
+                LiquiModError::Io(std::io::Error::other(
+                    "未知的游戏核心，不能使用其他游戏的组件代替",
+                ))
+            })
     }
 
     fn public_key(self) -> &'static str {
         match self {
             Self::Gimi => GIMI_PUBLIC_KEY,
-            Self::Srmi | Self::Xxmi => XXMI_PUBLIC_KEY,
+            Self::Zzmi => ZZMI_PUBLIC_KEY,
+            Self::Srmi | Self::Wwmi | Self::Xxmi => XXMI_PUBLIC_KEY,
         }
     }
 
-    fn required_files(self) -> &'static [&'static str] {
+    pub fn core_include(self) -> Option<&'static str> {
         match self {
-            Self::Srmi => &["Manifest.json", "d3dx.ini", "Core\\SRMI\\main.ini"],
-            Self::Gimi => &["Manifest.json", "d3dx.ini", "Core\\GIMI\\main.ini"],
-            Self::Xxmi => &[
+            Self::Srmi => Some(r"Core\SRMI\main.ini"),
+            Self::Gimi => Some(r"Core\GIMI\main.ini"),
+            Self::Zzmi => Some(r"Core\ZZMI\main.ini"),
+            Self::Wwmi => Some(r"Core\WWMI\WuWa-Model-Importer.ini"),
+            Self::Xxmi => None,
+        }
+    }
+
+    fn required_files(self) -> Vec<&'static str> {
+        match self.core_include() {
+            Some(entry) => vec!["Manifest.json", "d3dx.ini", entry],
+            None => vec![
                 "Manifest.json",
                 "3dmloader.dll",
                 "d3d11.dll",
                 "d3dcompiler_47.dll",
             ],
         }
+    }
+
+    fn source(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Self::Srmi => ("SpectrumQT", "SRMI-Package", "SRMI-TEST-PACKAGE-v"),
+            Self::Gimi => ("SilentNightSound", "GIMI-Package", "GIMI-PACKAGE-v"),
+            Self::Zzmi => ("leotorrez", "ZZMI-Package", "ZZMI-PACKAGE-v"),
+            Self::Wwmi => ("SpectrumQT", "WWMI-Package", "WWMI-PACKAGE-v"),
+            Self::Xxmi => ("SpectrumQT", "XXMI-Libs-Package", "XXMI-PACKAGE-v"),
+        }
+    }
+
+    pub async fn check_latest(
+        self,
+        github_token: Option<&str>,
+        mirror_url: Option<&str>,
+    ) -> Result<MigotoReleaseInfo> {
+        let (owner, repo, asset_prefix) = self.source();
+        fetch_latest_package_release(
+            self.name(),
+            owner,
+            repo,
+            asset_prefix,
+            github_token,
+            mirror_url,
+        )
+        .await
     }
 }
 
@@ -260,10 +328,8 @@ pub fn package_statuses(data_root: &Path) -> Vec<PackageStatus> {
 
 /// 当前游戏所需的核心套件与 XXMI 注入器状态。
 pub fn package_statuses_for(data_root: &Path, core_package: &str) -> Vec<PackageStatus> {
-    let core = if core_package.eq_ignore_ascii_case("GIMI") {
-        PackageKind::Gimi
-    } else {
-        PackageKind::Srmi
+    let Ok(core) = PackageKind::game_core(core_package) else {
+        return Vec::new();
     };
     vec![
         package_status(data_root, core),
@@ -289,12 +355,28 @@ pub fn package_status(data_root: &Path, package: PackageKind) -> PackageStatus {
     }
 }
 
-/// 将随程序分发的标准 SRMI/XXMI 核心包补入当前便携数据根。
+/// 将随程序分发的标准核心包补入当前便携数据根。
 ///
 /// 发行包可能把核心放在 exe 旁的 `Packages`，也可能由 Tauri 放在
 /// `resources/Packages`。只在目标包不完整时复制，且通过与官方安装相同的
 /// 结构/签名校验后再原子替换，绝不覆盖已经完整的用户更新版本。
 pub fn seed_bundled_packages(data_root: &Path) -> Result<usize> {
+    seed_packages(
+        data_root,
+        &[PackageKind::Srmi, PackageKind::Xxmi, PackageKind::Gimi],
+    )
+}
+
+/// 只复制本次选定的游戏所需的内置套件。新游戏核心由用户确认并验签安装。
+pub fn seed_bundled_packages_for(data_root: &Path, core: &str) -> Result<usize> {
+    let package = PackageKind::game_core(core)?;
+    if matches!(package, PackageKind::Zzmi | PackageKind::Wwmi) {
+        return seed_packages(data_root, &[PackageKind::Xxmi]);
+    }
+    seed_packages(data_root, &[package, PackageKind::Xxmi])
+}
+
+fn seed_packages(data_root: &Path, packages: &[PackageKind]) -> Result<usize> {
     let mut source_roots = vec![data_root.join("Packages")];
     if let Some(exe_parent) = std::env::current_exe()
         .ok()
@@ -305,7 +387,7 @@ pub fn seed_bundled_packages(data_root: &Path) -> Result<usize> {
     }
 
     let mut seeded = 0;
-    for package in [PackageKind::Srmi, PackageKind::Xxmi, PackageKind::Gimi] {
+    for &package in packages {
         if package_status(data_root, package).ready {
             continue;
         }
@@ -324,25 +406,10 @@ pub fn seed_bundled_packages(data_root: &Path) -> Result<usize> {
             continue;
         };
 
-        let package_parent = data_root.join("Packages");
-        std::fs::create_dir_all(&package_parent)?;
-        let temp = package_parent.join(format!(
-            ".{}-bundled-{}",
-            package.name(),
-            uuid::Uuid::new_v4()
-        ));
-        if temp.exists() {
-            std::fs::remove_dir_all(&temp)?;
-        }
-        let result = (|| -> Result<()> {
-            copy_directory_contents(&source, &temp, &[])?;
-            verify_package_layout(&temp, package)?;
-            replace_managed_directory(&temp, &target)
-        })();
-        if result.is_err() && temp.exists() {
-            let _ = std::fs::remove_dir_all(&temp);
-        }
-        result?;
+        let temp = package_staging(data_root, package)?;
+        copy_directory_contents(&source, temp.path(), &[])?;
+        verify_package_layout(temp.path(), package)?;
+        replace_managed_directory(temp.path(), &target)?;
         seeded += 1;
     }
     Ok(seeded)
@@ -442,7 +509,9 @@ async fn fetch_latest_package_release(
         .build()
         .map_err(|e| LiquiModError::Io(std::io::Error::other(e.to_string())))?;
     let request_url = github_api_url(owner, repo, mirror_url);
-    let mut request = client.get(&request_url);
+    let mut request = client
+        .get(&request_url)
+        .header(reqwest::header::ACCEPT, "application/vnd.github+json");
     if let Some(header) = github_authorization_header(&request_url, github_token) {
         request = request.header("Authorization", header);
     }
@@ -452,8 +521,20 @@ async fn fetch_latest_package_release(
         )))
     })?;
     if !response.status().is_success() {
+        let limited = response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS
+            || response
+                .headers()
+                .get("x-ratelimit-remaining")
+                .is_some_and(|v| v == "0");
+        let hint = if limited {
+            "，已达到 GitHub 请求上限，请稍后重新检查。"
+        } else if response.status() == reqwest::StatusCode::FORBIDDEN {
+            "，访问被拒绝。请检查网络和连接设置。"
+        } else {
+            ""
+        };
         return Err(LiquiModError::Io(std::io::Error::other(format!(
-            "{package} GitHub API 返回状态码：{}",
+            "{package} GitHub API 返回状态码：{}{hint}",
             response.status()
         ))));
     }
@@ -463,6 +544,14 @@ async fn fetch_latest_package_release(
         )))
     })?;
     let tag_name = json["tag_name"].as_str().unwrap_or_default().to_string();
+    if !crate::paths::is_valid_segment(&tag_name)
+        || tag_name.len() > 96
+        || !tag_name
+            .bytes()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'.' | b'-' | b'_' | b'+'))
+    {
+        return Err(std::io::Error::other("上游版本号无效，请重新检查组件更新。").into());
+    }
     let version = tag_name.trim_start_matches('v');
     let asset_name = format!("{asset_prefix}{version}.zip");
     let Some(assets) = json["assets"].as_array() else {
@@ -484,6 +573,19 @@ async fn fetch_latest_package_release(
         .find(|asset| asset["name"].as_str() == Some("Manifest.json"))
         .and_then(|asset| asset["browser_download_url"].as_str())
         .map(str::to_string);
+    let base = format!("https://github.com/{owner}/{repo}/releases/download/{tag_name}/");
+    if !download_url
+        .as_deref()
+        .is_some_and(|url| url.eq_ignore_ascii_case(&format!("{base}{asset_name}")))
+        || manifest_url
+            .as_deref()
+            .is_some_and(|url| !url.eq_ignore_ascii_case(&format!("{base}Manifest.json")))
+    {
+        return Err(std::io::Error::other(format!(
+            "{package} 下载地址与上游发布仓库或版本不匹配。"
+        ))
+        .into());
+    }
     Ok(MigotoReleaseInfo {
         tag_name,
         name: json["name"].as_str().unwrap_or_default().to_string(),
@@ -538,52 +640,31 @@ fn verify_package_signature(
     verify_official_signature_with_key(package.public_key(), signature, data)
 }
 
-/// 获取 SRMI 最新的 Release 版本信息（支持 GitHub 直连、代理及国内镜像加速）
 pub async fn check_latest_srmi_release(
     github_token: Option<&str>,
     mirror_url: Option<&str>,
 ) -> Result<MigotoReleaseInfo> {
-    fetch_latest_package_release(
-        "SRMI",
-        "SpectrumQT",
-        "SRMI-Package",
-        "SRMI-TEST-PACKAGE-v",
-        github_token,
-        mirror_url,
-    )
-    .await
+    PackageKind::Srmi
+        .check_latest(github_token, mirror_url)
+        .await
 }
 
-/// 获取 GIMI 原神核心套件的最新官方 Release。
 pub async fn check_latest_gimi_release(
     github_token: Option<&str>,
     mirror_url: Option<&str>,
 ) -> Result<MigotoReleaseInfo> {
-    fetch_latest_package_release(
-        "GIMI",
-        "SilentNightSound",
-        "GIMI-Package",
-        "GIMI-PACKAGE-v",
-        github_token,
-        mirror_url,
-    )
-    .await
+    PackageKind::Gimi
+        .check_latest(github_token, mirror_url)
+        .await
 }
 
-/// 获取 XXMI 注入器套件的最新官方 Release。
 pub async fn check_latest_xxmi_release(
     github_token: Option<&str>,
     mirror_url: Option<&str>,
 ) -> Result<MigotoReleaseInfo> {
-    fetch_latest_package_release(
-        "XXMI",
-        "SpectrumQT",
-        "XXMI-Libs-Package",
-        "XXMI-PACKAGE-v",
-        github_token,
-        mirror_url,
-    )
-    .await
+    PackageKind::Xxmi
+        .check_latest(github_token, mirror_url)
+        .await
 }
 
 /// 流式下载并一键解压安装 3DMigoto Release 套件到目标目录
@@ -992,7 +1073,26 @@ fn verify_package_layout(root: &Path, package: PackageKind) -> Result<()> {
     Ok(())
 }
 
+fn package_staging(data_root: &Path, package: PackageKind) -> Result<tempfile::TempDir> {
+    let parent = data_root.join("Packages");
+    std::fs::create_dir_all(&parent)?;
+    let meta = std::fs::symlink_metadata(&parent)?;
+    if !meta.is_dir() || crate::safe_path::is_link(&meta) {
+        return Err(std::io::Error::other("组件缓存必须是仓库中的普通目录").into());
+    }
+    Ok(tempfile::Builder::new()
+        .prefix(&format!(".{}-tmp-", package.name()))
+        .tempdir_in(parent)?)
+}
+
 fn replace_managed_directory(source: &Path, target: &Path) -> Result<()> {
+    match std::fs::symlink_metadata(target) {
+        Ok(meta) if !meta.is_dir() || crate::safe_path::is_link(&meta) => {
+            return Err(std::io::Error::other("组件目录是文件或链接，已保留原有内容").into());
+        }
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+        _ => {}
+    }
     let backup = target.with_file_name(format!(
         ".{}.old-{}",
         target
@@ -1054,7 +1154,7 @@ fn is_liquimod_placeholder_d3dx_ini(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// 安装已通过官方 ECDSA 校验的 SRMI/XXMI 包到便携式 `Packages` 缓存。
+/// 安装已通过上游 ECDSA 校验的套件到便携式 `Packages` 缓存。
 /// 不触碰 Library、Mods 和外部 Mod 源。
 pub async fn install_official_package(
     release: &MigotoReleaseInfo,
@@ -1062,13 +1162,10 @@ pub async fn install_official_package(
     mirror_url: Option<&str>,
     github_token: Option<&str>,
     progress_tx: Option<tokio::sync::mpsc::Sender<MigotoDownloadProgress>>,
-    before_replace: impl FnOnce() -> std::io::Result<()>,
+    before_replace: impl FnOnce() -> std::io::Result<()> + Send + 'static,
 ) -> Result<()> {
-    let package = match release.package.as_str() {
-        "XXMI" => PackageKind::Xxmi,
-        "GIMI" => PackageKind::Gimi,
-        _ => PackageKind::Srmi,
-    };
+    let package = PackageKind::from_name(&release.package)
+        .ok_or_else(|| std::io::Error::other("未知的运行组件"))?;
     let url = release.download_url.as_deref().ok_or_else(|| {
         LiquiModError::Io(std::io::Error::other("官方 Release 缺少安装包下载地址"))
     })?;
@@ -1092,7 +1189,13 @@ pub async fn install_official_package(
             })
             .await;
     }
-    verify_package_signature(package, release.signature.as_deref(), &data)?;
+    let signature = release.signature.clone();
+    let data = tokio::task::spawn_blocking(move || -> Result<_> {
+        verify_package_signature(package, signature.as_deref(), &data)?;
+        Ok(data)
+    })
+    .await
+    .map_err(std::io::Error::other)??;
 
     if let Some(tx) = &progress_tx {
         let _ = tx
@@ -1106,9 +1209,6 @@ pub async fn install_official_package(
             .await;
     }
 
-    let package_parent = data_root.join("Packages");
-    std::fs::create_dir_all(&package_parent)?;
-    let temp = package_parent.join(format!(".{}-tmp-{}", package.name(), uuid::Uuid::new_v4()));
     let manifest_data = if let Some(manifest_url) = release.manifest_url.as_deref() {
         Some(
             download_package_bytes(
@@ -1124,9 +1224,13 @@ pub async fn install_official_package(
     } else {
         None
     };
-    std::fs::create_dir(&temp)?;
-    let result = (|| -> Result<()> {
-        extract_migoto_zip_to_dir(&data, &temp)?;
+    let size = data.len() as u64;
+    let data_root = data_root.to_path_buf();
+    let release = release.clone();
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        let staging = package_staging(&data_root, package)?;
+        let temp = staging.path();
+        extract_migoto_zip_to_dir(&data, temp)?;
         if let Some(manifest) = &manifest_data {
             let _: serde_json::Value = serde_json::from_slice(manifest).map_err(|e| {
                 LiquiModError::Io(std::io::Error::other(format!(
@@ -1136,12 +1240,11 @@ pub async fn install_official_package(
                 )))
             })?;
             std::fs::write(temp.join("Manifest.json"), manifest)?;
-        } else if matches!(package, PackageKind::Srmi | PackageKind::Gimi) {
-            let default_asset = match package {
-                PackageKind::Gimi => "GIMI-PACKAGE.zip",
-                _ => "SRMI-PACKAGE.zip",
-            };
-            let asset_name = release.asset_name.as_deref().unwrap_or(default_asset);
+        } else if package != PackageKind::Xxmi {
+            let asset_name = release
+                .asset_name
+                .as_deref()
+                .ok_or_else(|| std::io::Error::other("游戏核心缺少压缩包名称"))?;
             let manifest = serde_json::json!({
                 "version": release.tag_name.trim_start_matches('v'),
                 "signatures": { asset_name: release.signature.clone().unwrap_or_default() }
@@ -1152,23 +1255,20 @@ pub async fn install_official_package(
                     .map_err(|e| LiquiModError::Io(std::io::Error::other(e.to_string())))?,
             )?;
         }
-        verify_package_layout(&temp, package)?;
+        verify_package_layout(temp, package)?;
         before_replace()?;
-        replace_managed_directory(&temp, &package_dir(data_root, package))?;
-        Ok(())
-    })();
-    if result.is_err() && temp.exists() {
-        let _ = std::fs::remove_dir_all(&temp);
-    }
-    result?;
+        replace_managed_directory(temp, &package_dir(&data_root, package))
+    })
+    .await
+    .map_err(std::io::Error::other)??;
 
     if let Some(tx) = &progress_tx {
         let _ = tx
             .send(MigotoDownloadProgress {
                 stage: "completed".to_string(),
                 percent: 100.0,
-                downloaded_bytes: data.len() as u64,
-                total_bytes: Some(data.len() as u64),
+                downloaded_bytes: size,
+                total_bytes: Some(size),
                 message: format!("{} 官方套件已安装并完成签名校验", package.name()),
             })
             .await;
@@ -1230,11 +1330,7 @@ pub fn prepare_managed_runtime_for(
     delay_ms: u64,
     game: &dyn crate::games::Game,
 ) -> Result<RuntimePaths> {
-    let core_package = if game.core_package_name().eq_ignore_ascii_case("GIMI") {
-        PackageKind::Gimi
-    } else {
-        PackageKind::Srmi
-    };
+    let core_package = PackageKind::game_core(game.core_package_name())?;
     let core_name = game.core_package_name();
     let core = package_status(data_root, core_package);
     let xxmi = package_status(data_root, PackageKind::Xxmi);
@@ -1286,11 +1382,8 @@ pub fn prepare_managed_runtime_for(
     if package_nvapi.is_file() {
         std::fs::copy(package_nvapi, &paths.nvapi_dll)?;
     }
-    let target_name = game_exe
-        .file_name()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| game_exe.to_path_buf());
-    crate::d3d::update_d3dx_ini_target(&paths.d3dx_ini, &target_name)?;
+    let target_name = crate::discovery::game_process_name(game_exe)?;
+    crate::d3d::update_d3dx_ini_target(&paths.d3dx_ini, Path::new(target_name))?;
     crate::d3d::ensure_xxmi_loader_name(&paths.d3dx_ini)?;
     crate::d3d::update_d3dx_ini_initialization_delay(&paths.d3dx_ini, delay_ms)?;
     crate::d3d::update_d3dx_ini_mode(&paths.d3dx_ini, mode)?;
@@ -1310,6 +1403,63 @@ fn format_bytes(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn game_packages_and_workspaces_are_scoped_to_the_game() {
+        let temp = tempfile::tempdir().unwrap();
+        for id in ["hsr", "genshin", "zzz", "wuwa"] {
+            let game = crate::games::adapter(id);
+            let core = PackageKind::game_core(game.core_package_name()).unwrap();
+            let root = temp.path().join(id);
+            let workspace = runtime_paths(&root).runtime_root;
+            let ini = init_migoto_workspace_for(&workspace, core.name()).unwrap();
+            let content = std::fs::read_to_string(&ini).unwrap();
+            assert!(content
+                .to_ascii_lowercase()
+                .contains(&game.default_target_hint().to_ascii_lowercase()));
+            assert!(content.contains(game.core_include()));
+            std::fs::write(&ini, "; custom").unwrap();
+            init_migoto_workspace_for(&workspace, core.name()).unwrap();
+            assert_eq!(std::fs::read_to_string(ini).unwrap(), "; custom");
+
+            let statuses = package_statuses_for(&root, core.name());
+            assert_eq!(statuses.len(), 2);
+            assert_eq!(statuses[0].package, core);
+            assert_eq!(statuses[1].package, PackageKind::Xxmi);
+            assert!(!statuses[0].ready);
+            assert!(statuses[0]
+                .missing_files
+                .iter()
+                .any(|f| f == game.core_include()));
+            let failure = prepare_managed_runtime_for(
+                &root,
+                Path::new(game.default_target_hint()),
+                crate::d3d::MigotoWorkMode::Play,
+                0,
+                game,
+            )
+            .unwrap_err();
+            assert!(failure.to_string().contains(game.core_package_name()));
+            assert!(!runtime_paths(&root).d3d11_dll.exists());
+        }
+        for invalid in ["XXMI", "unknown", ""] {
+            let root = temp.path().join("invalid");
+            assert!(package_statuses_for(&root, invalid).is_empty());
+            assert!(init_migoto_workspace_for(&root, invalid).is_err());
+            assert!(seed_bundled_packages_for(&root, invalid).is_err());
+            assert!(!root.exists());
+        }
+    }
+
+    #[test]
+    fn installing_a_package_preserves_unrelated_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let stage = package_staging(temp.path(), PackageKind::Zzmi).unwrap();
+        let target = package_dir(temp.path(), PackageKind::Zzmi);
+        std::fs::write(&target, "user file").unwrap();
+        assert!(replace_managed_directory(stage.path(), &target).is_err());
+        assert_eq!(std::fs::read_to_string(target).unwrap(), "user file");
+    }
 
     #[test]
     fn test_init_migoto_workspace() {

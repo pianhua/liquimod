@@ -60,6 +60,7 @@ pub async fn launch_game(
         }
         // 普通权限 UI 先准备并同步托管运行时；提权 helper 只从钉扎 data-root
         // 解析运行时路径并执行 Hook 生命周期，不再在 helper 中接受任意 DLL 路径。
+        liquimod_core::discovery::validate_game_entry(&game_path, &game_id)?;
         let game = games::adapter(&game_id);
         liquimod_core::migoto_sync::prepare_managed_runtime_for(
             &data_root, &game_path, work_mode, delay_ms, game,
@@ -109,39 +110,60 @@ pub async fn launch_game(
 }
 
 #[tauri::command]
-pub fn launch_game_native(
-    state: tauri::State<AppState>,
+pub async fn launch_game_native(
+    state: tauri::State<'_, AppState>,
 ) -> Result<liquimod_core::launcher::LaunchResult, String> {
     let _launch_guard = LaunchExclusiveGuard::acquire(state.inner(), "原版启动游戏")?;
-    let game_exe = runtime_config(&state)?.game_exe.clone();
-    let Some(game_path) = game_exe else {
-        return Err("未配置游戏主程序路径，请在设置中配置或点击自动探测".to_string());
+    ensure_game_stopped(&state, "原版启动游戏")?;
+    let (game_id, game_path, process_names) = {
+        let config = runtime_config(&state)?;
+        let game_path = config
+            .game_exe
+            .clone()
+            .ok_or_else(|| "未配置游戏主程序，请在设置中选择或自动探测。".to_string())?;
+        (
+            config.active_game.clone(),
+            game_path,
+            configured_game_process_names(&config),
+        )
     };
-    liquimod_core::launcher::launch_native_game(&game_path).map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        liquimod_core::discovery::validate_game_entry(&game_path, &game_id)?;
+        let refs = process_names.iter().map(String::as_str).collect::<Vec<_>>();
+        if is_game_running(&refs) {
+            return Err("检测到游戏已运行，请勿重复启动。".to_owned());
+        }
+        liquimod_core::launcher::launch_native_game(&game_path).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("原版启动任务失败：{e}"))?
 }
 
 #[tauri::command]
-pub fn launch_official_launcher(
-    state: tauri::State<AppState>,
+pub async fn launch_official_launcher(
+    state: tauri::State<'_, AppState>,
 ) -> Result<liquimod_core::launcher::LaunchResult, String> {
     let _launch_guard = LaunchExclusiveGuard::acquire(state.inner(), "打开官方启动器")?;
     let (game_exe, game_id) = {
         let config = runtime_config(&state)?;
         (config.game_exe.clone(), config.active_game.clone())
     };
-
-    let launcher_path = game_exe
-        .as_deref()
-        .and_then(liquimod_core::discovery::find_launcher_from_game_exe)
-        .or_else(|| liquimod_core::discovery::auto_detect_official_launcher_for(&game_id));
-
-    let Some(launcher) = launcher_path else {
-        return Err(
-            "未能在系统常见位置或游戏目录中找到官方启动器 (launcher.exe / HYP.exe)".to_string(),
-        );
-    };
-
-    liquimod_core::launcher::launch_official_launcher(&launcher).map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let launcher = game_exe
+            .as_deref()
+            .filter(|p| liquimod_core::discovery::validate_game_entry(p, &game_id).is_ok())
+            .and_then(liquimod_core::discovery::find_launcher_from_game_exe)
+            .or_else(|| liquimod_core::discovery::auto_detect_official_launcher_for(&game_id))
+            .ok_or_else(|| {
+                format!(
+                    "未找到《{}》的官方启动器，请核对游戏目录。",
+                    games::adapter(&game_id).display_name()
+                )
+            })?;
+        liquimod_core::launcher::launch_official_launcher(&launcher).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("打开官方启动器失败：{e}"))?
 }
 
 #[tauri::command]
@@ -151,11 +173,20 @@ pub async fn trigger_refresh_game(state: tauri::State<'_, AppState>) -> Result<(
         let config = runtime_config(&state)?;
         let pin = current_launch_pin(&config)?;
         let fallback = games::adapter(&config.active_game).default_target_hint();
-        (
-            configured_game_process_names(&config),
-            pin,
-            fallback.to_string(),
-        )
+        let names = if config.active_game == "wuwa" {
+            if pin
+                .game_exe
+                .as_deref()
+                .and_then(liquimod_core::discovery::wuwa_client_path)
+                .is_none()
+            {
+                return Err("请先选择鸣潮游戏程序以核对热重载目标。".to_owned());
+            }
+            vec![liquimod_core::discovery::WUWA_CLIENT.to_owned()]
+        } else {
+            configured_game_process_names(&config)
+        };
+        (names, pin, fallback.to_string())
     };
     if state
         .launch_in_progress

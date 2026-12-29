@@ -336,8 +336,21 @@ fn init_tracing() -> Option<tracing_appender::non_blocking::WorkerGuard> {
     Some(guard)
 }
 
+/// 鸣潮的客户端文件名被多款 UE 游戏复用。只允许当前档案配置的确切客户端接收热重载。
+fn matches_refresh_path(name: &str, candidate: Option<&Path>, game: Option<&Path>) -> bool {
+    use liquimod_core::discovery::{wuwa_client_path, WUWA_CLIENT};
+    let client = game.and_then(wuwa_client_path);
+    if !name.eq_ignore_ascii_case(WUWA_CLIENT) {
+        return client.is_none();
+    }
+    client
+        .and_then(|p| p.canonicalize().ok())
+        .zip(candidate.and_then(|p| p.canonicalize().ok()))
+        .is_some_and(|(wanted, actual)| wanted == actual)
+}
+
 #[cfg(windows)]
-fn send_f10(process_name: &str) -> bool {
+fn send_f10(process_name: &str, game: Option<&Path>) -> bool {
     use sysinfo::{ProcessesToUpdate, System};
     use windows::core::BOOL;
     use windows::Win32::Foundation::{HWND, LPARAM};
@@ -372,7 +385,10 @@ fn send_f10(process_name: &str) -> bool {
     let pids: Vec<u32> = system
         .processes()
         .iter()
-        .filter(|(_, process)| process.name().eq_ignore_ascii_case(process_name))
+        .filter(|(_, process)| {
+            process.name().eq_ignore_ascii_case(process_name)
+                && matches_refresh_path(process_name, process.exe(), game)
+        })
         .map(|(pid, _)| pid.as_u32())
         .collect();
     log_event(format!("matched pids={pids:?}"));
@@ -432,7 +448,7 @@ fn send_f10(process_name: &str) -> bool {
 }
 
 #[cfg(not(windows))]
-fn send_f10(_process_name: &str) -> bool {
+fn send_f10(_process_name: &str, _game: Option<&Path>) -> bool {
     false
 }
 
@@ -589,29 +605,33 @@ fn serve_authenticated(pin: &LaunchPin, handle: windows::Win32::Foundation::HAND
     }
     let pinned_game = pin.game_exe.clone();
     let pinned_root = pin.data_root.clone();
-    serve_with_launch(file, write, send_f10, move |request, stage| {
-        let game = validate_launch_request(request, pin).map_err(str::to_string)?;
-        let Some(data_root) = pinned_root.as_deref() else {
-            return Err("未钉扎数据根目录".to_string());
-        };
-        let paths = runtime_paths(data_root);
-        let process_name = game
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("StarRail.exe")
-            .to_string();
-        let options = GameLaunchOptions {
-            game_exe: pinned_game.clone().unwrap_or(game),
-            migoto_dir: paths.runtime_root,
-            injector_dll: paths.injector_dll,
-            process_name,
-            work_mode: liquimod_core::d3d::MigotoWorkMode::Play,
-            delay_ms: 0,
-            sync_d3dx_ini: false,
-        };
-        liquimod_core::launcher::launch_with_mod_progress(&options, stage)
-            .map_err(|error| error.to_string())
-    });
+    let refresh_game = pin.game_exe.as_deref();
+    serve_with_launch(
+        file,
+        write,
+        |name| send_f10(name, refresh_game),
+        move |request, stage| {
+            let game = validate_launch_request(request, pin).map_err(str::to_string)?;
+            let Some(data_root) = pinned_root.as_deref() else {
+                return Err("未钉扎数据根目录".to_string());
+            };
+            let paths = runtime_paths(data_root);
+            let process_name = liquimod_core::discovery::game_process_name(&game)
+                .map_err(|e| e.to_string())?
+                .to_owned();
+            let options = GameLaunchOptions {
+                game_exe: pinned_game.clone().unwrap_or(game),
+                migoto_dir: paths.runtime_root,
+                injector_dll: paths.injector_dll,
+                process_name,
+                work_mode: liquimod_core::d3d::MigotoWorkMode::Play,
+                delay_ms: 0,
+                sync_d3dx_ini: false,
+            };
+            liquimod_core::launcher::launch_with_mod_progress(&options, stage)
+                .map_err(|error| error.to_string())
+        },
+    );
 }
 
 #[cfg(windows)]
@@ -679,6 +699,29 @@ fn main() {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wuwa_refresh_checks_the_configured_directory_even_for_identical_names() {
+        use liquimod_core::discovery::{wuwa_client_path, WUWA_CLIENT};
+        let temp = tempfile::tempdir().unwrap();
+        let exe = temp.path().join("game/Wuthering Waves.exe");
+        let wanted = wuwa_client_path(&exe).unwrap();
+        let other = temp.path().join(WUWA_CLIENT);
+        std::fs::create_dir_all(wanted.parent().unwrap()).unwrap();
+        for p in [&exe, &wanted, &other] {
+            std::fs::write(p, b"fixture").unwrap();
+        }
+        assert!(matches_refresh_path(WUWA_CLIENT, Some(&wanted), Some(&exe)));
+        assert!(!matches_refresh_path(WUWA_CLIENT, Some(&other), Some(&exe)));
+        assert!(!matches_refresh_path(WUWA_CLIENT, Some(&wanted), None));
+        assert!(!matches_refresh_path(WUWA_CLIENT, None, Some(&exe)));
+        assert!(!matches_refresh_path(
+            "Wuthering Waves.exe",
+            Some(&exe),
+            Some(&exe)
+        ));
+        assert!(matches_refresh_path("StarRail.exe", None, None));
+    }
 
     #[test]
     fn each_batch_with_one_triggers_once_and_eof_stops() {

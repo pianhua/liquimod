@@ -470,7 +470,9 @@ pub async fn get_settings_status(
         Ok(SettingsStatusDto {
             game_id: config.active_game.clone(),
             library_root: config.library_root.display().to_string(),
-            game_path_available: config.game_exe.as_ref().is_some_and(|path| path.is_file()),
+            game_path_available: config.game_exe.as_deref().is_some_and(|path| {
+                liquimod_core::discovery::validate_game_entry(path, &config.active_game).is_ok()
+            }),
             junction_supported,
             environment,
             deployment,
@@ -616,90 +618,98 @@ pub struct AssetUpdateCheckResultDto {
     pub local_version: Option<String>,
 }
 
+fn asset_context(state: &AppState, requested: Option<&str>) -> Result<(String, PathBuf), String> {
+    let config = runtime_config(state)?;
+    let id = &config.active_game;
+    let key = games::adapter(id).asset_key();
+    if requested
+        .is_some_and(|name| !name.eq_ignore_ascii_case(key) && !name.eq_ignore_ascii_case(id))
+    {
+        return Err("游戏已切换，请重新打开图鉴。".to_owned());
+    }
+    Ok((id.clone(), config.data_root().join("GameAssets")))
+}
+
+async fn check_asset_root(root: &Path, key: &str) -> Result<(), String> {
+    for path in [root.to_owned(), root.join(key)] {
+        match tokio::fs::symlink_metadata(path).await {
+            Ok(meta) if meta.is_dir() && !liquimod_core::safe_path::is_link(&meta) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            _ => return Err("图鉴缓存路径不可用，请检查数据仓库目录。".to_owned()),
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn get_local_asset_version(
     state: tauri::State<'_, AppState>,
 ) -> Result<Option<String>, String> {
-    let (game_id, asset_root) = {
-        let config = runtime_config(&state)?;
-        (
-            config.active_game.clone(),
-            config.data_root().join("GameAssets"),
-        )
-    };
-    liquimod_core::games::set_asset_root_for(&game_id, asset_root.clone());
-    let service = liquimod_core::assets_sync::AssetSyncService::with_root(asset_root);
-    Ok(service.get_local_version().await)
+    let (id, root) = asset_context(&state, None)?;
+    let key = games::adapter(&id).asset_key();
+    check_asset_root(&root, key).await?;
+    let service = liquimod_core::assets_sync::AssetSyncService::with_root(root);
+    Ok(service.local_version_for(key).await)
 }
 
 #[tauri::command]
 pub async fn check_game_assets_update(
     state: tauri::State<'_, AppState>,
-    _game: Option<String>,
+    game: Option<String>,
 ) -> Result<AssetUpdateCheckResultDto, String> {
-    let (game_id, asset_root) = {
-        let config = runtime_config(&state)?;
-        (
-            config.active_game.clone(),
-            config.data_root().join("GameAssets"),
-        )
-    };
-    liquimod_core::games::set_asset_root_for(&game_id, asset_root.clone());
-    let service = liquimod_core::assets_sync::AssetSyncService::with_root(asset_root);
-    let local = service.get_local_version().await;
-    let asset_key = games::adapter(&game_id).asset_key();
-    match service.check_for_updates(Some(asset_key)).await {
-        Ok(remote_opt) => {
-            let has_update = remote_opt.is_some();
-            Ok(AssetUpdateCheckResultDto {
-                has_update,
-                remote_version: remote_opt,
-                local_version: local,
-            })
-        }
-        Err(e) => Err(e),
-    }
+    let (id, root) = asset_context(&state, game.as_deref())?;
+    let key = games::adapter(&id).asset_key();
+    check_asset_root(&root, key).await?;
+    let service = liquimod_core::assets_sync::AssetSyncService::with_root(root);
+    let local = service.local_version_for(key).await;
+    let remote = service.check_for_updates(Some(key)).await?;
+    Ok(AssetUpdateCheckResultDto {
+        has_update: remote.is_some(),
+        remote_version: remote,
+        local_version: local,
+    })
 }
 
 #[tauri::command]
 pub async fn sync_game_assets(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
-    _game: Option<String>,
+    game: Option<String>,
 ) -> Result<liquimod_core::assets_sync::AssetSyncResult, String> {
-    let (game_id, asset_root) = {
-        let config = runtime_config(&state)?;
-        (
-            config.active_game.clone(),
-            config.data_root().join("GameAssets"),
-        )
-    };
-    liquimod_core::games::set_asset_root_for(&game_id, asset_root.clone());
-    let service = liquimod_core::assets_sync::AssetSyncService::with_root(asset_root);
+    static SYNC: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _guard = SYNC
+        .try_lock()
+        .map_err(|_| "正在同步图鉴，请等待当前任务完成。")?;
+    let (id, root) = asset_context(&state, game.as_deref())?;
+    let key = games::adapter(&id).asset_key();
+    check_asset_root(&root, key).await?;
+    let service = liquimod_core::assets_sync::AssetSyncService::with_root(root.clone());
     let (tx, mut rx) = tokio::sync::mpsc::channel(32);
-
     let app_clone = app.clone();
     let forward_task = tokio::spawn(async move {
         while let Some(progress) = rx.recv().await {
             let _ = app_clone.emit("asset-sync-progress", progress);
         }
     });
-
-    let asset_key = games::adapter(&game_id).asset_key();
-    let result = service.sync(Some(asset_key), Some(tx)).await;
+    let result = service.sync(Some(key), Some(tx)).await;
     let _ = forward_task.await;
-
-    match result {
-        Ok(res) => {
-            games::adapter(&game_id).reload();
-            let _ = app.emit(
-                "game-assets-updated",
-                serde_json::json!({ "game": game_id }),
-            );
-            Ok(res)
+    let result = result?;
+    // 网络请求期间用户可能已离开设置页、迁移仓库或切换游戏。只刷新仍在使用的图鉴。
+    let config = std::sync::Arc::clone(&state.config);
+    let changed = tauri::async_runtime::spawn_blocking(move || {
+        let cfg = lock_mutex(&config, "config")?;
+        if cfg.active_game != id || cfg.data_root().join("GameAssets") != root {
+            return Ok::<_, String>(None);
         }
-        Err(e) => Err(e),
+        games::adapter(&id).reload();
+        Ok(Some(id))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    if let Some(id) = changed {
+        let _ = app.emit("game-assets-updated", serde_json::json!({ "game": id }));
     }
+    Ok(result)
 }
 
 #[tauri::command]
@@ -709,25 +719,33 @@ pub async fn get_character_image_data(
     filename: String,
     kind: Option<String>,
 ) -> Result<Option<String>, String> {
-    let raw_game = game.as_deref().unwrap_or("Honkai");
     // 安全防御 (LM-P1-003): 游戏目录白名单校验
-    let game_name = match raw_game.to_lowercase().as_str() {
-        "honkai" | "hsr" => "Honkai",
-        "genshin" => "Genshin",
-        "zenless" | "zzz" => "Zenless",
-        _ => return Ok(None),
+    let Ok((id, root)) = asset_context(&state, game.as_deref()) else {
+        return Ok(None);
     };
-
+    let game_name = games::adapter(&id).asset_key();
     // 安全防御: 净化文件名相对路径，严禁 .. 逃逸
+    if !Path::new(&filename)
+        .extension()
+        .and_then(|v| v.to_str())
+        .is_some_and(|v| {
+            matches!(
+                v.to_ascii_lowercase().as_str(),
+                "webp" | "png" | "jpg" | "jpeg" | "gif"
+            )
+        })
+    {
+        return Ok(None);
+    }
     let Ok(safe_file) = liquimod_core::safe_path::sanitize_relative_path(Path::new(&filename))
     else {
         return Ok(None);
     };
 
-    let asset_root = lock_mutex(&state.config, "config")?
-        .data_root()
-        .join("GameAssets")
-        .join(game_name);
+    if check_asset_root(&root, game_name).await.is_err() {
+        return Ok(None);
+    }
+    let asset_root = root.join(game_name);
 
     // 尝试多个可能路径（支持角色/武器与大小写子目录）
     let kind_dir_candidates: &[&str] = if kind
@@ -748,14 +766,21 @@ pub async fn get_character_image_data(
     candidates.push(asset_root.join("images").join(&safe_file));
     candidates.push(asset_root.join(&safe_file));
 
+    let Ok(base) = tokio::fs::canonicalize(&asset_root).await else {
+        return Ok(None);
+    };
     for path in &candidates {
-        if path.is_file() {
-            if let Ok(meta) = tokio::fs::metadata(path).await {
-                if meta.len() > 15 * 1024 * 1024 {
-                    continue;
-                }
+        let Ok(file) = tokio::fs::canonicalize(path).await else {
+            continue;
+        };
+        if file.starts_with(&base) {
+            let Ok(meta) = tokio::fs::metadata(&file).await else {
+                continue;
+            };
+            if !meta.is_file() || meta.len() > 15 * 1024 * 1024 {
+                continue;
             }
-            if let Ok(bytes) = tokio::fs::read(path).await {
+            if let Ok(bytes) = tokio::fs::read(&file).await {
                 use base64::Engine;
                 let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
                 let mime = if filename.to_lowercase().ends_with(".webp") {

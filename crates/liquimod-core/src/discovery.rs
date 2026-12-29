@@ -1,27 +1,83 @@
-//! 游戏安装路径与执行体智能嗅探模块（支持崩坏：星穹铁道、原神，涵盖国服、国际服与 HoYoPlay）
+//! 按游戏识别启动入口。鸣潮的入口和实际客户端是不同的可执行文件。
 
 use std::path::{Component, Path, PathBuf};
 
-use crate::games;
+pub const WUWA_CLIENT: &str = "Client-Win64-Shipping.exe";
+
+/// 只从已选的游戏入口解析固定的客户端，不能由前端传入额外进程名或参数。
+pub fn wuwa_client_path(path: &Path) -> Option<PathBuf> {
+    let name = path.file_name()?.to_str()?;
+    game_exe_names("wuwa")
+        .iter()
+        .any(|n| name.eq_ignore_ascii_case(n))
+        .then(|| {
+            path.with_file_name("Client")
+                .join("Binaries")
+                .join("Win64")
+                .join(WUWA_CLIENT)
+        })
+}
+
+/// 同名 UE 客户端可能属于其他游戏。如果能读取进程路径，必须同时匹配鸣潮目录结构。
+pub fn is_wuwa_client(path: &Path) -> bool {
+    let Some(base) = path.ancestors().nth(4) else {
+        return false;
+    };
+    let Some(relative) = path.strip_prefix(base).ok().and_then(Path::to_str) else {
+        return false;
+    };
+    relative
+        .replace('\\', "/")
+        .eq_ignore_ascii_case("Client/Binaries/Win64/Client-Win64-Shipping.exe")
+        && game_exe_names("wuwa")
+            .iter()
+            .any(|name| base.join(name).is_file())
+}
+
+pub fn game_process_name(path: &Path) -> std::io::Result<&str> {
+    if let Some(client) = wuwa_client_path(path) {
+        if !client.is_file() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "鸣潮安装目录不完整，缺少 Client/Binaries/Win64 下的游戏客户端",
+            ));
+        }
+        return Ok(WUWA_CLIENT);
+    }
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| std::io::Error::other("游戏程序文件名无效"))
+}
 
 fn game_exe_names(game_id: &str) -> &'static [&'static str] {
     match game_id {
         "genshin" => &["GenshinImpact.exe", "YuanShen.exe"],
-        _ => &["StarRail.exe"],
+        "hsr" => &["StarRail.exe"],
+        "zzz" => &["ZenlessZoneZero.exe"],
+        "wuwa" => &["Wuthering Waves.exe", "WutheringWaves.exe"],
+        _ => &[],
     }
 }
 
 fn game_data_tokens(game_id: &str) -> &'static [&'static str] {
     match game_id {
         "genshin" => &["GenshinImpact_Data", "YuanShen_Data"],
-        _ => &["StarRail_Data"],
+        "hsr" => &["StarRail_Data"],
+        "zzz" => &["ZenlessZoneZero_Data"],
+        _ => &[],
     }
 }
 
 fn log_profile_dirs(game_id: &str) -> &'static [&'static str] {
     match game_id {
         "genshin" => &["miHoYo/原神", "miHoYo/Genshin Impact"],
-        _ => &["miHoYo/崩坏：星穹铁道", "Cognosphere/Star Rail"],
+        "hsr" => &["miHoYo/崩坏：星穹铁道", "Cognosphere/Star Rail"],
+        "zzz" => &[
+            "miHoYo/绝区零",
+            "miHoYo/ZenlessZoneZero",
+            "Cognosphere/ZenlessZoneZero",
+        ],
+        _ => &[],
     }
 }
 
@@ -36,7 +92,19 @@ fn registry_keys(game_id: &str) -> &'static [&'static str] {
             r"HKCU\SOFTWARE\miHoYo\原神",
             r"HKCU\SOFTWARE\Cognosphere\Genshin Impact",
         ],
-        _ => &[
+        "zzz" => &[
+            r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Zenless Zone Zero",
+            r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\绝区零",
+            r"HKCU\SOFTWARE\miHoYo\绝区零",
+            r"HKCU\SOFTWARE\Cognosphere\ZenlessZoneZero",
+        ],
+        "wuwa" => &[
+            r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Wuthering Waves",
+            r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\鸣潮",
+            r"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Wuthering Waves",
+            r"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\鸣潮",
+        ],
+        "hsr" => &[
             r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\崩坏：星穹铁道",
             r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Star Rail",
             r"HKCU\SOFTWARE\miHoYo\崩坏：星穹铁道",
@@ -44,6 +112,7 @@ fn registry_keys(game_id: &str) -> &'static [&'static str] {
             r"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\崩坏：星穹铁道",
             r"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Star Rail",
         ],
+        _ => &[],
     }
 }
 
@@ -58,7 +127,21 @@ fn registry_relative_dirs(game_id: &str) -> &'static [&'static str] {
             "games/Genshin Impact Game",
             "Genshin Impact/Genshin Impact Game",
         ],
-        _ => &[
+        "zzz" => &[
+            "",
+            "ZenlessZoneZero Game",
+            "games/ZenlessZoneZero Game",
+            "Zenless Zone Zero Game",
+            "games/Zenless Zone Zero Game",
+        ],
+        "wuwa" => &[
+            "",
+            "Wuthering Waves Game",
+            "Wuthering Waves",
+            "WutheringWaves",
+            "Game",
+        ],
+        "hsr" => &[
             "",
             "Game",
             "Games",
@@ -66,14 +149,15 @@ fn registry_relative_dirs(game_id: &str) -> &'static [&'static str] {
             "Star Rail/Game",
             "games/Star Rail Game",
         ],
+        _ => &[],
     }
 }
 
 fn common_candidate_dirs(game_id: &str) -> Vec<PathBuf> {
     let drives = ["C", "D", "E", "F"];
     let mut dirs = Vec::new();
-    if game_id == "genshin" {
-        let rels = [
+    let rels: &[&str] = match game_id {
+        "genshin" => &[
             r"Program Files\HoYoPlay\games\Genshin Impact Game",
             r"Program Files (x86)\HoYoPlay\games\Genshin Impact Game",
             r"Program Files\Genshin Impact\Genshin Impact Game",
@@ -82,15 +166,26 @@ fn common_candidate_dirs(game_id: &str) -> Vec<PathBuf> {
             r"Genshin Impact\Genshin Impact Game",
             r"Genshin Impact Game",
             r"Games\Genshin Impact Game",
-        ];
-        for drive in drives {
-            let root = PathBuf::from(format!("{drive}:\\"));
-            for rel in rels {
-                dirs.push(root.join(rel));
-            }
-        }
-    } else {
-        let rels = [
+        ],
+        "zzz" => &[
+            r"Program Files\HoYoPlay\games\ZenlessZoneZero Game",
+            r"Program Files\HoYoPlay\games\Zenless Zone Zero Game",
+            r"Program Files\miHoYo Launcher\games\ZenlessZoneZero Game",
+            r"HoYoPlay\games\ZenlessZoneZero Game",
+            r"miHoYo Launcher\games\ZenlessZoneZero Game",
+            r"ZenlessZoneZero Game",
+            r"Games\ZenlessZoneZero Game",
+        ],
+        "wuwa" => &[
+            r"Wuthering Waves\Wuthering Waves Game",
+            r"Games\Wuthering Waves\Wuthering Waves Game",
+            r"Wuthering Waves Game",
+            r"Games\Wuthering Waves Game",
+            r"Program Files\Wuthering Waves\Wuthering Waves Game",
+            r"Program Files (x86)\Steam\steamapps\common\Wuthering Waves",
+            r"SteamLibrary\steamapps\common\Wuthering Waves",
+        ],
+        "hsr" => &[
             r"Program Files\Star Rail\Game",
             r"Program Files\Star Rail Games",
             r"Program Files\HoYoPlay\games\Star Rail Game",
@@ -98,20 +193,21 @@ fn common_candidate_dirs(game_id: &str) -> Vec<PathBuf> {
             r"Star Rail\Game",
             r"Star Rail Games",
             r"Games\Star Rail Games",
-        ];
-        for drive in drives {
-            let root = PathBuf::from(format!("{drive}:\\"));
-            for rel in rels {
-                dirs.push(root.join(rel));
-            }
+        ],
+        _ => &[],
+    };
+    for drive in drives {
+        let root = PathBuf::from(format!("{drive}:\\"));
+        for rel in rels {
+            dirs.push(root.join(rel));
         }
     }
     dirs
 }
 
-fn launcher_candidate_paths() -> Vec<PathBuf> {
+fn launcher_candidate_paths(game_id: &str) -> Vec<PathBuf> {
     let drives = ["C", "D", "E", "F"];
-    let rels = [
+    let mut rels = vec![
         r"miHoYo Launcher\launcher.exe",
         r"miHoYo Launcher\HYP.exe",
         r"Program Files\miHoYo Launcher\launcher.exe",
@@ -122,16 +218,24 @@ fn launcher_candidate_paths() -> Vec<PathBuf> {
         r"Program Files\HoYoPlay\HYP.exe",
         r"Program Files (x86)\HoYoPlay\launcher.exe",
         r"Program Files (x86)\HoYoPlay\HYP.exe",
-        r"Star Rail\launcher.exe",
-        r"Star Rail Games\launcher.exe",
-        r"Program Files\Star Rail\launcher.exe",
-        r"Genshin Impact\launcher.exe",
-        r"Program Files\Genshin Impact\launcher.exe",
     ];
+    match game_id {
+        "hsr" => rels.extend([
+            r"Star Rail\launcher.exe",
+            r"Star Rail Games\launcher.exe",
+            r"Program Files\Star Rail\launcher.exe",
+        ]),
+        "genshin" => rels.extend([
+            r"Genshin Impact\launcher.exe",
+            r"Program Files\Genshin Impact\launcher.exe",
+        ]),
+        "zzz" => {}
+        _ => return Vec::new(),
+    }
     let mut paths = Vec::new();
     for drive in drives {
         let root = PathBuf::from(format!("{drive}:\\"));
-        for rel in rels {
+        for rel in &rels {
             paths.push(root.join(rel));
         }
     }
@@ -199,6 +303,17 @@ pub fn auto_detect_game_exe_for(game_id: &str) -> Option<PathBuf> {
 /// 根据已知的游戏主程序路径推导并查找官方启动器 (launcher.exe / HYP.exe / HoYoPlay.exe)
 pub fn find_launcher_from_game_exe(game_exe: &Path) -> Option<PathBuf> {
     let game_dir = game_exe.parent()?;
+    if wuwa_client_path(game_exe).is_some() {
+        // 不跨游戏探测，也不要从盘符根目录拾取同名程序。
+        if !is_valid_game_exe_for(game_exe, "wuwa") {
+            return None;
+        }
+        return [game_dir, game_dir.parent()?]
+            .into_iter()
+            .filter(|dir| dir.file_name().is_some())
+            .map(|dir| dir.join("launcher.exe"))
+            .find(|file| file.is_file());
+    }
     let launcher_names = ["launcher.exe", "HYP.exe", "HoYoPlay.exe"];
 
     // 常见结构 1: .../Genshin Impact Game/GenshinImpact.exe -> .../launcher.exe（最多向上 3 层）
@@ -218,14 +333,12 @@ pub fn find_launcher_from_game_exe(game_exe: &Path) -> Option<PathBuf> {
 
     // 常见结构 2: 游戏所在盘符下的启动器目录 (如 D:\miHoYo Launcher\launcher.exe)
     if let Some(root_path) = volume_root(game_dir) {
-        for rel in &[
+        for rel in [
             r"miHoYo Launcher\launcher.exe",
             r"miHoYo Launcher\HYP.exe",
             r"Program Files\miHoYo Launcher\launcher.exe",
             r"HoYoPlay\launcher.exe",
             r"HoYoPlay\HYP.exe",
-            r"Genshin Impact\launcher.exe",
-            r"Star Rail\launcher.exe",
         ] {
             let p = root_path.join(rel);
             if p.is_file() {
@@ -260,6 +373,9 @@ pub fn auto_detect_official_launcher() -> Option<PathBuf> {
 
 /// 按游戏 id 全自动探测官方启动器
 pub fn auto_detect_official_launcher_for(game_id: &str) -> Option<PathBuf> {
+    if !crate::games::supports_runtime(game_id) {
+        return None;
+    }
     // 1. 若能探测到游戏本体则优先推导
     if let Some(launcher) = auto_detect_game_exe_for(game_id)
         .and_then(|game_exe| find_launcher_from_game_exe(&game_exe))
@@ -268,7 +384,9 @@ pub fn auto_detect_official_launcher_for(game_id: &str) -> Option<PathBuf> {
     }
 
     // 2. 常见官方安装路径启发式探测 (包含国服 miHoYo Launcher 与 HoYoPlay)
-    launcher_candidate_paths().into_iter().find(|p| p.is_file())
+    launcher_candidate_paths(game_id)
+        .into_iter()
+        .find(|p| p.is_file())
 }
 
 /// 检查给定路径是否为有效存在的 StarRail.exe
@@ -278,18 +396,40 @@ pub fn is_valid_game_exe(path: &Path) -> bool {
 
 /// 按游戏 id 检查给定路径是否为有效存在的游戏主程序
 pub fn is_valid_game_exe_for(path: &Path, game_id: &str) -> bool {
-    if !path.is_file() {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    if !game_exe_names(game_id)
+        .iter()
+        .any(|n| name.eq_ignore_ascii_case(n))
+        || !path.is_file()
+    {
         return false;
     }
-    let process_names = games::adapter(game_id).process_names();
-    path.file_name()
-        .and_then(|n| n.to_str())
-        .map(|name| {
-            process_names
-                .iter()
-                .any(|expected| name.eq_ignore_ascii_case(expected))
-        })
-        .unwrap_or(false)
+    match game_id {
+        "zzz" => path.with_file_name("ZenlessZoneZero_Data").is_dir(),
+        "wuwa" => wuwa_client_path(path).is_some_and(|client| client.is_file()),
+        _ => true,
+    }
+}
+
+pub fn validate_game_entry(path: &Path, game_id: &str) -> std::result::Result<(), String> {
+    if path.is_absolute()
+        && !path.components().any(|c| c == Component::ParentDir)
+        && is_valid_game_exe_for(path, game_id)
+    {
+        return Ok(());
+    }
+    Err(match game_id {
+        "zzz" => "请选择与 ZenlessZoneZero_Data 同目录的 ZenlessZoneZero.exe",
+        "wuwa" => {
+            "请选择鸣潮安装目录中的 Wuthering Waves.exe，确认 Client/Binaries/Win64 中的客户端完整"
+        }
+        "genshin" => "请选择原神游戏目录中的 YuanShen.exe 或 GenshinImpact.exe",
+        "hsr" => "请选择星穹铁道游戏目录中的 StarRail.exe",
+        _ => "无法识别游戏",
+    }
+    .to_owned())
 }
 
 fn local_low_roots() -> Vec<PathBuf> {
@@ -500,6 +640,58 @@ mod tests {
 
     fn canonical(path: &Path) -> PathBuf {
         path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    }
+
+    #[test]
+    fn detects_zzz_in_logs_and_wuwa_in_install_root_without_cross_game_fallback() {
+        let temp = tempfile::tempdir().unwrap();
+        let zzz = temp.path().join("ZenlessZoneZero Game");
+        let wuwa = temp.path().join("Wuthering Waves Game");
+        let entry = wuwa.join("Wuthering Waves.exe");
+        let client = wuwa_client_path(&entry).unwrap();
+        std::fs::create_dir_all(client.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(&zzz).unwrap();
+        let zen = zzz.join("ZenlessZoneZero.exe");
+        for exe in [&entry, &zen] {
+            std::fs::write(exe, b"fixture").unwrap();
+        }
+        assert!(game_process_name(&entry).is_err());
+        assert!(!is_valid_game_exe_for(&zen, "zzz"));
+        assert!(!is_valid_game_exe_for(&entry, "wuwa"));
+        std::fs::write(&client, b"fixture").unwrap();
+        std::fs::create_dir(zzz.join("ZenlessZoneZero_Data")).unwrap();
+        assert!(is_wuwa_client(&client));
+        assert!(!is_wuwa_client(&temp.path().join(
+            "Unrelated/Client/Binaries/Win64/Client-Win64-Shipping.exe"
+        )));
+        assert_eq!(game_process_name(&entry).unwrap(), WUWA_CLIENT);
+        assert_eq!(game_process_name(&zen).unwrap(), "ZenlessZoneZero.exe");
+        for (id, entry_point) in [("zzz", &zen), ("wuwa", &entry)] {
+            validate_game_entry(entry_point, id).unwrap();
+            assert_eq!(
+                find_exe_in_base(temp.path(), id).as_ref(),
+                Some(entry_point)
+            );
+            assert!(validate_game_entry(&client, id).is_err());
+            for other in ["hsr", "genshin", "zzz", "wuwa", "invalid"] {
+                assert_eq!(is_valid_game_exe_for(entry_point, other), id == other);
+            }
+        }
+        let log = format!(
+            "Setting Plugin DLL path to: {}/ZenlessZoneZero_Data/Plugins",
+            zzz.display()
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            parse_exe_from_log_content_for(&log, "zzz").as_ref(),
+            Some(&zen)
+        );
+        assert!(parse_exe_from_log_content_for(&log, "wuwa").is_none());
+        std::fs::write(temp.path().join("HYP.exe"), b"fixture").unwrap();
+        assert_eq!(find_launcher_from_game_exe(&entry), None);
+        let launcher = temp.path().join("launcher.exe");
+        std::fs::write(&launcher, b"fixture").unwrap();
+        assert_eq!(find_launcher_from_game_exe(&entry), Some(launcher));
     }
 
     #[test]

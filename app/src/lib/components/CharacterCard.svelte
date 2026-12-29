@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { supportsRuntime, type GameId } from "$lib/games";
+  import type { GameId } from "$lib/games";
   import type { CharacterSummary } from "$lib/api";
   import LibraryCardBody from "./LibraryCardBody.svelte";
   import { IconUser } from "./icons";
@@ -8,6 +8,7 @@
 
   let {
     character,
+    textCards = false,
     game = "hsr",
     warnMultipleEnabled = true,
     onclick,
@@ -16,6 +17,7 @@
     ontogglefavorite,
   }: {
     character: CharacterSummary;
+    textCards?: boolean;
     /** 当前游戏：影响立绘目录与元素名解析 */
     game?: GameId;
     warnMultipleEnabled?: boolean;
@@ -44,7 +46,7 @@
     onmenu(e, character);
   }}
 >
-  {#if !supportsRuntime(game)}
+  {#if textCards}
     <button type="button" class="lm-cardbody lm-catalog-entry"
       data-nav-id={"char:" + character.internal_name}
       title={character.display_name + " · " + character.internal_name + " · " + (element?.label ?? "通用")}
@@ -57,7 +59,10 @@
         {/if}
       </span>
       <span class="catalog-label"><b>{character.display_name}</b><small>{character.internal_name}</small></span>
-      <small class:lm-enabled={character.total > 0}>{character.total || "—"}</small>
+      <small class:lm-enabled={character.enabled > 0} class:lm-warning={warnMultipleEnabled && character.enabled > 1}
+        title={`已启用 ${character.enabled} 个，共 ${character.total} 个 Mod`}>
+        {character.total ? character.enabled + " / " + character.total : "—"}
+      </small>
     </button>
   {:else}
     <LibraryCardBody

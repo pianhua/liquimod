@@ -15,20 +15,28 @@
 
 ## 支持范围
 
-| 游戏 | 目录标识 | 默认仓库（相对数据根） | 可用能力 |
-| --- | --- | --- | --- |
-| 崩坏：星穹铁道 | `hsr` | `Library` | 资源管理、部署、启动与手动热重载 |
-| 原神 | `genshin` | `Games/genshin/Library` | 资源管理、部署、启动与手动热重载 |
-| 绝区零 | `zzz` | `Games/zzz/Library` | 角色识别、归档导入、检索、整理、回收与预设清单 |
-| 鸣潮 | `wuwa` | `Games/wuwa/Library` | 角色识别、归档导入、检索、整理、回收与预设清单 |
+| 游戏 | 目录标识 | 默认仓库（相对数据根） | 运行核心 | 游戏主程序 |
+| --- | --- | --- | --- | --- |
+| 崩坏：星穹铁道 | `hsr` | `Library` | SRMI | `StarRail.exe` |
+| 原神 | `genshin` | `Games/genshin/Library` | GIMI | `YuanShen.exe` 或 `GenshinImpact.exe` |
+| 绝区零 | `zzz` | `Games/zzz/Library` | [ZZMI](https://github.com/leotorrez/ZZMI-Package/releases) | `ZenlessZoneZero.exe` |
+| 鸣潮 | `wuwa` | `Games/wuwa/Library` | [WWMI](https://github.com/SpectrumQT/WWMI-Package/releases) | `Wuthering Waves.exe` 或 `WutheringWaves.exe` |
+
+四款游戏均提供资源管理、部署、原版启动、模组启动、官方启动器入口和手动热重载。新接入的两款游戏已核对上游套件、工作区和图鉴，真实游戏中的启动、渲染和热重载效果仍待实机验收。
 
 切换游戏时会切换索引、标签、分组、预设和回收站。每款游戏使用独立目录。已设置自定义位置的仓库沿用原路径。便携版在程序目录的 `config/config.json` 保存配置。
 
-《绝区零》和《鸣潮》仅提供本地资源管理，导入后保持停用，暂未开放启动、运行组件、部署和热重载。内置识别词库只覆盖部分角色，可在导入预览中手动更正。角色名可参照[绝区零角色介绍](https://zzz.mihoyo.com/character)、[鸣潮角色介绍](https://wutheringwaves.kurogames.com/en/main/role)、[绝区零英文名](https://www.prydwen.gg/zenless/characters/)和[鸣潮中英文名](https://wuwatracker.com/zh-CN/characters)。
+《绝区零》和《鸣潮》原有仓库会沿用角色目录、索引与预设，首次升级保持自动启用关闭。内置离线词库覆盖 72 名代理人和 60 名共鸣者，导入预览可手动更正。角色名可参照[绝区零角色介绍](https://zzz.mihoyo.com/character)、[鸣潮角色介绍](https://wutheringwaves.kurogames.com/en/main/role)、[绝区零英文名](https://www.prydwen.gg/zenless/characters/)和[鸣潮中英文名](https://wuwatracker.com/zh-CN/characters)。
 
 部署使用同卷 NTFS 或 ReFS 目录联接。路径不符合条件时，请先迁移仓库。支持运行组件的游戏在运行期间可以启停已有 Mod，禁用时保留运行副本至退出。安装、移动、卸载、切换变体、应用预设和修复部署等操作需先退出游戏。多项启用会按偏好提示风险，热重载由用户手动触发。
 
 ## 常用操作
+
+### 配置游戏
+
+1. 在「设置 → 游戏配置」切换游戏，自动探测或选择上表中的原始程序。若曾重命名，请恢复官方文件名。《绝区零》需保留同目录的 `ZenlessZoneZero_Data`。《鸣潮》需保留完整的 `Client/Binaries/Win64` 目录，模组启动使用 DirectX 11，原版启动不附加图形参数。
+2. 打开「设置 → 运行组件」。首次使用《绝区零》或《鸣潮》时，核对并确认安装对应的 ZZMI 或 WWMI。应用会重新核对上游版本、校验签名并检查文件。运行组件和 XXMI 均显示「文件齐全」后再尝试模组启动。游戏运行期间不能替换组件。
+3. 「设置 → 连接与数据」可手动检查并同步[角色图鉴](https://github.com/Moonholder/JASM-GameAssets)。图鉴按游戏记录版本，重试会复用校验通过的文件。断网时仍可使用内置角色名和本地仓库。
 
 ### 智能批量导入
 

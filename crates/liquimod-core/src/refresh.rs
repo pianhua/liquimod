@@ -71,14 +71,16 @@ impl std::fmt::Display for HelperReplyError {
 
 impl std::error::Error for HelperReplyError {}
 
-/// 任一给定进程名存在即为游戏运行中(大小写不敏感,免分配比较)。
+/// 默认按进程名检测。鸣潮客户端与其他 UE 游戏可能同名，路径不可读时仍保留运行保护。
 pub fn is_game_running(process_names: &[&str]) -> bool {
     let mut sys = sysinfo::System::new();
     sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
     sys.processes().values().any(|p| {
-        process_names
-            .iter()
-            .any(|n| p.name().eq_ignore_ascii_case(*n))
+        process_names.iter().any(|n| {
+            p.name().eq_ignore_ascii_case(*n)
+                && (!n.eq_ignore_ascii_case(crate::discovery::WUWA_CLIENT)
+                    || p.exe().is_none_or(crate::discovery::is_wuwa_client))
+        })
     })
 }
 
