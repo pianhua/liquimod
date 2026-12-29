@@ -375,6 +375,10 @@
     position: relative;
     display: inline-flex;
   }
+  :global(.lm-actions) .lm-preset {
+    align-self: stretch;
+    align-items: center;
+  }
   .lm-preset-trigger {
     gap: 7px;
   }
@@ -395,7 +399,7 @@
   .lm-preset-pop {
     position: absolute;
     z-index: 50;
-    top: calc(100% + 6px);
+    top: 100%;
     right: 0;
     width: min(340px, 96vw);
     max-width: 96vw;

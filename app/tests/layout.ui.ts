@@ -157,6 +157,30 @@ test("紧凑武器详情在最长排序下完整显示类型、星级和数量�
   }
 });
 
+test("标题区的菜单从同一下沿展开，不遮挡名称和数量", async ({ page }) => {
+  const heading = page.locator(".lm-heading");
+  const actions = heading.locator(".lm-actions");
+  for (const [width, height] of [[900, 600], [1200, 800]]) {
+    await page.setViewportSize({ width, height });
+    await page.getByRole("button", { name: /^黄泉 ·/ }).click();
+    const row = await bounds(heading);
+    for (const [name, panel] of [
+      ["更多操作", page.getByRole("menu", { name: "更多操作" })],
+      ["预设", page.locator(".lm-preset-pop")],
+      [/^排序 ·/, page.getByRole("menu", { name: "排序" })],
+      ["导入 Mod", page.getByRole("menu", { name: "导入 Mod" })],
+    ] as const) {
+      const trigger = actions.getByRole("button", { name });
+      await trigger.click();
+      await expect(panel).toBeInViewport({ ratio: 1 });
+      aligned((await bounds(panel)).y, row.y + row.height, `${name} 面板上沿`);
+      await page.keyboard.press("Escape");
+      await expect(trigger).toBeFocused();
+    }
+    await heading.getByRole("button", { name: "返回" }).click();
+  }
+});
+
 test("窗口按钮等距排列，关闭图标对准右上角平分线且点击区延伸到边缘", async ({ page }) => {
   const bar = page.getByRole("banner");
   const names = ["最小化", "最大化", "关闭"];

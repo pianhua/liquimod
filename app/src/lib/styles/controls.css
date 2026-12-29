@@ -208,6 +208,8 @@ progress { width: 100%; height: 6px; accent-color: var(--lm-accent); }
 .lm-heading .lm-meta { max-width: 100%; }
 .lm-actions {
   --lm-action-gap: 8px;
+  /* 弹层沿标题区边缘展开，按钮本身仍保持标准高度和居中。 */
+  align-self: stretch;
   margin-left: auto;
   gap: var(--lm-action-gap);
   flex: none;
