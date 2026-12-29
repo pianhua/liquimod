@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { normalizeGame, supportsRuntime } from "$lib/games";
+  import { assetKeys, builtInGames, gameCores, gameNames, gamePrograms, normalizeGame, supportsRuntime } from "$lib/games";
   import DesktopOptions from "$lib/desktop/Options.svelte";
   import { onMount, tick, untrack } from "svelte";
   import { listen } from "@tauri-apps/api/event";
@@ -88,10 +88,7 @@
     gameRunning?: boolean;
   } = $props();
 
-  const fallbackGames: GameInfoDto[] = [
-    { id: "hsr", display_name: "崩坏：星穹铁道", core_package: "SRMI", asset_key: "Honkai", process_names: ["StarRail.exe"] },
-    { id: "genshin", display_name: "原神", core_package: "GIMI", asset_key: "Genshin", process_names: ["GenshinImpact.exe", "YuanShen.exe"] },
-  ];
+  const fallbackGames: GameInfoDto[] = builtInGames;
 
   let activeTab = $state<TabId>("游戏配置");
   let games = $state<GameInfoDto[]>([]);
@@ -113,14 +110,13 @@
     if (resourceOnly && activeTab === "运行组件") activeTab = "游戏配置";
   });
   const gameList = $derived(games.length ? games : fallbackGames);
-  const activeGame = $derived(gameList.find((g) => g.id === activeGameId) ?? fallbackGames[0]);
-  const coreName = $derived(activeGame?.core_package ?? "SRMI");
+  const activeGame = $derived(gameList.find((g) => g.id === activeGameId) ?? fallbackGames.find((g) => g.id === activeGameId)!);
+  const coreName = $derived(gameCores[activeGameId]);
   const modeLabel = $derived(resourceOnly ? "仅管理资源" : coreName + " 游戏核心");
-  const isGenshinActive = $derived(activeGameId === "genshin");
-  const assetGameLabel = $derived(isGenshinActive ? "原神" : "星铁");
-  const assetSectionTitle = $derived(isGenshinActive ? "原神 角色与武器数据" : "崩坏：星穹铁道 角色数据");
-  const assetSyncLabel = $derived(isGenshinActive ? "同步原神数据" : "同步星铁数据");
-  const gameExeHint = $derived(isGenshinActive ? "GenshinImpact.exe 或 YuanShen.exe" : "StarRail.exe");
+  const assetGameLabel = $derived(activeGameId === "hsr" ? "星铁" : gameNames[activeGameId]);
+  const assetSectionTitle = $derived(gameNames[activeGameId] + (activeGameId === "genshin" ? " 角色与武器数据" : " 角色数据"));
+  const assetSyncLabel = $derived("同步" + assetGameLabel + "数据");
+  const gameExeHint = $derived(gamePrograms[activeGameId].join(" 或 "));
   const gameMenuOptions = $derived.by((): MenuOption[] => gameList.map((game) => ({
     id: game.id,
     label: game.display_name,
@@ -211,7 +207,6 @@
   const runtimeLocked = $derived(gameRunning || coreBusy || switchingGame || storageBusy);
   const scopeBusy = $derived(runtimeLocked || sourceBusy || syncing || detectingGame || checkingUpdate);
   const gameSwitchLocked = $derived(scopeBusy);
-  const currentCore = $derived(isGenshinActive ? "GIMI" : "SRMI");
   const overviewState = $derived.by(() => {
     if (gameRunning) return "running";
     if (!config || switchingGame) return "loading";
@@ -224,7 +219,7 @@
     if (!settingsStatus.junction_supported) return "volume";
     if (settingsStatus.deployment.attention_mods || settingsStatus.deployment.pending_operations) return "deployment";
     if (diagStatus?.checks.some((check) => check.state !== "pass")) return "diagnostics";
-    if (![currentCore, "XXMI"].every((pkg) => coreStatuses?.some((status) => status.package === pkg && status.ready))) return "component-error";
+    if (![coreName, "XXMI"].every((pkg) => coreStatuses?.some((status) => status.package === pkg && status.ready))) return "component-error";
     return "ready";
   });
   const overviewText = $derived({
@@ -594,11 +589,12 @@
     try {
       const path = await open({
         directory: false,
-        title: "选择游戏主程序",
+        title: `选择《${activeGame.display_name}》主程序 · ${gameExeHint}`,
         filters: [{ name: "可执行文件", extensions: ["exe"] }],
       });
       if (typeof path === "string" && !disposed && key === scopeKey && !runtimeLocked) {
-        await api.chooseGameExe(path);
+        await api.chooseGameExe(path, activeGameId);
+        if (disposed || key !== scopeKey) return;
         pathNotice = "";
         toast("已更新路径");
         await refreshSettingsStatus();
@@ -662,7 +658,7 @@
     assetUpdate = null;
     assetNotice = null;
     try {
-      const res = await api.checkGameAssetsUpdate(activeGame?.asset_key ?? "Honkai");
+      const res = await api.checkGameAssetsUpdate(assetKeys[activeGameId]);
       if (!disposed && key === scopeKey) {
         assetUpdate = res;
         localAssetVersion = res.local_version;
@@ -696,7 +692,7 @@
       message: "正在连接云端并测速最优镜像...",
     };
     try {
-      const res = await api.syncGameAssets(activeGame?.asset_key ?? "Honkai");
+      const res = await api.syncGameAssets(assetKeys[activeGameId]);
       if (!disposed && key === scopeKey) {
         localAssetVersion = res.version;
         assetUpdate = { has_update: false, local_version: res.version, remote_version: res.version };
@@ -738,8 +734,9 @@
       const found = await api.autoDetectGameExe();
       if (disposed || key !== scopeKey || runtimeLocked) return;
       if (found) {
-        await api.chooseGameExe(found);
-        toast(`✨ 成功探测到游戏路径：${found}`);
+        await api.chooseGameExe(found, activeGameId);
+        if (disposed || key !== scopeKey) return;
+        toast("已找到并保存游戏主程序");
         await refreshSettingsStatus();
         onchanged();
       } else {
@@ -942,7 +939,7 @@
       {#key scopeKey}
         {#if supportsRuntime(activeGameId)}
           <div hidden={activeTab !== "运行组件"}>
-            <CorePackages game={activeGameId} core={currentCore} statuses={coreStatuses} statusError={coreStatusError}
+            <CorePackages game={activeGameId} core={coreName} statuses={coreStatuses} statusError={coreStatusError}
               {gameRunning} bind:busy={coreBusy} onrefresh={refreshCoreStatuses}
               oninstalled={() => { void onchanged(); void refreshSettingsStatus(); }} />
           </div>
@@ -1036,6 +1033,11 @@
             <div class="lm-setting">
               <div>
                 <b>游戏主程序</b>
+                {#if activeGameId === "wuwa"}
+                  <p>选择 Wuthering Waves.exe。模组启动使用 DirectX 11，原版启动保留游戏设置。</p>
+                {:else if activeGameId === "zzz" && !config?.game_exe}
+                  <p>选择与 ZenlessZoneZero_Data 同目录的 ZenlessZoneZero.exe。</p>
+                {/if}
                 <p class="lm-path" title={config?.game_exe ?? "未配置"}>{config?.game_exe ?? "未配置"}</p>
               </div>
               {#if config?.game_exe && overviewState !== "path"}

@@ -10,7 +10,7 @@ mod resources;
 
 /// 只显式开放经过支持的运行组件，未知标识不能继承默认游戏的权限。
 pub fn supports_runtime(id: &str) -> bool {
-    matches!(id, "hsr" | "genshin")
+    matches!(id, "hsr" | "genshin" | "zzz" | "wuwa")
 }
 
 pub type FixedCategoryDef = (&'static str, &'static str, i64);
@@ -53,7 +53,7 @@ pub trait GameAdapter: Send + Sync {
     fn asset_key(&self) -> &'static str;
     /// 数据库固定分类定义 (kind, 显示名, 排序)。
     fn fixed_categories(&self) -> &'static [FixedCategoryDef];
-    /// 3DMigoto 核心套件名称（SRMI / GIMI）。
+    /// 当前游戏的 3DMigoto 核心套件名称。
     fn core_package_name(&self) -> &'static str;
     /// d3dx.ini 中应包含的核心入口（如 Core\\GIMI\\main.ini）。
     fn core_include(&self) -> &'static str;

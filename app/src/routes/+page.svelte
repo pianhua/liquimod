@@ -1480,8 +1480,8 @@
         else unlistenGameStatus = u;
       })
       .catch(() => {});
-    listen("game-assets-updated", () => {
-      if (cancelled) return;
+    listen<{ game: string }>("game-assets-updated", ({ payload }) => {
+      if (cancelled || payload.game !== activeGame) return;
       clearCharacterImageCache();
       void refresh();
     })

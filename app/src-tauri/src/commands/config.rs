@@ -95,7 +95,10 @@ async fn switch_game_inner(
             return Err(format!("创建游戏数据目录失败：{error}"));
         }
         if prepare_config.has_runtime() {
-            if let Err(error) = liquimod_core::migoto_sync::seed_bundled_packages(&data_root) {
+            if let Err(error) = liquimod_core::migoto_sync::seed_bundled_packages_for(
+                &data_root,
+                game.core_package_name(),
+            ) {
                 tracing::warn!(
                     "seed bundled packages for {} failed: {error}",
                     prepare_config.active_game
@@ -574,7 +577,10 @@ async fn migrate_storage_inner(
         let deployment_warning = if !next_config.has_runtime() {
             None
         } else {
-            if let Err(error) = liquimod_core::migoto_sync::seed_bundled_packages(&target_root) {
+            if let Err(error) = liquimod_core::migoto_sync::seed_bundled_packages_for(
+                &target_root,
+                games::adapter(&next_config.active_game).core_package_name(),
+            ) {
                 tracing::warn!("seed bundled packages after storage migration failed: {error}");
             }
             let asset_root = next_config.data_root().join("GameAssets");
@@ -724,31 +730,36 @@ pub fn set_character_category_name(
 }
 
 #[tauri::command]
-pub fn choose_game_exe(
+pub async fn choose_game_exe(
     app: tauri::AppHandle,
-    state: tauri::State<AppState>,
+    state: tauri::State<'_, AppState>,
     path: String,
+    game: Option<String>,
 ) -> Result<ConfigDto, String> {
     let _launch_guard = LaunchExclusiveGuard::acquire(state.inner(), "更改游戏路径")?;
-    let p = PathBuf::from(path);
-    if !p.is_file() {
-        return Err(format!("文件不存在：{}", p.display()));
+    ensure_game_stopped(&state, "更改游戏路径")?;
+    let active = runtime_config(&state)?.active_game.clone();
+    if game.as_ref().is_some_and(|id| id != &active) {
+        return Err("当前游戏已切换，请重新选择游戏程序。".to_string());
     }
-    if !p
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|ext| ext.eq_ignore_ascii_case("exe"))
-        .unwrap_or(false)
-    {
-        return Err("请选择 .exe 可执行文件".to_string());
-    }
-    let mut config = runtime_config(&state)?;
-    config.game_exe = Some(p);
-    config
-        .save_to(&state.config_path)
-        .map_err(|e| format!("配置保存失败：{e}"))?;
-    let dto = config_dto(&config);
-    drop(config);
+    let config = std::sync::Arc::clone(&state.config);
+    let file = state.config_path.clone();
+    let dto = tauri::async_runtime::spawn_blocking(move || {
+        let p = PathBuf::from(path);
+        liquimod_core::discovery::validate_game_entry(&p, &active)?;
+        let mut current = lock_mutex(&config, "config")?;
+        if current.active_game != active {
+            return Err("当前游戏已切换，请重新选择游戏程序。".to_string());
+        }
+        let mut next = current.clone();
+        next.game_exe = Some(p);
+        next.save_to(&file)
+            .map_err(|e| format!("配置保存失败：{e}"))?;
+        *current = next;
+        Ok(config_dto(&current))
+    })
+    .await
+    .map_err(|e| format!("检查游戏路径失败：{e}"))??;
     crate::start_game_watchdog(&app, state.inner());
     Ok(dto)
 }
@@ -785,18 +796,11 @@ pub async fn check_migoto_update(
         (t, m, config.active_game.clone())
     };
 
-    if games::adapter(&game_id)
-        .core_package_name()
-        .eq_ignore_ascii_case("GIMI")
-    {
-        liquimod_core::migoto_sync::check_latest_gimi_release(token.as_deref(), mirror.as_deref())
-            .await
-            .map_err(|e| e.to_string())
-    } else {
-        liquimod_core::migoto_sync::check_latest_srmi_release(token.as_deref(), mirror.as_deref())
-            .await
-            .map_err(|e| e.to_string())
-    }
+    liquimod_core::migoto_sync::PackageKind::game_core(games::adapter(&game_id).core_package_name())
+        .map_err(|e| e.to_string())?
+        .check_latest(token.as_deref(), mirror.as_deref())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -816,8 +820,8 @@ pub async fn check_xxmi_update(
 }
 
 #[tauri::command]
-pub fn get_core_package_status(
-    state: tauri::State<AppState>,
+pub async fn get_core_package_status(
+    state: tauri::State<'_, AppState>,
 ) -> Result<Vec<liquimod_core::migoto_sync::PackageStatus>, String> {
     let (data_root, core) = {
         let config = runtime_config(&state)?;
@@ -828,9 +832,11 @@ pub fn get_core_package_status(
                 .to_string(),
         )
     };
-    Ok(liquimod_core::migoto_sync::package_statuses_for(
-        &data_root, &core,
-    ))
+    tauri::async_runtime::spawn_blocking(move || {
+        liquimod_core::migoto_sync::package_statuses_for(&data_root, &core)
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[derive(serde::Deserialize)]
@@ -846,7 +852,7 @@ fn validate_core_install_target(
     target: &CoreInstallTarget,
     active_game: &str,
 ) -> Result<(), String> {
-    if target.game != active_game {
+    if target.game != active_game || !games::supports_runtime(active_game) {
         return Err("当前游戏已切换，请重新检查组件版本。".to_owned());
     }
     if target.package != "XXMI" && target.package != games::adapter(active_game).core_package_name()
@@ -880,6 +886,11 @@ async fn install_latest_core_package(
         if let Some(target) = &target {
             validate_core_install_target(target, &config.active_game)?;
         }
+        if package.name() != "XXMI"
+            && package.name() != games::adapter(&config.active_game).core_package_name()
+        {
+            return Err("所选运行组件与当前游戏不匹配。".to_owned());
+        }
         (
             config.data_root(),
             (!config.github_token.is_empty()).then(|| config.github_token.clone()),
@@ -888,30 +899,13 @@ async fn install_latest_core_package(
             config.game_exe.clone(),
         )
     };
-    let release = match package {
-        liquimod_core::migoto_sync::PackageKind::Srmi => {
-            liquimod_core::migoto_sync::check_latest_srmi_release(
-                token.as_deref(),
-                mirror.as_deref(),
-            )
-            .await
-        }
-        liquimod_core::migoto_sync::PackageKind::Xxmi => {
-            liquimod_core::migoto_sync::check_latest_xxmi_release(
-                token.as_deref(),
-                mirror.as_deref(),
-            )
-            .await
-        }
-        liquimod_core::migoto_sync::PackageKind::Gimi => {
-            liquimod_core::migoto_sync::check_latest_gimi_release(
-                token.as_deref(),
-                mirror.as_deref(),
-            )
-            .await
-        }
+    let release = package
+        .check_latest(token.as_deref(), mirror.as_deref())
+        .await
+        .map_err(|e| e.to_string())?;
+    if release.package != package.name() {
+        return Err("组件来源与已选择的游戏不一致。".to_owned());
     }
-    .map_err(|e| e.to_string())?;
     if let Some(target) = &target {
         verify_confirmed_release(target, &release.tag_name)?;
     }
@@ -930,14 +924,17 @@ async fn install_latest_core_package(
             let _ = app2.emit("migoto-download-progress", progress);
         }
     });
+    let running = std::sync::Arc::clone(&state.game_running);
     let result = liquimod_core::migoto_sync::install_official_package(
         &release,
         &data_root,
         mirror.as_deref(),
         token.as_deref(),
         Some(tx),
-        || {
-            ensure_game_stopped(state, "替换运行组件").map_err(std::io::Error::other)?;
+        move || {
+            if running.load(Ordering::Acquire) {
+                return Err(std::io::Error::other("游戏已运行，组件文件未被替换。"));
+            }
             let mut names = all_known_game_process_names();
             if let Some(name) = configured_game
                 .as_ref()
@@ -964,11 +961,7 @@ async fn install_latest_core_package(
     if target.is_none() {
         config.mods_dir = Some(liquimod_core::migoto_sync::runtime_paths(&data_root).mods_dir);
     }
-    let updates_game_core = matches!(
-        package,
-        liquimod_core::migoto_sync::PackageKind::Srmi
-            | liquimod_core::migoto_sync::PackageKind::Gimi
-    );
+    let updates_game_core = package != liquimod_core::migoto_sync::PackageKind::Xxmi;
     if updates_game_core {
         config.migoto_version = Some(release.tag_name.clone());
     }
@@ -992,12 +985,8 @@ pub async fn install_core_package(
     target: CoreInstallTarget,
 ) -> Result<ConfigDto, String> {
     use liquimod_core::migoto_sync::PackageKind;
-    let package = match target.package.as_str() {
-        "SRMI" => PackageKind::Srmi,
-        "GIMI" => PackageKind::Gimi,
-        "XXMI" => PackageKind::Xxmi,
-        _ => return Err("未知运行组件。".to_owned()),
-    };
+    let package =
+        PackageKind::from_name(&target.package).ok_or_else(|| "未知运行组件。".to_owned())?;
     install_latest_core_package(&app, state.inner(), package, Some(target)).await
 }
 
@@ -1053,20 +1042,20 @@ pub async fn install_migoto_update(
     _download_url: String,
     _version_tag: Option<String>,
 ) -> Result<ConfigDto, String> {
-    ensure_game_stopped(state.inner(), "更新 SRMI 核心")?;
-    install_latest_core_package(
-        &app,
-        state.inner(),
-        liquimod_core::migoto_sync::PackageKind::Srmi,
-        None,
-    )
-    .await
+    let core = {
+        let config = runtime_config(&state)?;
+        liquimod_core::migoto_sync::PackageKind::game_core(
+            games::adapter(&config.active_game).core_package_name(),
+        )
+        .map_err(|e| e.to_string())?
+    };
+    install_latest_core_package(&app, state.inner(), core, None).await
 }
 
 #[tauri::command]
 pub fn switch_to_managed_migoto(
     app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<AppState>,
 ) -> Result<ConfigDto, String> {
     ensure_game_stopped(state.inner(), "切换托管 3DMigoto")?;
     let _launch_guard = LaunchExclusiveGuard::acquire(state.inner(), "切换托管 3DMigoto")?;
@@ -1280,6 +1269,7 @@ pub fn import_3dmigoto_dir(
     let dto = {
         let mut config = runtime_config(&state)?;
         if let Some(game_exe) = info.game_exe {
+            liquimod_core::discovery::validate_game_entry(&game_exe, &config.active_game)?;
             config.game_exe = Some(game_exe);
         }
         // 导入旧配置只读取游戏路径；运行时始终使用 LiquiMod 自己的
@@ -1299,6 +1289,30 @@ pub fn import_3dmigoto_dir(
 #[cfg(test)]
 mod core_install_tests {
     use super::*;
+
+    #[test]
+    fn every_game_accepts_only_its_core_and_shared_component() {
+        for (id, core) in [
+            ("hsr", "SRMI"),
+            ("genshin", "GIMI"),
+            ("zzz", "ZZMI"),
+            ("wuwa", "WWMI"),
+            ("invalid", ""),
+        ] {
+            for name in ["SRMI", "GIMI", "ZZMI", "WWMI", "XXMI", "Unknown"] {
+                let target = CoreInstallTarget {
+                    game: id.into(),
+                    package: name.into(),
+                    tag: "v1.0".into(),
+                    request_id: "test".into(),
+                };
+                assert_eq!(
+                    validate_core_install_target(&target, id).is_ok(),
+                    !core.is_empty() && (name == core || name == "XXMI")
+                );
+            }
+        }
+    }
 
     #[test]
     fn confirmed_version_is_scoped_to_the_active_game_and_component() {

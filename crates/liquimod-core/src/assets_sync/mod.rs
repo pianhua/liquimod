@@ -1,6 +1,9 @@
+mod catalog;
+
+use catalog::MAX_MANIFEST_BYTES;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -143,9 +146,7 @@ impl AssetSyncService {
 
     /// 读取本地清单
     pub async fn read_local_manifest(&self) -> Option<AssetManifest> {
-        let path = self.manifest_path();
-        let content = tokio::fs::read_to_string(&path).await.ok()?;
-        serde_json::from_str(&content).ok()
+        self.read_scoped_manifest(None).await
     }
 
     /// 写入本地清单
@@ -153,10 +154,21 @@ impl AssetSyncService {
         &self,
         manifest: &AssetManifest,
     ) -> Result<(), std::io::Error> {
-        tokio::fs::create_dir_all(&self.asset_root).await?;
-        let json = serde_json::to_string_pretty(manifest)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        tokio::fs::write(self.manifest_path(), json).await
+        self.write_scoped_manifest(None, manifest).await
+    }
+
+    async fn bounded_body(mut response: reqwest::Response, limit: u64) -> Option<Vec<u8>> {
+        if !response.status().is_success() || response.content_length().is_some_and(|n| n > limit) {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.ok()? {
+            if (bytes.len() + chunk.len()) as u64 > limit {
+                return None;
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Some(bytes)
     }
 
     /// 测速并按延迟返回可用镜像列表
@@ -213,15 +225,15 @@ impl AssetSyncService {
             } else {
                 format!("{}{}", mirror.address, MANIFEST_RAW_URL)
             };
-            if let Ok(resp) = self.client.get(&url).send().await {
-                if resp.status().is_success() {
-                    if let Ok(text) = resp.text().await {
-                        if let Ok(manifest) = serde_json::from_str::<AssetManifest>(&text) {
-                            if !manifest.files.is_empty() {
-                                return Some(manifest);
-                            }
-                        }
-                    }
+            let Ok(resp) = self.client.get(&url).send().await else {
+                continue;
+            };
+            let Some(bytes) = Self::bounded_body(resp, MAX_MANIFEST_BYTES).await else {
+                continue;
+            };
+            if let Ok(manifest) = serde_json::from_slice::<AssetManifest>(&bytes) {
+                if !manifest.files.is_empty() && !manifest.version.trim().is_empty() {
+                    return Some(manifest);
                 }
             }
         }
@@ -239,7 +251,8 @@ impl AssetSyncService {
             .await
             .ok_or_else(|| "无法连接到数据更新服务器或镜像节点".to_string())?;
 
-        let local = self.read_local_manifest().await;
+        let remote = remote.for_game(game_filter)?;
+        let local = self.read_scoped_manifest(game_filter).await;
         if let Some(loc) = local {
             if loc.version == remote.version {
                 let diff = self.compute_diff(Some(&loc), &remote, game_filter).await?;
@@ -267,19 +280,6 @@ impl AssetSyncService {
             })?;
         let filter_prefix = game_filter.map(|g| format!("{}/", g.to_lowercase()));
 
-        let mut local_map = HashMap::new();
-        if let Some(loc) = local {
-            for f in &loc.files {
-                let key = f.path.to_lowercase();
-                if let Some(prefix) = &filter_prefix {
-                    if !key.starts_with(prefix) {
-                        continue;
-                    }
-                }
-                local_map.insert(key, f);
-            }
-        }
-
         let mut files_to_download = Vec::new();
         let mut remote_paths = HashSet::new();
 
@@ -298,22 +298,8 @@ impl AssetSyncService {
 
             remote_paths.insert(key.clone());
 
-            if !target_path.exists() {
-                files_to_download.push(r_file.clone());
-            } else if let Some(l_file) = local_map.get(&key) {
-                if !l_file.hash.eq_ignore_ascii_case(&r_file.hash) {
-                    files_to_download.push(r_file.clone());
-                } else {
-                    // 哈希在清单中一致，但校验磁盘实际文件
-                    if let Ok(disk_hash) = Self::compute_file_hash(&target_path).await {
-                        if !disk_hash.eq_ignore_ascii_case(&r_file.hash) {
-                            files_to_download.push(r_file.clone());
-                        }
-                    } else {
-                        files_to_download.push(r_file.clone());
-                    }
-                }
-            } else {
+            // 本地清单遗失或来自旧版时，可复用实际内容已通过校验的文件。
+            if !Self::matches_file(&target_path, r_file).await {
                 files_to_download.push(r_file.clone());
             }
         }
@@ -376,13 +362,16 @@ impl AssetSyncService {
             .await
             .ok_or_else(|| "无法获取远端数据清单，请检查网络连接".to_string())?;
 
-        let local = self.read_local_manifest().await;
+        let remote = remote.for_game(game_filter)?;
+        let local = self.read_scoped_manifest(game_filter).await;
         let diff = self
             .compute_diff(local.as_ref(), &remote, game_filter)
             .await?;
 
         if !diff.has_changes() {
-            let _ = self.write_local_manifest(&remote).await;
+            self.write_scoped_manifest(game_filter, &remote)
+                .await
+                .map_err(|e| format!("写入本地图鉴清单失败：{e}"))?;
             send_progress(AssetSyncProgress {
                 stage: "completed".to_string(),
                 percent: 100,
@@ -477,7 +466,16 @@ impl AssetSyncService {
                 if let Ok(del_path) =
                     crate::safe_path::ensure_contained(&self.asset_root, Path::new(del_rel))
                 {
-                    if del_path.exists() && tokio::fs::remove_file(&del_path).await.is_ok() {
+                    let Some(record) = local
+                        .as_ref()
+                        .and_then(|m| m.files.iter().find(|entry| entry.path == *del_rel))
+                    else {
+                        continue;
+                    };
+                    // 只清理本游戏清单中仍与原始内容一致的缓存。
+                    if Self::matches_file(&del_path, record).await
+                        && tokio::fs::remove_file(&del_path).await.is_ok()
+                    {
                         deleted_count += 1;
                     }
                 }
@@ -485,7 +483,7 @@ impl AssetSyncService {
         }
 
         // 全部无误，原子写入最新清单
-        self.write_local_manifest(&remote)
+        self.write_scoped_manifest(game_filter, &remote)
             .await
             .map_err(|e| format!("写入本地资产清单失败: {}", e))?;
 
@@ -519,7 +517,7 @@ impl AssetSyncService {
             .map_err(|e| format!("创建资产目录失败: {e}"))?;
         let target_path = crate::safe_path::ensure_contained(asset_root, Path::new(&entry.path))
             .map_err(|e| format!("目标路径不安全: {}", e))?;
-        let tmp_path = asset_root.join(format!("{}.tmp", entry.path));
+        let tmp_path = target_path.with_file_name(format!(".{}.tmp", uuid::Uuid::new_v4()));
 
         if let Some(parent) = target_path.parent() {
             tokio::fs::create_dir_all(parent)
@@ -529,7 +527,7 @@ impl AssetSyncService {
 
         // 策略 1: jsDelivr CDN
         let cdn_url = format!("{}{}", JSDELIVR_BASE_URL, entry.path);
-        if Self::fetch_and_verify(client, &cdn_url, &tmp_path, &target_path, &entry.hash)
+        if Self::fetch_and_verify(client, &cdn_url, &tmp_path, &target_path, entry)
             .await
             .is_ok()
         {
@@ -543,7 +541,7 @@ impl AssetSyncService {
             } else {
                 format!("{}{}{}", mirror.address, RAW_BASE_URL, entry.path)
             };
-            if Self::fetch_and_verify(client, &url, &tmp_path, &target_path, &entry.hash)
+            if Self::fetch_and_verify(client, &url, &tmp_path, &target_path, entry)
                 .await
                 .is_ok()
             {
@@ -560,20 +558,18 @@ impl AssetSyncService {
         url: &str,
         tmp_path: &Path,
         target_path: &Path,
-        expected_hash: &str,
+        entry: &AssetFileEntry,
     ) -> Result<(), String> {
         for _ in 0..MAX_RETRIES {
             if let Ok(resp) = client.get(url).send().await {
-                if resp.status().is_success() {
-                    if let Ok(bytes) = resp.bytes().await {
-                        let h = xxh3_64(&bytes);
-                        let hex = format!("{:016x}", h);
-                        if hex.eq_ignore_ascii_case(expected_hash)
-                            && tokio::fs::write(tmp_path, &bytes).await.is_ok()
-                            && tokio::fs::rename(tmp_path, target_path).await.is_ok()
-                        {
-                            return Ok(());
-                        }
+                if let Some(bytes) = Self::bounded_body(resp, entry.size).await {
+                    let hex = format!("{:016x}", xxh3_64(&bytes));
+                    if bytes.len() as u64 == entry.size
+                        && hex.eq_ignore_ascii_case(&entry.hash)
+                        && tokio::fs::write(tmp_path, &bytes).await.is_ok()
+                        && tokio::fs::rename(tmp_path, target_path).await.is_ok()
+                    {
+                        return Ok(());
                     }
                 }
             }

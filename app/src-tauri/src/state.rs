@@ -123,7 +123,10 @@ pub(crate) fn initialize_game_runtime_dirs(config: &Config) {
         return;
     }
     let data_root = config.data_root();
-    match liquimod_core::migoto_sync::seed_bundled_packages(&data_root) {
+    match liquimod_core::migoto_sync::seed_bundled_packages_for(
+        &data_root,
+        game.core_package_name(),
+    ) {
         Ok(count) if count > 0 => tracing::info!(
             "seeded {count} bundled core package(s) for {}",
             config.active_game

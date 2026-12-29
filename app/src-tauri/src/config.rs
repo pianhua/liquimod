@@ -225,8 +225,14 @@ impl Config {
         }
         let active = self.active_game.clone();
         self.game_profiles.remove(&active);
-        // 手动修改或从旧配置载入的字段也不能绕过资源管理模式。
-        if !self.has_runtime() {
+        // 原资源档案没有工作区。只补齐本游戏的托管路径，不自动启用已有 Mod。
+        if matches!(self.active_game.as_str(), "zzz" | "wuwa") {
+            if self.mods_dir.is_none() {
+                self.auto_enable = false;
+            }
+            self.mods_dir = Some(self.managed_mods_dir());
+            self.loader_exe = None;
+        } else if !self.has_runtime() {
             self.mods_dir = None;
             self.loader_exe = None;
             self.game_exe = None;
@@ -264,6 +270,19 @@ impl Config {
             Ok(resolved)
         };
         let target = comparable(candidate)?;
+        let overlaps = |a: &Path, b: &Path| a.starts_with(b) || b.starts_with(a);
+        let inside_workspace = |library: &Path, other: &Path| -> Result<bool, String> {
+            let Some(root) = other.parent() else {
+                return Ok(false);
+            };
+            for folder in ["3DMigoto", "Packages"] {
+                let workspace = comparable(&root.join(folder))?;
+                if overlaps(library, &workspace) {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        };
         for (game, name) in liquimod_core::games::GameRegistry::global().list() {
             if game == self.active_game {
                 continue;
@@ -276,7 +295,12 @@ impl Config {
                 .chain(other.and_then(|p| p.previous_library_root.as_ref()))
             {
                 let other = comparable(path)?;
-                if target.starts_with(&other) || other.starts_with(&target) {
+                // 兄弟仓库也会共用父目录中的运行组件和部署目录。
+                if overlaps(&target, &other)
+                    || target.parent() == other.parent()
+                    || inside_workspace(&target, &other)?
+                    || inside_workspace(&other, &target)?
+                {
                     return Err(format!(
                         "所选目录与《{name}》仓库重叠，请为每个游戏使用独立目录"
                     ));
@@ -669,11 +693,13 @@ mod tests {
             .is_err());
         assert!(c
             .check_library_location(base, &base.join("Library-two"))
-            .is_ok());
+            .is_err());
+        c.check_library_location(base, &base.join("other/Library-two"))
+            .unwrap();
     }
 
     #[test]
-    fn resource_profiles_keep_storage_separate_across_restarts() {
+    fn game_profiles_keep_libraries_and_runtimes_separate_across_restarts() {
         let tmp = tempfile::tempdir().unwrap();
         let base = tmp.path();
         let path = base.join("config/config.json");
@@ -685,7 +711,11 @@ mod tests {
             assert_eq!(c.library_root, base.join("Games").join(id).join("Library"));
             assert!(c.is_portable_for(base));
             assert!(!c.storage_migrated && !c.auto_enable);
-            assert!(c.mods_dir.is_none() && c.game_exe.is_none());
+            assert_eq!(
+                c.mods_dir,
+                Some(base.join("Games").join(id).join("3DMigoto/Mods"))
+            );
+            assert!(c.game_exe.is_none());
             assert!(c
                 .check_library_location(base, &base.join("Library"))
                 .is_err());
@@ -695,7 +725,16 @@ mod tests {
             c.auto_enable = true;
             c.save_to(&path).unwrap();
             c = Config::load_from(&path);
-            assert!(c.mods_dir.is_none() && !c.auto_enable);
+            assert_eq!(c.mods_dir, Some(c.managed_mods_dir()));
+            assert!(c.auto_enable);
+            assert!(c
+                .check_library_location(base, &base.join("3DMigoto/Mods/Library"))
+                .is_err());
+            c.mods_dir = None;
+            c.save_to(&path).unwrap();
+            c = Config::load_from(&path);
+            assert_eq!(c.mods_dir, Some(c.managed_mods_dir()));
+            assert!(!c.auto_enable);
         }
         assert!(c
             .check_library_location(base, &base.join("Games/zzz/Library/mods/new"))

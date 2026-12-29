@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { supportsRuntime, type GameId } from "$lib/games";
+  import type { GameId } from "$lib/games";
   import {
     filterCharacters,
     sortCharacters,
@@ -86,6 +86,8 @@
   });
 
   const hasAnyFavorite = $derived(characters.some((c) => c.is_favorite));
+  // 尚未同步图鉴时用紧凑的文字卡片，避免生成整屏空白封面。
+  const textCards = $derived((game === "zzz" || game === "wuwa") && !characters.some((entry) => entry.image));
   const noFavorites = $derived(favoritesOnly && !hasAnyFavorite);
 
   function resetFilters() {
@@ -114,10 +116,11 @@
 
 <div class="lm-scroll lm-library">
   {#if rows.length}
-    <div class="lm-grid" class:lm-catalog={!supportsRuntime(game)} class:lm-grid-compact={compact} use:cardNavigation>
+    <div class="lm-grid" class:lm-catalog={textCards} class:lm-grid-compact={compact} use:cardNavigation>
       {#each rows as c (c.internal_name)}
         <CharacterCard
           character={c}
+          {textCards}
           {game}
           {warnMultipleEnabled}
           onclick={() => onselect(c)}

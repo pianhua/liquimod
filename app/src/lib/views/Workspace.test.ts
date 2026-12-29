@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { tick } from "svelte";
@@ -104,6 +104,8 @@ describe("主窗口整合", () => {
     await screen.findByRole("button", { name: /^流萤/ });
     await click("设置");
     await fireEvent.click(screen.getByRole("tab", { name: "通用偏好" }));
+    const themeGroup = screen.getByRole("group", { name: "界面主题" });
+    const theme = within(themeGroup);
     const readCount = () => ipc.mock.calls.filter(([cmd]) => cmd === "get_characters").length;
     const before = readCount();
     const initial = await api.getConfig();
@@ -112,16 +114,16 @@ describe("主窗口整合", () => {
       .mockImplementationOnce(() => new Promise<never>((_, fail) => (reject = fail)))
       .mockResolvedValue({ ...initial, theme: "light" });
     try {
-      await click("亮色");
-      await click("跟随系统");
+      await fireEvent.click(theme.getByRole("button", { name: "亮色" }));
+      await fireEvent.click(theme.getByRole("button", { name: "跟随系统" }));
       await click("切换明暗主题");
       expect(write).toHaveBeenCalledTimes(1);
       reject("主题保存失败");
-      await waitFor(() => expect(screen.getByRole("group", { name: "界面主题" })).toHaveAttribute("aria-busy", "false"));
+      await waitFor(() => expect(themeGroup).toHaveAttribute("aria-busy", "false"));
       expect(document.documentElement.dataset.theme).toBe("dark");
-      expect(screen.getByRole("button", { name: "暗色" })).toHaveAttribute("aria-pressed", "true");
+      expect(theme.getByRole("button", { name: "暗色" })).toHaveAttribute("aria-pressed", "true");
       expect(toasts).toContainEqual(expect.objectContaining({ kind: "warn", message: "主题保存失败" }));
-      await click("亮色");
+      await fireEvent.click(theme.getByRole("button", { name: "亮色" }));
       expect(write).toHaveBeenCalledTimes(2);
       await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
       expect(localStorage.getItem("liquimod_theme")).toBe("light");
@@ -321,16 +323,15 @@ describe("主窗口整合", () => {
 
   it("详情更多菜单的多选文件夹也进入导入清单", async () => {
     render(Page);
-    await screen.findByRole("button", { name: /^流萤/ });
-    await click(/^流萤/);
+    await fireEvent.click(await screen.findByRole("button", { name: /^流萤/ }));
     await screen.findByRole("switch", { name: /启用 原有外观/ });
     vi.mocked(open).mockResolvedValueOnce(["C:/A", "C:/B"]);
     await click("更多操作");
     await fireEvent.click(screen.getByRole("menuitem", { name: "导入文件夹" }));
-    await screen.findByRole("dialog", { name: "批量导入" });
-    await waitFor(() => expect(screen.getByRole("button", { name: "导入 2 项" })).toBeEnabled());
+    const review = within(await screen.findByRole("dialog", { name: "批量导入" }));
+    await waitFor(() => expect(review.getByRole("button", { name: "导入 2 项" })).toBeEnabled());
     expect(installJobs).toHaveLength(0);
-    await click("取消");
+    await fireEvent.click(review.getByRole("button", { name: "取消" }));
     expect(screen.getByRole("button", { name: "更多操作" })).toHaveFocus();
   });
 
@@ -356,19 +357,19 @@ describe("主窗口整合", () => {
 
   it("多项拖入角色页必须核对，游戏启动时禁止提交，退出后仅安装已确认项", async () => {
     render(Page);
-    await screen.findByRole("button", { name: /^流萤/ });
-    await click(/^流萤/);
+    await fireEvent.click(await screen.findByRole("button", { name: /^流萤/ }));
     await screen.findByRole("switch", { name: /启用 原有外观/ });
     native.drop?.({ payload: { type: "drop", paths: ["C:/test/A.zip", "C:/test/B.zip"] } });
-    await waitFor(() => expect(screen.getByRole("button", { name: "导入 2 项" })).toBeEnabled());
-    await fireEvent.click(screen.getByRole("checkbox", { name: "导入 B.zip" }));
+    const review = within(await screen.findByRole("dialog", { name: "批量导入" }));
+    await waitFor(() => expect(review.getByRole("button", { name: "导入 2 项" })).toBeEnabled());
+    await fireEvent.click(review.getByRole("checkbox", { name: "导入 B.zip" }));
     native.events.get("game-status-changed")?.({ payload: { running: true } });
     await tick();
-    expect(screen.getByRole("button", { name: "导入 1 项" })).toBeDisabled();
+    expect(review.getByRole("button", { name: "导入 1 项" })).toBeDisabled();
     expect(ipc.mock.calls.filter(([cmd]) => cmd === "install_mod")).toHaveLength(0);
     native.events.get("game-status-changed")?.({ payload: { running: false } });
-    await waitFor(() => expect(screen.getByRole("button", { name: "导入 1 项" })).toBeEnabled());
-    await click("导入 1 项");
+    await waitFor(() => expect(review.getByRole("button", { name: "导入 1 项" })).toBeEnabled());
+    await fireEvent.click(review.getByRole("button", { name: "导入 1 项" }));
     await screen.findByText("刚安装的外观");
     expect(ipc.mock.calls.filter(([cmd]) => cmd === "install_mod")).toEqual([["install_mod", {
       path: "C:/test/A.zip", character: "Firefly", password: null,
@@ -377,8 +378,7 @@ describe("主窗口整合", () => {
   });
   it("游戏运行时拦下拖放，退出后安装会刷新当前角色详情", async () => {
     render(Page);
-    await screen.findByRole("button", { name: /^流萤/ });
-    await click(/^流萤/);
+    await fireEvent.click(await screen.findByRole("button", { name: /^流萤/ }));
     await screen.findByRole("switch", { name: /启用 原有外观/ });
     await waitFor(() => expect(native.drop).toBeDefined());
 
@@ -419,8 +419,7 @@ describe("主窗口整合", () => {
       return base(cmd, args);
     });
     render(Page);
-    await screen.findByRole("button", { name: /^流萤/ });
-    await click(/^流萤/);
+    await fireEvent.click(await screen.findByRole("button", { name: /^流萤/ }));
     const checks = await screen.findAllByRole("button", { name: "选择此 Mod" });
     for (const check of checks) await fireEvent.click(check);
     native.events.get("game-status-changed")?.({ payload: { running: true } });
@@ -479,8 +478,7 @@ describe("主窗口整合", () => {
     localStorage.setItem("liquimod_character_detail_view_mode", "list");
     Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1280 });
     render(Page);
-    await screen.findByRole("button", { name: /^流萤/ });
-    await click(/^流萤/);
+    await fireEvent.click(await screen.findByRole("button", { name: /^流萤/ }));
     await screen.findAllByRole("switch", { name: /启用 原有外观/ });
     await waitFor(() => expect(screen.getByRole("separator", { name: "拖拽调节详情面板宽度" })).toBeTruthy());
 
@@ -721,8 +719,7 @@ describe("主窗口整合", () => {
     });
 
     render(Page);
-    await screen.findByRole("button", { name: /^流萤/ });
-    await click(/^流萤/);
+    await fireEvent.click(await screen.findByRole("button", { name: /^流萤/ }));
     await screen.findByRole("heading", { name: "流萤" });
 
     game = "genshin";

@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import { sveltekit } from "@sveltejs/kit/vite";
@@ -44,6 +45,8 @@ export default defineConfig(async () => ({
   },
   test: {
     environment: "jsdom",
+    // 多个 jsdom 窗口同时冷启动会挤占交互测试的事件循环。
+    maxWorkers: Math.min(2, availableParallelism()),
     setupFiles: ["./src/test-setup.ts"],
   },
 }));

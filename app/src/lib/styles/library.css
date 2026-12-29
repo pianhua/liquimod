@@ -214,7 +214,7 @@
   --mark-size: 42px;
   display: grid;
   align-items: center;
-  grid-template-columns: var(--mark-size) minmax(0, 1fr) 32px;
+  grid-template-columns: var(--mark-size) minmax(0, 1fr) auto;
   gap: 12px;
   height: 74px;
   padding: 12px 46px 12px 14px;
@@ -240,3 +240,4 @@
 .lm-catalog-entry small { color: var(--lm-sub); font-size: 12px; }
 .lm-catalog-entry > small { text-align: right; font-variant-numeric: tabular-nums; }
 .lm-catalog-entry > small.lm-enabled { color: var(--lm-accent); font-weight: 600; }
+.lm-catalog-entry > small.lm-warning { color: var(--lm-warn); }
