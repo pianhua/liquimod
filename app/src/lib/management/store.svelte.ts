@@ -7,7 +7,7 @@ export const tools = [
   { id: "outfits", label: "外观分区", hint: "为同一角色区分不同服装，每个 Mod 同时只属于一个外观分区。" },
   { id: "tidy", label: "智能整理", hint: "按文件名和内容检查角色归属。只分析托管目录，散落文件留在原处。" },
   { id: "plans", label: "预设管理", hint: "独立编辑成员和备注，导入或导出 JSON 清单。应用前可预览整个仓库的启停变化。" },
-  { id: "keys", label: "按键管理", hint: "检索 INI 按键，查看同键占用。别名只保存在当前仓库，不改写 Mod 文件。" },
+  { id: "keys", label: "按键管理", hint: "点击按键查看同键占用，点击 Mod 名称定位。别名只保存在当前仓库。" },
   { id: "online", label: "在线资源", hint: "仅从你信任的 HTTPS 目录获取资源，校验后可进入导入预览。" },
   { id: "bin", label: "回收站", hint: "托管 Mod 在这里保留，恢复后保持停用。断开外部连接不占用回收站。" },
 ] as const;

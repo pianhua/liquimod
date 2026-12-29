@@ -225,9 +225,13 @@ export interface QuickIndex extends LibraryIdentity {
   running: boolean; mods: QuickMod[]; tags: ModTag[];
 }
 export type KeyAlias = { section: string; key: string; alias: string };
-export type KeyRow = { entry: ModRef; enabled: boolean; keys: ModKeyBindingDto[] };
+export type KeyRow = Pick<ModIndexDto, "enabled" | "category_id" | "storage_kind"> & {
+  entry: ModRef;
+  keys: ModKeyBindingDto[];
+};
 export type KeyReport = { rows: KeyRow[]; checked: number; partial: number; truncated: boolean };
 export interface ModKeyBindingDto {
+  alias_key?: string;
   alias?: string | null;
   section: string;
   key: string;
@@ -953,7 +957,8 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
       case "scan_library_keys": {
         const mods = await call<(ModIndexDto & ModRef)[]>("list_mod_index");
         const rows = await Promise.all(mods.slice(0, 2).map(async (entry) => ({
-          entry, enabled: entry.enabled, keys: await call<ModKeyBindingDto[]>("get_mod_keys", { id: entry.id }),
+          entry, enabled: entry.enabled, category_id: entry.category_id, storage_kind: entry.storage_kind,
+          keys: await call<ModKeyBindingDto[]>("get_mod_keys", { id: entry.id }),
         })));
         return { rows, checked: mods.length, partial: 0, truncated: false } as T;
       }

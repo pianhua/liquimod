@@ -51,6 +51,18 @@ test("仓库工具标题、搜索和分段筛选对齐，清空检索后焦点�
     await expect(search).toBeFocused();
     await expect(search).toHaveValue("");
     await expect(results).toHaveCount(2);
+    const columns = await d.locator(".mg-scroll").evaluate((scroll) => {
+      const left = (el: Element) => el.getBoundingClientRect().left;
+      const headers = Array.from(scroll.querySelectorAll(".mg-head > span"), left);
+      return [...scroll.querySelectorAll(".mg-row")].flatMap((row) => [
+        [".key-mod .mg-cut", ".key-mod small"], [".mg-name:nth-child(2) strong", ".mg-name:nth-child(2) small"],
+        [".caps kbd"], [":scope > span:nth-child(4)"],
+      ].map((selectors, i) => Math.max(...selectors.map((selector) =>
+        Math.abs(left(row.querySelector(selector)!) - headers[i])))));
+    });
+    expect(columns).toHaveLength(8);
+    expect(Math.max(...columns)).toBeLessThanOrEqual(1);
+    await fit(page);
   }
   await search.fill("Summer");
   await expect(results).toHaveCount(1);

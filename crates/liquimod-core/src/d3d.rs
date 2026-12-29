@@ -503,116 +503,125 @@ pub fn scan_mod_keys(mod_dir: &Path) -> Vec<ModKeyBinding> {
     scan_key_details(mod_dir).0
 }
 
-/// 第二项表示遇到离线、越界、链接或无法读取的文件。
+const MAX_BINDINGS: usize = 2048;
+
+// 同一 [Key] 段可以同时声明键盘和手柄输入，并有独立的回退键。
+#[derive(Default)]
+struct KeySection {
+    section: String,
+    forward: Vec<String>,
+    back: Vec<String>,
+    key_type: Option<String>,
+    variable: Option<String>,
+    steps: Option<usize>,
+    comment: Option<String>,
+}
+
+impl KeySection {
+    fn emit(self, bindings: &mut Vec<ModKeyBinding>) -> bool {
+        let len = self.forward.len().max(self.back.len());
+        for i in 0..len {
+            if bindings.len() >= MAX_BINDINGS {
+                return false;
+            }
+            let key = self.forward.get(i).cloned().unwrap_or_default();
+            let back = self.back.get(i).cloned();
+            bindings.push(ModKeyBinding {
+                section: self.section.clone(),
+                formatted_key: format_key_combination(&key),
+                formatted_back: back.as_deref().map(format_key_combination),
+                key,
+                back,
+                key_type: self.key_type.clone(),
+                variable: self.variable.clone(),
+                steps: self.steps,
+                comment: self.comment.clone(),
+            });
+        }
+        true
+    }
+}
+
+/// 第二项表示来源离线、超限、不可读取或部分按键为空。
 pub fn scan_key_details(mod_dir: &Path) -> (Vec<ModKeyBinding>, bool) {
     let mut bindings = Vec::new();
     let mut files = inputs::Inputs::new(mod_dir, 3);
     let mut partial = false;
     for content in files.by_ref() {
-        let mut current_sec: Option<String> = None;
-        let mut current_key: Option<String> = None;
-        let mut current_back: Option<String> = None;
-        let mut current_type: Option<String> = None;
-        let mut current_var: Option<String> = None;
-        let mut current_steps: Option<usize> = None;
-        let mut current_comment: Option<String> = None;
+        let mut current: Option<KeySection> = None;
         let mut last_comment: Option<String> = None;
-
         for line in content.lines() {
-            if bindings.len() >= 2048 {
-                return (bindings, true);
-            }
             if line.len() > 4096 {
                 partial = true;
                 continue;
             }
-            let trimmed = line.trim().trim_start_matches('\u{feff}');
-            if trimmed.is_empty() {
+            let text = line.trim_start_matches('\u{feff}').trim();
+            if text.is_empty() {
                 last_comment = None;
                 continue;
             }
-            if trimmed.starts_with(';') || trimmed.starts_with('#') {
-                last_comment = Some(
-                    trimmed
-                        .trim_start_matches([';', '#', ' '])
-                        .trim()
-                        .to_string(),
-                );
+            if text.starts_with([';', '#']) {
+                last_comment = Some(text.trim_start_matches([';', '#', ' ']).trim().to_owned());
                 continue;
             }
-
-            if trimmed.starts_with('[') && trimmed.ends_with(']') {
-                // 结算上一个 section
-                if let (Some(sec), Some(key)) = (current_sec.take(), current_key.take()) {
-                    bindings.push(ModKeyBinding {
-                        section: sec,
-                        formatted_key: format_key_combination(&key),
-                        key,
-                        formatted_back: current_back.as_deref().map(format_key_combination),
-                        back: current_back.take(),
-                        key_type: current_type.take(),
-                        variable: current_var.take(),
-                        steps: current_steps.take(),
-                        comment: current_comment.take(),
+            let (body, comment) = text.split_once(';').unwrap_or((text, ""));
+            let body = body.trim();
+            let inline = || (!comment.trim().is_empty()).then(|| comment.trim().to_owned());
+            if body.starts_with('[') && body.ends_with(']') {
+                if current
+                    .take()
+                    .is_some_and(|section| !section.emit(&mut bindings))
+                {
+                    return (bindings, true);
+                }
+                let name = body[1..body.len() - 1].trim();
+                if name.to_ascii_lowercase().starts_with("key") {
+                    current = Some(KeySection {
+                        section: name.to_owned(),
+                        comment: last_comment.take().or_else(inline),
+                        ..Default::default()
                     });
                 }
-
-                let sec_raw = trimmed[1..trimmed.len() - 1].trim();
-                if sec_raw.to_lowercase().starts_with("key") {
-                    current_sec = Some(sec_raw.to_string());
-                    current_key = None;
-                    current_back = None;
-                    current_type = None;
-                    current_var = None;
-                    current_steps = None;
-                    current_comment = last_comment.take();
-                } else {
-                    current_sec = None;
-                    last_comment = None;
-                }
+                last_comment = None;
                 continue;
             }
-
-            if current_sec.is_some() {
-                if let Some((k, v)) = trimmed.split_once('=') {
-                    let k_clean = k.trim().to_lowercase();
-                    let mut v_clean = v.trim();
-                    if let Some((val, inline_comm)) = v_clean.split_once(';') {
-                        v_clean = val.trim();
-                        if current_comment.is_none() && !inline_comm.trim().is_empty() {
-                            current_comment = Some(inline_comm.trim().to_string());
-                        }
+            last_comment = None;
+            let (Some(section), Some((name, value))) = (&mut current, body.split_once('=')) else {
+                continue;
+            };
+            let value = value.trim();
+            if section.comment.is_none() {
+                section.comment = inline();
+            }
+            match name.trim().to_ascii_lowercase().as_str() {
+                "key" | "back" => {
+                    if value.is_empty() {
+                        partial = true;
+                        continue;
                     }
-                    match k_clean.as_str() {
-                        "key" => current_key = Some(v_clean.to_string()),
-                        "back" => current_back = Some(v_clean.to_string()),
-                        "type" => current_type = Some(v_clean.to_string()),
-                        var if var.starts_with('$') => {
-                            current_var = Some(k.trim().to_string());
-                            let step_count = v_clean.split(',').count();
-                            if step_count > 1 {
-                                current_steps = Some(step_count);
-                            }
-                        }
-                        _ => {}
+                    let values = if name.trim().eq_ignore_ascii_case("key") {
+                        &mut section.forward
+                    } else {
+                        &mut section.back
+                    };
+                    // 先限制每个方向的收集量，再结算段，避免单个超长段挤满内存。
+                    if bindings.len() + values.len() >= MAX_BINDINGS {
+                        partial = true;
+                    } else {
+                        values.push(value.to_owned());
                     }
                 }
+                "type" => section.key_type = Some(value.to_owned()),
+                var if var.starts_with('$') => {
+                    section.variable = Some(name.trim().to_owned());
+                    let steps = value.split(',').count();
+                    section.steps = (steps > 1).then_some(steps);
+                }
+                _ => (),
             }
         }
-
-        // 结算文件末尾的 section
-        if let (Some(sec), Some(key)) = (current_sec.take(), current_key.take()) {
-            bindings.push(ModKeyBinding {
-                section: sec,
-                formatted_key: format_key_combination(&key),
-                key,
-                formatted_back: current_back.as_deref().map(format_key_combination),
-                back: current_back.take(),
-                key_type: current_type.take(),
-                variable: current_var.take(),
-                steps: current_steps.take(),
-                comment: current_comment.take(),
-            });
+        if current.is_some_and(|section| !section.emit(&mut bindings)) {
+            return (bindings, true);
         }
     }
     (bindings, partial || files.partial)
@@ -992,6 +1001,48 @@ $weapon = 0,1
         assert_eq!(k2.section, "KeyWeapon");
         assert_eq!(k2.formatted_key, "F");
         assert_eq!(k2.comment.as_deref(), Some("武器切换"));
+    }
+
+    #[test]
+    fn repeated_forward_and_back_bindings_survive_in_declaration_order() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("panel.ini"),
+            "; 换装\n[KeyCycle] ; keyboard + controller\nKey = E\nKey = XB_RIGHT_SHOULDER\nBack = Q\nBack = XB_LEFT_SHOULDER\nType = cycle\n$skin = 0,1,2\n[KeySolo]\nkey = f\nback = VK_SHIFT F\nback = VK_CONTROL F\n[KeyBack]\nback = VK_LEFT\n[Constants]\nkey = fake\n"
+        ).unwrap();
+        let (keys, partial) = scan_key_details(root.path());
+        assert!(!partial);
+        assert_eq!(keys.len(), 5);
+        assert_eq!(
+            (keys[0].key.as_str(), keys[0].back.as_deref()),
+            ("E", Some("Q"))
+        );
+        assert_eq!(
+            (keys[1].key.as_str(), keys[1].back.as_deref()),
+            ("XB_RIGHT_SHOULDER", Some("XB_LEFT_SHOULDER"))
+        );
+        assert_eq!(keys[1].steps, Some(3));
+        assert_eq!(keys[1].comment.as_deref(), Some("换装"));
+        assert_eq!(keys[2].formatted_back.as_deref(), Some("Shift + F"));
+        assert!(keys[3].key.is_empty());
+        assert_eq!(keys[3].formatted_back.as_deref(), Some("Ctrl + F"));
+        assert_eq!(keys[4].formatted_back.as_deref(), Some("←"));
+    }
+
+    #[test]
+    fn key_limit_applies_to_repeated_lines_within_a_single_section() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("many.ini");
+        for (count, overflow) in [(MAX_BINDINGS, false), (MAX_BINDINGS + 1, true)] {
+            let mut text = String::from("[KeyMany]\n");
+            for n in 0..count {
+                text.push_str(&format!("key = Key{n}\n"));
+            }
+            std::fs::write(&path, text).unwrap();
+            let (keys, partial) = scan_key_details(root.path());
+            assert_eq!(keys.len(), MAX_BINDINGS);
+            assert_eq!(partial, overflow);
+            assert_eq!(keys.last().unwrap().key, format!("Key{}", MAX_BINDINGS - 1));
+        }
     }
 
     #[test]
