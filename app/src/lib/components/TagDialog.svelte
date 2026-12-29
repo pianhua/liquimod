@@ -256,7 +256,7 @@
 </dialog>
 
 <style>
-  .tag-dialog { width: min(456px, 94vw); max-height: calc(100dvh - 32px); padding: 18px 24px 20px; }
+  .tag-dialog { width: min(456px, 94vw); max-height: calc(100dvh - 32px); }
   .tag-dialog[open] { display: flex; flex-direction: column; }
   .tag-dialog header { margin-bottom: 12px; flex: none; }
   .description, .hint, .caption, .empty { font-size: 12px; color: var(--lm-sub); }

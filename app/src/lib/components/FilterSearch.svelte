@@ -63,11 +63,7 @@
   }
   .lm-find button {
     position: absolute;
-    right: 4px;
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
+    inset-inline-end: var(--lm-clear-gap);
     color: var(--lm-sub);
   }
-  .lm-find button :global(svg) { width: 14px; height: 14px; }
 </style>

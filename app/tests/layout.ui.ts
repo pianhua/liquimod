@@ -16,7 +16,15 @@ function aligned(a: number, b: number, description: string) {
 async function bounds(locator: Locator) {
   const box = await locator.boundingBox();
   if (!box) throw new Error(`无法测量 ${locator}`);
-  return { ...box, right: box.x + box.width, centerY: box.y + box.height / 2 };
+  return { ...box, right: box.x + box.width, centerX: box.x + box.width / 2, centerY: box.y + box.height / 2 };
+}
+
+async function checkCorner(container: Locator, icon: Locator, name: string) {
+  const frame = await bounds(container);
+  const face = await bounds(icon);
+  aligned(face.width, face.height, name + "的按钮宽高");
+  await expect(icon).toHaveCSS("border-radius", "50%");
+  aligned(frame.right - face.centerX, face.centerY - frame.y, name + "的上、右边距");
 }
 
 test("侧栏、页头和卡片的边线不受滚动条或视图切换影响", async ({ page }) => {
@@ -69,23 +77,38 @@ test("标题栏在宽度切换点留出拖动空间，最小窗口默认分类�
   aligned(title.centerY, (await bounds(page.locator(".lm-heading h1"))).centerY, "进入详情时标题不跳动");
 });
 
-test("窗口按钮保留整高点击区，圆形反馈与工具栏居中对齐", async ({ page }) => {
+test("窗口按钮等距排列，关闭图标对准右上角平分线且点击区延伸到边缘", async ({ page }) => {
   const bar = page.getByRole("banner");
   const names = ["最小化", "最大化", "关闭"];
-  for (const [width, height, hitWidth, diameter] of [[1200, 800, 42, 32], [900, 600, 36, 28]]) {
+  // 宽度控制按钮间距，高度控制顶栏密度，两者可独立切换。
+  for (const [width, height] of [[1200, 800], [900, 600], [900, 800], [1061, 740]]) {
     await page.setViewportSize({ width, height });
+    const hitWidth = width <= 1060 ? 36 : 42;
+    const diameter = width <= 1060 ? 28 : 32;
     const header = await bounds(bar);
     const tools = await bounds(bar.locator(".lm-utilities"));
+    await checkCorner(bar, bar.locator(".lm-exit svg"), "主窗口");
+    const toggle = await bounds(bar.locator(".lm-brand .lm-icon"));
+    aligned(toggle.centerY, tools.centerY, "侧栏开关与工具栏");
+    aligned(toggle.centerX, (await bounds(page.getByRole("button", { name: "新建分类" }))).centerX, "侧栏开关与新建分类");
+    aligned(toggle.centerX, (await bounds(page.locator(".lm-favorites-link small"))).centerX, "侧栏开关与收藏数");
+    expect(tools.x - (await bounds(bar.locator(".lm-search"))).right).toBeGreaterThanOrEqual(12);
+    const centers = [];
     for (const name of names) {
       const button = bar.getByRole("button", { name, exact: true });
       const icon = button.locator("svg");
       const hit = await bounds(button);
       const face = await bounds(icon);
-      expect(hit.width).toBe(hitWidth);
+      if (name === "关闭") {
+        expect(hit.width).toBeGreaterThanOrEqual(hitWidth);
+        aligned(hit.right, width, "关闭按钮可从最右侧点击");
+      } else {
+        expect(hit.width).toBe(hitWidth);
+      }
       expect(hit.height).toBe(header.height);
       aligned(face.centerY, tools.centerY, name + "与工具栏垂直居中");
-      aligned(face.x + face.width / 2, hit.x + hit.width / 2, name + "水平居中");
-      if (name === "关闭") aligned(hit.right, width, "关闭按钮可从最右侧点击");
+      aligned(face.centerX, hit.x + hitWidth / 2, name + "在基础点击区内水平居中");
+      centers.push(face.centerX);
       // 故意悬停在圆形之外，验证没有缩小点击范围。
       await button.hover({ position: { x: hit.width - 1, y: hit.height / 2 } });
       await expect(button).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
@@ -93,6 +116,7 @@ test("窗口按钮保留整高点击区，圆形反馈与工具栏居中对齐",
       expect([face.width, face.height]).toEqual([diameter, diameter]);
       await expect(icon).toHaveCSS("border-radius", "50%");
     }
+    aligned(centers[1] - centers[0], centers[2] - centers[1], "三个窗口按钮等距");
     await page.mouse.move(0, 0);
     await bar.getByRole("button", { name: "切换明暗主题" }).focus();
     for (const name of names) {
@@ -102,6 +126,92 @@ test("窗口按钮保留整高点击区，圆形反馈与工具栏居中对齐",
       await expect(button.locator("svg")).toHaveCSS("outline-style", "solid");
     }
     await bar.getByRole("button", { name: "切换明暗主题" }).click();
+  }
+});
+
+test("游戏运行时搜索框仍居中，热重载工具组和搜索框之间可拖动", async ({ page }) => {
+  // 只在浏览器内模拟运行状态，渲染真实标题栏，不触发任何原生命令。
+  await page.addInitScript(() => {
+    let id = 0;
+    Object.assign(window, {
+      __TAURI_INTERNALS__: {
+        metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
+        transformCallback: () => ++id,
+        async invoke(cmd: string) {
+          if (cmd === "get_game_status") return { running: true };
+          if (cmd === "get_config") return { active_game: "hsr", theme: "auto", favorite_characters: [] };
+          if (cmd === "plugin:window|is_maximized") return false;
+          if (cmd === "plugin:event|listen") return ++id;
+          return [];
+        },
+      },
+    });
+  });
+  await page.reload();
+  await expect(page.getByRole("button", { name: "手动热重载 F10" })).toBeVisible();
+  for (const width of [900, 1060, 1061, 1120, 1121, 1199, 1200]) {
+    await page.setViewportSize({ width, height: 800 });
+    const search = await bounds(page.locator(".lm-search"));
+    const tools = await bounds(page.locator(".lm-utilities"));
+    aligned(search.centerX, width / 2, "当前列表搜索框在窗口正中");
+    expect(tools.x - search.right, width + "px 下的拖动空间").toBeGreaterThanOrEqual(12);
+  }
+  expect(await page.pageErrors()).toEqual([]);
+});
+
+test("搜索框清空按钮及常用弹窗的关闭按钮保持等边留白", async ({ page }) => {
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const dialog = page.getByRole("dialog");
+  const checkDialog = async (name: string) => {
+    const close = dialog.getByRole("button", { name: /^关闭/ }).first();
+    await expect(close).toBeVisible();
+    for (const [width, height] of [[1200, 800], [900, 600]]) {
+      await page.setViewportSize({ width, height });
+      await checkCorner(dialog, close, name);
+    }
+    await close.click();
+    await expect(dialog).toBeHidden();
+  };
+  const field = page.locator(".lm-search");
+  await field.getByRole("searchbox").fill("流萤");
+  await checkCorner(field, button("清空搜索"), "标题栏搜索");
+  await button("清空搜索").click();
+  await expect(field.getByRole("searchbox")).toBeFocused();
+  await button("新建分类").click();
+  await checkDialog("分类");
+  await button("仓库管理").click();
+  await checkDialog("仓库管理");
+  await button("预设").click();
+  await button("预览预设 截图模式").click();
+  await checkDialog("预设预览");
+});
+
+test("图片预览、标签编辑和角色分配的关闭按钮不随说明文字偏移", async ({ page }) => {
+  const dialog = page.getByRole("dialog");
+  const checkAndDismiss = async (name: string) => {
+    await expect(dialog).toBeVisible();
+    await checkCorner(dialog, dialog.getByRole("button", { name: /^关闭/ }), name);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+  };
+  await page.getByRole("button", { name: /^黄泉 ·/ }).click();
+  await page.getByRole("button", { name: "预览 preview.png" }).click();
+  await checkAndDismiss("图片预览");
+  await page.getByRole("button", { name: "编辑标签", exact: true }).click();
+  await checkAndDismiss("标签编辑");
+  await page.getByRole("button", { name: "卡片网格视图" }).click();
+  await page.getByRole("listitem").first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: /重新分配角色/ }).click();
+  await checkAndDismiss("重新分配角色");
+});
+
+test("置顶小窗的关闭按钮与窗口上沿、右沿等距", async ({ page }) => {
+  await page.goto("/quick");
+  const close = page.getByRole("button", { name: "关闭小窗" });
+  await expect(close).toBeVisible();
+  for (const [width, height] of [[328, 390], [398, 564]]) {
+    await page.setViewportSize({ width, height });
+    await checkCorner(page.getByRole("main"), close, "置顶小窗");
   }
 });
 
@@ -165,6 +275,9 @@ for (const width of [900, 1200]) {
     const art = await bounds(inspector.locator(".lm-art"));
     const name = await bounds(inspector.locator(".lm-modname"));
     const action = await bounds(inspector.locator("footer button").first());
+    await checkCorner(inspector, inspector.getByRole("button", { name: "关闭详情" }), "详情面板");
+    const tags = inspector.locator(".mod-tags");
+    aligned((await bounds(tags.getByRole("button"))).right, art.right, "标签操作与预览右边缘");
     aligned(title.x, art.x, "详情标题与预览");
     aligned(art.x, name.x, "预览与名称左边缘");
     aligned(art.right, name.right, "预览与开关区右边缘");

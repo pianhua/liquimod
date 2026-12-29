@@ -8,6 +8,14 @@
   font-weight: 500;
 }
 .lm-icon { flex: none; width: var(--lm-control-height); padding: 0; }
+/* 独立图标的反馈为圆形，分段控件和带边框的按钮沿用各自的轮廓。 */
+.lm-icon:where(:not(.lm-outline)) { border-radius: 50%; }
+.lm-search, .lm-find {
+  --lm-clear-size: 24px;
+  --lm-clear-gap: calc((var(--lm-control-height) - var(--lm-clear-size)) / 2);
+}
+:is(.lm-search, .lm-find) .lm-icon { width: var(--lm-clear-size); height: var(--lm-clear-size); }
+:is(.lm-search, .lm-find) .lm-icon svg { width: 14px; height: 14px; }
 .lm-icon:enabled:hover, .lm-plain:enabled:hover, .lm-option:enabled:hover,
 .lm-navitem:not(.lm-active):hover, .lm-segment button:not([aria-pressed=true]):hover {
   background: var(--lm-hover);

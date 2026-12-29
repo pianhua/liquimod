@@ -218,10 +218,10 @@
 <style>
   .quick { height: 100dvh; display: flex; flex-direction: column; background: var(--lm-canvas); border: 1px solid var(--lm-line); border-radius: 0; }
   header, .controls > div, footer, .info, .items > div { display: flex; align-items: center; }
-  header { padding: 6px 8px 4px 12px; gap: 4px; color: var(--lm-sub); }
+  header { padding: 8px 8px 2px 12px; gap: 4px; color: var(--lm-sub); }
   header > :global(svg) { pointer-events: none; }
   header h1 { flex: none; font-size: 16px; line-height: 22px; color: var(--lm-ink); }
-  header .lm-icon { border-radius: 50%; width: 30px; height: 30px; }
+  header .lm-icon { width: 30px; height: 30px; }
   header small { margin: 0 auto 0 5px; }
   .controls { padding: 6px 16px 8px; }
   label { display: flex; position: relative; align-items: center; }

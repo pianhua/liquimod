@@ -236,13 +236,16 @@
   .lm-lightbox::backdrop { background: var(--lm-canvas); }
   @keyframes appear { from { opacity: 0; } }
   header {
+    --tool-size: 36px;
     display: grid;
     grid-template-columns: 1fr auto 1fr;
     align-items: center;
     gap: 16px;
-    padding: 14px var(--lm-edge);
+    flex: none;
+    min-height: calc(2 * var(--tool-size));
+    padding-inline: calc(var(--tool-size) / 2);
     background: var(--lm-panel);
-    border-bottom: 1px solid var(--lm-line);
+    box-shadow: inset 0 -1px var(--lm-line);
   }
   .info { min-width: 0; }
   strong {
@@ -268,7 +271,13 @@
   .lm-lightbox button:disabled { cursor: default; opacity: .5; }
   .lm-lightbox button:focus-visible { outline: 2px solid var(--lm-accent); outline-offset: 2px; }
   .lm-lightbox :global(svg) { width: 17px; height: 17px; }
-  .actions .lm-icon { width: 34px; height: 34px; background: var(--lm-tint); color: var(--lm-text); }
+  .actions .lm-icon {
+    width: var(--tool-size);
+    height: var(--tool-size);
+    border-radius: 50%;
+    background: var(--lm-tint);
+    color: var(--lm-text);
+  }
   .actions .lm-icon:enabled:hover { background: var(--lm-border); }
   .scale button { font-size: 20px; color: var(--lm-text); width: 34px; height: 30px; }
   .scale button:enabled:hover { background: var(--lm-control); box-shadow: var(--lm-button-shadow); }

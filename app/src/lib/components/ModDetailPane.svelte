@@ -747,7 +747,7 @@
   button.manage-keys { color: var(--lm-accent); font-size: 12px; margin-left: auto; padding: 2px 4px; }
   button.manage-keys:hover { text-decoration: underline; }
   .mod-tags h3 { margin: -4px 0; }
-  .mod-tags button { height: 28px; padding-inline: 8px; margin-right: -8px; font-size: 12px; color: var(--lm-accent); }
+  .mod-tags button { height: 28px; padding-inline: 8px; border-radius: var(--lm-pill); font-size: 12px; color: var(--lm-accent); }
   .tag-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
   .tag-list span {
     max-width: 100%; padding: 3px 10px; border-radius: var(--lm-pill); background: var(--lm-tint);

@@ -332,7 +332,7 @@
 
 <style>
   .import-review {
-    --inset: min(var(--lm-edge), 24px);
+    --inset: var(--lm-dialog-edge);
     width: min(856px, 95vw);
     max-height: min(760px, calc(100dvh - 56px));
     padding: 0;
@@ -351,11 +351,11 @@
     margin: 0;
     padding-inline: var(--inset);
   }
-  .import-review header { padding-block: 20px 10px; justify-content: flex-start; }
+  .import-review header { padding-block: var(--inset) 10px; justify-content: flex-start; }
   .game { color: var(--lm-sub); font-size: 13px; }
   .source-actions, .tools { display: flex; align-items: center; gap: 8px; }
   .source-actions { margin-left: auto; }
-  .source-actions .lm-outline { height: 32px; }
+  .source-actions .lm-outline { height: var(--lm-dialog-action); }
   .notice {
     margin: 8px var(--inset);
     padding: 4px 12px;
@@ -487,7 +487,7 @@
     pointer-events: none;
   }
   @media (max-height: 740px) {
-    .import-review header { padding-block: 14px 4px; }
+    .import-review header { padding-bottom: 4px; }
     .toolbar, .filters button { height: 42px; min-height: 42px; }
     .import-review footer { padding-block: 12px; }
     .import-list { --row-height: 58px; }
