@@ -2,6 +2,7 @@
   import { onMount, tick } from "svelte";
   import { api, type ModGroup, type GroupEdit, type LibraryIdentity, type ModIndexDto } from "$lib/api";
   import { IconChevronDown, IconPencil, IconTrash, IconLayers } from "$lib/components/icons";
+  import SelectField from "$lib/components/SelectField.svelte";
   import ModPicker from "./ModPicker.svelte";
   import { groupNameError, versionSuggestions } from "./groups";
   import { asRef, type ManagementStore } from "./store.svelte";
@@ -109,12 +110,12 @@
 {:else if editing}
   <div class="mg-toolbar">
     {#if outfits}
-      <select class="lm-field" aria-label="分区所属角色" disabled={!!original || locked} bind:value={character}
-        onchange={() => selected = []}>
+      <SelectField style="max-width: 200px" aria-label="分区所属角色" disabled={!!original || locked} value={character}
+        onchange={(e) => { character = e.currentTarget.value; selected = []; }}>
         {#each characters.includes(character) ? characters : [character, ...characters] as key}
           <option value={key}>{names.get(key) ?? key}</option>
         {/each}
-      </select>
+      </SelectField>
     {/if}
     <input class="lm-field" placeholder={noun + "名称"} aria-label={noun + "名称"} bind:value={name} bind:this={input} disabled={locked} />
   </div>
@@ -183,6 +184,5 @@
   .member { width: 100%; display: grid; grid-template-columns: 1fr minmax(90px,20%) 58px; text-align: left; gap: 12px; background: var(--lm-canvas); }
   .member span { padding-left: 24px; }
   .member small:last-child { text-align: right; }
-  select.lm-field { max-width: 200px; }
   .mg-scroll h3 { margin: 18px 0 6px 8px; font-size: 14px; }
 </style>

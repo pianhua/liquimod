@@ -39,6 +39,7 @@
   import CollectionStatus from "$lib/components/CollectionStatus.svelte";
   import MenuPopover, { type MenuOption } from "$lib/components/MenuPopover.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
+  import SelectField from "$lib/components/SelectField.svelte";
   import InlineNotice from "$lib/components/InlineNotice.svelte";
   import SearchOverlay from "$lib/components/SearchOverlay.svelte";
   import type { SearchAction } from "$lib/search";
@@ -1928,7 +1929,7 @@
   <p>外部目录只建立索引，源文件保持原样。</p>
   <label>
     归属角色、武器或分类
-    <select class="lm-field" name="target" aria-label="归属角色、武器或分类">
+    <SelectField name="target" aria-label="归属角色、武器或分类">
       {#each homeCharacters as c (c.internal_name)}
         <option value={c.internal_name}>{c.display_name}</option>
       {/each}
@@ -1942,7 +1943,7 @@
       {#each categories as c (c.id)}
         <option value={c.kind ?? ""}>{c.name}</option>
       {/each}
-    </select>
+    </SelectField>
   </label>
 </Dialog>
 

@@ -37,6 +37,11 @@ test("合集与外观可交叉筛选，解散不会影响条目和启停", async
   await expect(d.getByText("2 个 Mod · 1 已启用")).toBeVisible();
   await button(d, "外观分区").click();
   await button(d, "新建分区").click();
+  const owner = d.getByLabel("分区所属角色");
+  await owner.click();
+  await expect(owner).toHaveCSS("appearance", "base-select");
+  await page.keyboard.press("Escape");
+  await expect(owner).toBeFocused();
   await d.getByLabel("分区名称").fill("原装");
   await d.getByLabel("选择 Battle FX+").check();
   await button(d, "保存分区").click();
@@ -45,7 +50,20 @@ test("合集与外观可交叉筛选，解散不会影响条目和启停", async
   await button(page, /^黄泉 ·/).click();
   await button(page, "标签筛选").click();
   await page.getByLabel("Mod 合集筛选").selectOption({ label: "日常分享" });
-  await page.getByLabel("外观分区筛选").selectOption({ label: "原装" });
+  const outfit = page.getByLabel("外观分区筛选");
+  const leftEdges = await page.locator(".filter-panel .source .lm-segment, .filter-panel select")
+    .evaluateAll((controls) => controls.map((control) => control.getBoundingClientRect().left));
+  expect(leftEdges).toHaveLength(3);
+  expect(new Set(leftEdges).size).toBe(1);
+  await outfit.click();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  await expect(outfit).toBeFocused();
+  await expect(outfit).toHaveValue("");
+  await outfit.press("Enter");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(outfit.locator("selectedcontent")).toHaveText("原装");
   await fit(page);
   await button(page, "查看 1 项").click();
   await expect(page.getByRole("listitem")).toHaveAccessibleName("Battle FX+");
@@ -56,6 +74,39 @@ test("合集与外观可交叉筛选，解散不会影响条目和启停", async
   await page.keyboard.press("Escape");
   await expect(page.getByRole("listitem")).toHaveCount(2);
   await expect(button(page, "仓库管理")).toBeFocused();
+});
+
+test("组合筛选长名称收起时保留箭头，展开后显示全文，Esc 逐层返回", async ({ page }) => {
+  const name = "长名称" + "SpringOutfit".repeat(3);
+  const d = await manage(page);
+  await button(d, "新建合集").click();
+  await d.getByLabel("合集名称").fill(name);
+  await d.getByLabel("选择 Summer Skin").check();
+  await button(d, "保存合集").click();
+  await expect(d.getByText("已保存「" + name + "」")).toBeVisible();
+  await button(d, "关闭仓库管理").click();
+  await button(page, /^黄泉 ·/).click();
+  const trigger = button(page, /^标签筛选/);
+  await trigger.click();
+  const field = page.getByLabel("Mod 合集筛选");
+  await field.selectOption({ label: name });
+  const label = field.locator("selectedcontent");
+  await expect(label).toHaveText(name);
+  await expect(label).toHaveCSS("text-overflow", "ellipsis");
+  expect(await label.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  const caret = field.locator("svg");
+  await expect(caret).toBeInViewport({ ratio: 1 });
+  const textRect = (await label.boundingBox())!;
+  expect((await caret.boundingBox())!.x).toBeGreaterThan(textRect.x + textRect.width);
+  await fit(page);
+  await field.click();
+  const row = field.locator("option:checked");
+  await expect(row).toBeInViewport({ ratio: 1 });
+  expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth && el.clientHeight > 36)).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
 });
 
 test("卸载进入回收站，恢复后保持停用，永久删除需核对名称", async ({ page }) => {

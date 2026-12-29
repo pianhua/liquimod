@@ -5,6 +5,7 @@
   import { currentManagement } from "$lib/management/store.svelte";
   import { emptyConditions, tagCounts, toggleId, type ModConditions } from "$lib/tags";
   import { IconChevronDown, IconSearch, IconSliders } from "./icons";
+  import SelectField from "./SelectField.svelte";
 
   let { mods, conditions = $bindable(), disabled = false, matched, onedittags }: {
     mods: { id: number }[];
@@ -105,7 +106,8 @@
     };
     const keydown = (event: KeyboardEvent) => {
       event.stopPropagation();
-      if (event.isComposing) return;
+      // 自定义外观的原生选择器会把按键发给 option。Esc 先交给它收起列表。
+      if (event.isComposing || event.target instanceof HTMLOptionElement) return;
       if (event.key === "Escape") {
         event.preventDefault();
         close(true);
@@ -174,13 +176,13 @@
         {#if groups.length || conditions[key]}
           <div class="group-select">
             <span>{title}</span>
-            <select aria-label={title + "筛选"} value={conditions[key]?.id ?? ""}
+            <SelectField aria-label={title + "筛选"} value={conditions[key]?.id ?? ""}
               onchange={(e) => conditions = { ...conditions, [key]: groups.find((g) => g.id === Number(e.currentTarget.value)) }}>
               <option value="">全部</option>
               {#each groups as g (g.id)}
                 <option value={g.id}>{g.name}{g.character && groups.some((a) => a.name === g.name && a.id !== g.id) ? " · " + g.character : ""}</option>
               {/each}
-            </select>
+            </SelectField>
           </div>
         {/if}
       {/each}
@@ -237,8 +239,6 @@
 {/if}
 
 <style>
-  .group-select { display: grid; grid-template-columns: 78px 1fr; align-items: center; flex: none; padding-top: 7px; }
-  .group-select select { height: 32px; min-width: 0; color: var(--lm-text); padding: 0 8px; border: 1px solid var(--lm-border); background: var(--lm-inset); border-radius: var(--lm-r); }
   .lm-filter-trigger { height: 30px; gap: 5px; padding-inline: 8px; color: var(--lm-sub); flex: none; }
   .lm-filter-trigger.active { color: var(--lm-accent); background: var(--lm-selected); }
   .lm-filter-trigger span { display: inline-flex; }
@@ -252,14 +252,20 @@
     width: 344px; max-width: calc(100vw - 20px); overflow: auto; overscroll-behavior: contain;
     background: var(--lm-panel);
   }
-  .panel-head, .label-head, .panel-foot, .source, label, .search {
+  .panel-head, .label-head, .panel-foot, label, .search {
     display: flex; align-items: center; gap: 8px; flex: none;
   }
-  .panel-head, .label-head, .source { justify-content: space-between; }
+  .panel-head, .label-head { justify-content: space-between; }
   .panel-head b { font-size: 15px; }
   .link { color: var(--lm-accent); font-size: 12px; height: 28px; }
   .link:hover { text-decoration: underline; }
+  .source, .group-select {
+    display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; flex: none;
+  }
   .source { padding-block: 10px 12px; border-bottom: 1px solid var(--lm-line); }
+  .source .lm-segment { justify-self: start; }
+  .group-select { padding-top: 8px; }
+  .group-select :global(select) { grid-column: 2 / -1; height: 32px; padding-inline: 10px; }
   .label-head { padding-block: 12px 10px; }
   .filter-panel .lm-segment { height: 30px; padding: 2px; }
   .lm-segment button { font-size: 12px; padding-inline: 9px; }

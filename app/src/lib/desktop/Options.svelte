@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { api, type DesktopOptions, type DesktopStatus } from "$lib/api";
   import { IconMonitor } from "$lib/components/icons";
+  import SelectField from "$lib/components/SelectField.svelte";
 
   const shortcuts = ["Ctrl+Alt+M", "Ctrl+Alt+Q", "Ctrl+Shift+Space", "Alt+Shift+M"];
   let status = $state.raw<DesktopStatus>();
@@ -39,13 +40,13 @@
 <div class="lm-setting">
   <div><b>全局快捷键</b><p>显示或隐藏置顶小窗，仅在 LiquiMod 运行时生效。</p></div>
   <div>
-    <select class="lm-field" aria-label="置顶小窗全局快捷键" value={status?.active.shortcut ?? ""}
+    <SelectField style="width: 184px" aria-label="置顶小窗全局快捷键" value={status?.active.shortcut ?? ""}
       disabled={busy || !status} onchange={(e) => choose(e.currentTarget)}>
       <option value="">关闭</option>
       {#each shortcuts as key}
         <option value={key}>{key.replaceAll("+", " + ")}</option>
       {/each}
-    </select>
+    </SelectField>
   </div>
 </div>
 <div class="lm-setting">
@@ -59,8 +60,6 @@
 {/if}
 
 <style>
-  select { width: 182px; padding-right: 6px; }
-  option { background: var(--lm-panel); }
   [role="alert"] { color: var(--lm-warn); padding-top: 12px; overflow-wrap: anywhere; }
   @container (max-width: 580px) { .lm-setting { gap: 12px; } }
   @container (max-width: 460px) { .lm-setting { align-items: flex-start; flex-direction: column; } }
