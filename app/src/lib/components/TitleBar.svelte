@@ -138,47 +138,49 @@
     {#if searchVisible}
       <SearchBar bind:value={query} placeholder={searchPlaceholder} />
     {/if}
+  </div>
 
-    <div class="lm-right" data-tauri-drag-region="false">
-      <div class="lm-utilities">
-        {#if onsearch}
-          <button
-            type="button"
-            class="lm-plain lm-search-all"
-            aria-label="全局搜索 Ctrl K"
-            title="全局搜索与快捷操作 · Ctrl K"
-            aria-haspopup="dialog"
-            aria-keyshortcuts="Control+k"
-            onclick={onsearch}
-          >
-            <IconSearch />
-            <span>全局搜索</span>
-            <kbd>Ctrl K</kbd>
-          </button>
-        {/if}
-        {#if onquick}
-          <button type="button" class="lm-icon" aria-label="打开置顶小窗" title="打开置顶小窗" onclick={onquick}>
-            <IconMonitor />
-          </button>
-        {/if}
-        {#if gameRunning}
-          <button type="button" class="lm-hot" aria-label="手动热重载 F10" aria-keyshortcuts="F10" title="手动热重载 F10" onclick={() => onreload?.()}>
-            <IconRefresh />
-            热重载 <kbd>F10</kbd>
-          </button>
-        {/if}
+  <div class="lm-right" data-tauri-drag-region="false">
+    <div class="lm-utilities">
+      {#if onsearch}
         <button
           type="button"
-          class="lm-icon"
-          aria-label="切换明暗主题"
-          title="切换明暗主题"
-          aria-disabled={themePending}
-          onclick={() => !themePending && ontoggletheme?.()}
+          class="lm-plain lm-search-all"
+          aria-label="全局搜索 Ctrl K"
+          title="全局搜索与快捷操作 · Ctrl K"
+          aria-haspopup="dialog"
+          aria-keyshortcuts="Control+k"
+          onclick={onsearch}
         >
-          {#if theme === "dark"}<IconSun />{:else}<IconMoon />{/if}
+          <IconSearch />
+          <span>全局搜索</span>
+          <kbd>Ctrl K</kbd>
         </button>
-      </div>
-      <span class="lm-vline" aria-hidden="true"></span>
+      {/if}
+      {#if onquick}
+        <button type="button" class="lm-icon" aria-label="打开置顶小窗" title="打开置顶小窗" onclick={onquick}>
+          <IconMonitor />
+        </button>
+      {/if}
+      {#if gameRunning}
+        <button type="button" class="lm-hot" aria-label="手动热重载 F10" aria-keyshortcuts="F10" title="手动热重载 F10" onclick={() => onreload?.()}>
+          <IconRefresh />
+          热重载 <kbd>F10</kbd>
+        </button>
+      {/if}
+      <button
+        type="button"
+        class="lm-icon"
+        aria-label="切换明暗主题"
+        title="切换明暗主题"
+        aria-disabled={themePending}
+        onclick={() => !themePending && ontoggletheme?.()}
+      >
+        {#if theme === "dark"}<IconSun />{:else}<IconMoon />{/if}
+      </button>
+    </div>
+    <span class="lm-vline" aria-hidden="true"></span>
+    <div class="lm-window-controls">
       <button type="button" aria-label="最小化" title="最小化" onclick={() => act("minimize")}>
         <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.15" aria-hidden="true">
           <path d="M1.5 6h9" />

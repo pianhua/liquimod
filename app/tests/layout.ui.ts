@@ -77,6 +77,61 @@ test("标题栏在宽度切换点留出拖动空间，最小窗口默认分类�
   aligned(title.centerY, (await bounds(page.locator(".lm-heading h1"))).centerY, "进入详情时标题不跳动");
 });
 
+test("标题栏与导入区分隔线共用一列，进入详情后导入按钮仍靠齐右边线", async ({ page }) => {
+  const windowLine = page.getByRole("banner").locator(".lm-vline");
+  const actions = page.locator(".lm-actions");
+  const actionLine = actions.locator(".lm-vline");
+  const importButton = actions.getByRole("button", { name: "导入 Mod" });
+  const sizes = [
+    [900, 600], [900, 800], [1060, 740], [1061, 741], [1080, 800], [1081, 800],
+    [1200, 800], [1200, 700], [1399, 800], [1400, 800], [1440, 700],
+  ];
+  const gridEdges = new Map<number, number>();
+  for (const detail of [false, true]) {
+    if (detail) await page.getByRole("button", { name: /^黄泉 ·/ }).click();
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height });
+      const context = `${detail ? "角色详情" : "角色库"} ${width} × ${height}`;
+      if (!detail) gridEdges.set(width, (await bounds(page.locator(".lm-grid"))).right);
+      aligned((await bounds(importButton)).right, gridEdges.get(width)!, context + " 导入与末列");
+      await expect(actions.locator(".lm-preset-trigger span")).toBeVisible();
+      await expect(actions.locator(".lm-sort span")).toBeVisible();
+      await expect(actionLine).toBeVisible();
+      const upper = await bounds(windowLine);
+      const lower = await bounds(actionLine);
+      expect(lower.centerX, context + " 分隔线横坐标").toBe(upper.centerX);
+      expect([lower.width, lower.height]).toEqual([upper.width, upper.height]);
+    }
+  }
+});
+
+test("最小窗口下详情操作保留完整排序名称，键盘顺序与视觉顺序一致", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 600 });
+  await page.getByRole("button", { name: /^黄泉 ·/ }).click();
+  const actions = page.locator(".lm-actions");
+  const more = actions.getByRole("button", { name: "更多操作" });
+  const preset = actions.getByRole("button", { name: "预设" });
+  const sort = actions.getByRole("button", { name: /^排序/ });
+  const add = actions.getByRole("button", { name: "导入 Mod" });
+  await more.press("Enter");
+  await expect(page.getByRole("menu", { name: "更多操作" })).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+  for (const button of [preset, sort, add]) {
+    await page.keyboard.press("Tab");
+    await expect(button).toBeFocused();
+  }
+  await sort.click();
+  await page.getByRole("menuitemradio", { name: "启用状态置顶" }).click();
+  await expect(sort.getByText("启用状态置顶")).toBeVisible();
+  const buttons = await Promise.all([more, preset, sort, add].map(bounds));
+  for (let i = 1; i < buttons.length; i++) expect(buttons[i].x).toBeGreaterThan(buttons[i - 1].right);
+  await add.click();
+  await expect(page.getByRole("menu", { name: "导入 Mod" })).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(add).toBeFocused();
+});
+
 test("窗口按钮等距排列，关闭图标对准右上角平分线且点击区延伸到边缘", async ({ page }) => {
   const bar = page.getByRole("banner");
   const names = ["最小化", "最大化", "关闭"];
@@ -149,8 +204,9 @@ test("游戏运行时搜索框仍居中，热重载工具组和搜索框之间�
   });
   await page.reload();
   await expect(page.getByRole("button", { name: "手动热重载 F10" })).toBeVisible();
-  for (const width of [900, 1060, 1061, 1120, 1121, 1199, 1200]) {
+  for (const width of [900, 980, 981, 1060, 1061, 1120, 1121, 1199, 1200, 1279, 1280]) {
     await page.setViewportSize({ width, height: 800 });
+    await expect(page.locator(".lm-search-all span")).toBeVisible();
     const search = await bounds(page.locator(".lm-search"));
     const tools = await bounds(page.locator(".lm-utilities"));
     aligned(search.centerX, width / 2, "当前列表搜索框在窗口正中");

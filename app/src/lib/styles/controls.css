@@ -43,7 +43,7 @@
 .lm-warning, .lm-warnText { color: var(--lm-warn) !important; }
 .lm-danger { color: var(--lm-bad); }
 .lm-enabled, .lm-hot { color: var(--lm-accent); }
-.lm-vline { height: 16px; width: 1px; background: var(--lm-border); margin: 0 4px; flex: none; }
+.lm-vline { height: 16px; width: 1px; background: var(--lm-border); flex: none; }
 .lm-segment {
   display: inline-flex;
   align-items: center;
@@ -206,10 +206,22 @@ progress { width: 100%; height: 6px; accent-color: var(--lm-accent); }
 .lm-meta > span { overflow: hidden; text-overflow: ellipsis; }
 .lm-meta > span:last-child { flex-shrink: 0; }
 .lm-heading .lm-meta { max-width: 100%; }
-.lm-actions { margin-left: auto; gap: 8px; flex: none; }
-.lm-actions .lm-plain { padding: 0 10px; border-radius: var(--lm-pill); }
+.lm-actions {
+  --lm-action-gap: 8px;
+  margin-left: auto;
+  gap: var(--lm-action-gap);
+  flex: none;
+}
+.lm-actions .lm-vline { margin-inline: calc(var(--lm-divider-gap) - var(--lm-action-gap)); }
+.lm-actions .lm-plain { gap: 6px; padding: 0 9px; border-radius: var(--lm-pill); }
 .lm-actions .lm-sort svg:last-child { width: 13px; color: var(--lm-sub); }
 .lm-actions .lm-primary { padding: 0 16px; border-radius: var(--lm-pill); }
+/* 导入按钮和窗口按钮共用末列，右边缘仍对齐卡片。 */
+.lm-actions .lm-vline + .lm-primary {
+  width: calc(var(--lm-end-column) - var(--lm-edge) - var(--lm-divider-gap));
+  gap: 6px;
+  padding-inline: 0;
+}
 .lm-actions > .lm-icon { border-radius: 50%; }
 .lm-actions .lm-segment { margin-right: 4px; }
 .lm-return { margin-left: calc(8px - var(--lm-control-height) / 2); }
@@ -273,17 +285,16 @@ progress { width: 100%; height: 6px; accent-color: var(--lm-accent); }
   .lm-filters { height: 44px; }
 }
 @container (max-width: 880px) {
-  .lm-detail .lm-sort span, .lm-detail .lm-actions .lm-vline { display: none; }
   .lm-heading { gap: 8px; }
   .lm-heading h1 { font-size: 23px; line-height: 29px; }
-  .lm-actions { gap: 4px; }
+  .lm-actions { --lm-action-gap: 4px; }
+  .lm-actions .lm-plain { padding-inline: 7px; }
+  .lm-actions .lm-segment { margin-right: 0; }
 }
 @container (max-width: 700px) {
   .lm-sort span, .lm-actions .lm-vline { display: none; }
 }
 @container (max-width: 760px) {
-  .lm-detail .lm-preset-trigger span, .lm-detail .lm-sort svg:last-child { display: none; }
-  .lm-detail .lm-actions .lm-primary { padding-inline: 12px; }
   .lm-detail .lm-meta { font-size: 12px; gap: 6px; }
 }
 @container (max-width: 590px) {

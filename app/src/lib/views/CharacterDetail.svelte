@@ -1341,6 +1341,22 @@
       </div>
       <button
         type="button"
+        class="lm-icon lm-outline"
+        aria-label="更多操作"
+        title="更多操作"
+        aria-haspopup="menu"
+        aria-expanded={moreMenuOpen}
+        onclick={openMoreMenu}
+      >
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <circle cx="5.5" cy="12" r="1.6" />
+          <circle cx="12" cy="12" r="1.6" />
+          <circle cx="18.5" cy="12" r="1.6" />
+        </svg>
+      </button>
+      <PresetMenu onapplied={handlePresetApplied} applyDisabled={gameRunning} />
+      <button
+        type="button"
         class="lm-plain lm-sort"
         aria-haspopup="menu"
         aria-expanded={sortMenuOpen}
@@ -1356,7 +1372,6 @@
           <path d="m6 9 6 6 6-6" />
         </svg>
       </button>
-      <PresetMenu onapplied={handlePresetApplied} applyDisabled={gameRunning} />
       <span class="lm-vline" aria-hidden="true"></span>
       <button
         type="button"
@@ -1371,21 +1386,6 @@
           <path d="M12 5v14M5 12h14" />
         </svg>
         导入 Mod
-      </button>
-      <button
-        type="button"
-        class="lm-icon lm-outline"
-        aria-label="更多操作"
-        title="更多操作"
-        aria-haspopup="menu"
-        aria-expanded={moreMenuOpen}
-        onclick={openMoreMenu}
-      >
-        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <circle cx="5.5" cy="12" r="1.6" />
-          <circle cx="12" cy="12" r="1.6" />
-          <circle cx="18.5" cy="12" r="1.6" />
-        </svg>
       </button>
     {/snippet}
   </PageHeading>

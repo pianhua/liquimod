@@ -1,6 +1,9 @@
 /* 标题栏的空白区域用于原生拖动。搜索框和窗口按钮独立布局。 */
 .lm-app {
   --lm-bar-height: 60px;
+  /* 从分隔线右边缘到窗口右边缘，标题栏和页面操作栏共用这一列。 */
+  --lm-end-column: 152px;
+  --lm-divider-gap: 12px;
   --lm-side: 216px;
   --lm-nav-gap: 8px;
   --lm-nav-inset: 10px;
@@ -40,7 +43,15 @@
 .lm-brandButton { width: 118px; max-width: calc(100% - var(--lm-control-height) - 8px); height: 36px; border-radius: 8px; }
 .lm-brandButton img { display: block; width: 100%; }
 .lm-brand .lm-icon { margin-left: auto; color: var(--lm-sub); }
-.lm-barbody { flex: 1; min-width: 0; height: 100%; position: relative; gap: 12px; padding-left: var(--lm-edge); }
+.lm-barbody {
+  --lm-search-center: calc(50vw - var(--lm-side));
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  position: relative;
+  padding-inline-start: var(--lm-edge);
+  margin-inline-end: 16px;
+}
 .lm-history, .lm-utilities {
   display: flex;
   align-items: center;
@@ -52,23 +63,32 @@
 .lm-history button, .lm-utilities button { height: 100%; border-radius: var(--lm-pill); }
 .lm-history svg { width: 18px; height: 18px; }
 .lm-history button:disabled { opacity: .38; }
-.lm-right { --lm-window-button: 42px; margin-left: auto; height: 100%; gap: 4px; }
+.lm-right { flex: none; height: 100%; }
+.lm-right > .lm-vline { margin-inline-start: var(--lm-divider-gap); }
+.lm-window-controls {
+  --lm-window-button: 42px;
+  display: flex;
+  justify-content: flex-end;
+  flex: none;
+  width: var(--lm-end-column);
+  height: 100%;
+  gap: 4px;
+}
 .lm-search-all { padding-inline: 12px; color: var(--lm-text); }
 .lm-search-all svg { width: 16px; }
 .lm-search-all kbd { border-color: transparent; background: var(--lm-tint); }
 .lm-utilities .lm-hot { color: var(--lm-accent); background: var(--lm-selected); border-color: transparent; }
 .lm-utilities .lm-icon { color: var(--lm-text); }
 .lm-utilities .lm-icon svg { width: 17px; height: 17px; }
-.lm-right:has(.lm-hot) .lm-search-all { width: var(--lm-control-height); padding: 0; }
-.lm-right:has(.lm-hot) .lm-search-all :is(kbd, span) { display: none; }
+.lm-utilities:has(.lm-hot) .lm-search-all, .lm-utilities .lm-hot { padding-inline: 10px; gap: 6px; }
 /* 保留整高的点击区域，让悬停和键盘焦点只围绕图标。 */
-.lm-right > button { width: var(--lm-window-button); height: 100%; flex: none; }
+.lm-window-controls > button { width: var(--lm-window-button); height: 100%; flex: none; }
 /* 让关闭图标距上、右两边等远。右侧留白计入点击区，包括最大化时的屏幕角。 */
-.lm-right > .lm-exit {
+.lm-window-controls > .lm-exit {
   box-sizing: content-box;
   padding-inline-end: calc((var(--lm-bar-height) - var(--lm-window-button)) / 2);
 }
-.lm-right > button svg {
+.lm-window-controls > button svg {
   box-sizing: content-box;
   width: 12px;
   height: 12px;
@@ -77,18 +97,20 @@
   stroke-linecap: round;
   transition: background-color .14s, color .14s;
 }
-.lm-right > button:is(:hover, :active) svg { background: var(--lm-hover); }
-.lm-right > .lm-exit:is(:hover, :active) svg { background: #bf343e; color: white; }
-.lm-right > button:focus-visible { outline: none; }
-.lm-right > button:focus-visible svg { outline: 2px solid var(--lm-accent); outline-offset: 1px; }
+.lm-window-controls > button:is(:hover, :active) svg { background: var(--lm-hover); }
+.lm-window-controls > .lm-exit:is(:hover, :active) svg { background: #bf343e; color: white; }
+.lm-window-controls > button:focus-visible { outline: none; }
+.lm-window-controls > button:focus-visible svg { outline: 2px solid var(--lm-accent); outline-offset: 1px; }
 @media (forced-colors: active) {
-  .lm-right > button:hover:not(:focus-visible) svg { outline: 1px solid ButtonText; }
+  .lm-window-controls > button:hover:not(:focus-visible) svg { outline: 1px solid ButtonText; }
 }
 .lm-search {
   position: absolute;
-  left: calc(50% - var(--lm-side) / 2);
+  left: var(--lm-search-center);
   transform: translateX(-50%);
   width: clamp(256px, 30vw, 460px);
+  /* 以窗口中心到工具区前拖动留白的距离为半宽上限。 */
+  max-width: calc(2 * (100% - var(--lm-search-center)));
   height: var(--lm-control-height);
   gap: 8px;
   padding: 0 10px 0 14px;
@@ -252,23 +274,52 @@
 @media (min-width: 1400px) {
   .lm-app { --lm-side: 224px; }
 }
+@media (max-width: 1279px) {
+  .lm-utilities:has(.lm-hot) .lm-search-all kbd { display: none; }
+}
 @media (max-width: 1199px) {
   .lm-app { --lm-side: 200px; }
-  .lm-search { width: 28vw; }
-  /* 热重载出现时，为搜索框两侧留出拖动空间，搜索中心保持不动。 */
-  .lm-barbody:has(.lm-hot) .lm-search { max-width: 26vw; }
+  .lm-utilities:has(.lm-hot) .lm-search-all, .lm-utilities .lm-hot { padding-inline: 8px; gap: 4px; }
+  .lm-hot { font-size: 12px; }
+  .lm-hot kbd { padding-inline: 3px; }
   .lm-launch-sky { width: 56px; }
 }
 @media (max-width: 1120px) {
-  .lm-hot kbd, .lm-search-all kbd { display: none; }
+  .lm-hot kbd { display: none; }
 }
 @media (max-width: 1060px) {
-  .lm-app { --lm-side: 184px; --lm-nav-inset: 8px; --lm-nav-gap: 6px; }
-  .lm-search { width: 264px; }
-  .lm-right { --lm-window-button: 36px; gap: 0; }
-  .lm-right > button svg { padding: 8px; }
-  .lm-hot { font-size: 12px; padding: 0 8px; }
+  .lm-app {
+    --lm-side: 184px;
+    --lm-nav-inset: 8px;
+    --lm-nav-gap: 6px;
+    --lm-end-column: 128px;
+    --lm-divider-gap: 8px;
+  }
+  .lm-window-controls { --lm-window-button: 36px; gap: 0; }
+  .lm-window-controls > button svg { padding: 8px; }
+  .lm-search-all { padding-inline: 9px; gap: 6px; }
+  .lm-utilities:has(.lm-hot) {
+    .lm-search-all { font-size: 12px; }
+    .lm-icon { width: 32px; height: 32px; }
+    :is(.lm-hot, .lm-search-all) svg { width: 14px; }
+  }
   .lm-launch-sky { width: 48px; }
+}
+@media (max-width: 1023px) {
+  .lm-search-all kbd { display: none; }
+}
+@media (max-width: 980px) {
+  /* 最窄的运行窗口也保留全局搜索和热重载文字。 */
+  .lm-bar:has(.lm-hot) {
+    .lm-barbody { margin-inline-end: 12px; }
+    .lm-search-all { padding-inline: 8px 4px; }
+    .lm-hot { padding-inline: 4px; }
+    .lm-search { gap: 4px; padding-inline-start: 10px; }
+    .lm-search:not(:has(button)) { padding-inline-end: 6px; }
+    .lm-search input { font-size: 12px; }
+    .lm-search > svg { width: 14px; }
+    .lm-search kbd { font-size: 11px; padding-inline: 3px; }
+  }
 }
 @media (max-height: 740px) {
   .lm-app { --lm-bar-height: 52px; }
