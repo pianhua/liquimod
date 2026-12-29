@@ -24,6 +24,9 @@ async function mockSources(page: Page, count: number) {
             case "plugin:dialog|open":
               return Reflect.get(window, "nextSources") ??
                 Array.from({ length: total }, (_, i) => "C:/QA/" + (names[i] ?? "Very_Long_Name_".repeat(7) + i + ".zip"));
+            case "connect_external_mod":
+              Reflect.set(window, "connected", [args.path, args.character]);
+              return { status: "installed", character: args.character, mod_id: 1, warnings: [] };
             case "list_import_destinations": return [["Firefly", "Holiday"]];
             case "preview_install": {
               const file = args.path.split("/").at(-1)!;
@@ -59,6 +62,31 @@ async function openFiles(page: Page, count: number) {
   await expect(dialog.getByText("等待分析")).toHaveCount(0);
   return dialog;
 }
+
+test("连接外部目录的归属下拉框在小窗口内滚动，选中不提前提交", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 600 });
+  await mockSources(page, 0);
+  await page.evaluate(() => Reflect.set(window, "nextSources", "C:/QA/External"));
+  await page.getByRole("menuitem", { name: "连接外部目录" }).click();
+  const dialog = page.getByRole("dialog", { name: "连接外部目录" });
+  const field = dialog.getByLabel("归属角色、武器或分类");
+  await expect(field).toBeFocused();
+  await expect(field.locator("selectedcontent")).toHaveText(/\S/);
+  await expect(field.locator("option:checked")).toHaveCount(1);
+  await field.press("Enter");
+  await expect(field).toHaveCSS("appearance", "base-select");
+  await page.keyboard.press("End");
+  await expect(field.locator("option").last()).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Home");
+  await expect(field.locator("option").first()).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(field).toHaveValue("Firefly");
+  await expect(field).toBeFocused();
+  expect(await page.evaluate(() => Reflect.get(window, "connected"))).toBeUndefined();
+  await dialog.getByRole("button", { name: "连接", exact: true }).click();
+  expect(await page.evaluate(() => Reflect.get(window, "connected"))).toEqual(["C:/QA/External", "Firefly"]);
+});
 
 for (const [width, height, colorScheme] of [[900, 600, "light"], [1440, 900, "dark"]] as const) {
   test("导入清单滚动、列对齐与键盘目标选择 · " + colorScheme, async ({ page }) => {

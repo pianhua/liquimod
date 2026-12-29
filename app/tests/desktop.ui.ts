@@ -83,8 +83,13 @@ for (const theme of ["dark", "light"] as const) {
     await expect(tray).toBeChecked();
     const shortcut = page.getByLabel("置顶小窗全局快捷键");
     await expect(shortcut).toHaveValue("");
-    await shortcut.selectOption("Ctrl+Alt+Q");
+    await shortcut.click();
+    await expect(shortcut).toHaveCSS("appearance", "base-select");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
     await expect(shortcut).toHaveValue("Ctrl+Alt+Q");
+    await expect(shortcut.locator("selectedcontent")).toHaveText("Ctrl + Alt + Q");
     await audit(page, "桌面偏好");
     await button(page, "仓库管理").click();
     const d = page.getByRole("dialog", { name: "仓库管理" });
