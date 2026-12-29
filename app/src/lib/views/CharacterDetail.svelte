@@ -1301,7 +1301,11 @@
   }
 </script>
 
-<div class="lm-detail flex flex-col flex-1 h-full min-h-0" class:lm-dragging={isDragging}>
+<div
+  class="lm-detail flex flex-col flex-1 h-full min-h-0"
+  class:lm-dragging={isDragging}
+  class:lm-weapon-detail={assetKind === "weapon"}
+>
   <PageHeading title={character.display_name} back={onback}>
     {#snippet avatar()}
       <span class="lm-avatar" style={portraitVars(character.image)}>

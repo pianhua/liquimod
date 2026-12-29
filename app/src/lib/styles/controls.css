@@ -290,12 +290,23 @@ progress { width: 100%; height: 6px; accent-color: var(--lm-accent); }
   .lm-actions { --lm-action-gap: 4px; }
   .lm-actions .lm-plain { padding-inline: 7px; }
   .lm-actions .lm-segment { margin-right: 0; }
+  /* 武器类型与星级跟随名称，空间不足时整体换行，数量始终独占末行。 */
+  .lm-weapon-detail .lm-heading-copy {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    column-gap: 8px;
+  }
+  .lm-weapon-detail .lm-meta { display: contents; font-size: 12px; line-height: 16px; }
+  .lm-weapon-detail .lm-meta > span:last-child { flex-basis: 100%; }
 }
 @container (max-width: 700px) {
   .lm-sort span, .lm-actions .lm-vline { display: none; }
 }
 @container (max-width: 760px) {
   .lm-detail .lm-meta { font-size: 12px; gap: 6px; }
+  .lm-weapon-detail .lm-heading h1 { font-size: 20px; line-height: 26px; }
+  .lm-actions .lm-plain { padding-inline: 5px; gap: 4px; }
 }
 @container (max-width: 590px) {
   .lm-meta { display: none; }

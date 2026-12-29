@@ -132,6 +132,31 @@ test("最小窗口下详情操作保留完整排序名称，键盘顺序与视�
   await expect(add).toBeFocused();
 });
 
+test("紧凑武器详情在最长排序下完整显示类型、星级和数量，工具栏保持原高", async ({ page }) => {
+  const button = (name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
+  await button("设置").click();
+  await button(/^切换游戏，当前/).click();
+  await page.getByRole("menuitemradio", { name: /原神/ }).click();
+  await button("切换游戏").click();
+  await button(/^武器(?: \d+ 个 Mod)?$/).click();
+  await button(/^护摩之杖/).click();
+  const heading = page.locator(".lm-heading");
+  await expect(heading.getByText("长柄武器 · 5★")).toBeVisible();
+  await button(/^排序 ·/).click();
+  await page.getByRole("menuitemradio", { name: "启用状态置顶" }).click();
+  for (const [width, height] of [[900, 600], [900, 800], [944, 740], [945, 741], [1081, 800]]) {
+    await page.setViewportSize({ width, height });
+    const labels = heading.locator("h1, .lm-meta > span, .lm-sort span");
+    await expect(labels).toHaveCount(4);
+    expect(await labels.evaluateAll((nodes) => nodes
+      .filter((n) => !n.clientWidth || n.scrollWidth > n.clientWidth)
+      .map((n) => n.textContent)), `武器信息 ${width} × ${height}`).toEqual([]);
+    expect((await bounds(heading)).height).toBe(height <= 740 ? 72 : 88);
+    const topLine = await bounds(page.getByRole("banner").locator(".lm-vline"));
+    expect((await bounds(heading.locator(".lm-vline"))).centerX).toBe(topLine.centerX);
+  }
+});
+
 test("窗口按钮等距排列，关闭图标对准右上角平分线且点击区延伸到边缘", async ({ page }) => {
   const bar = page.getByRole("banner");
   const names = ["最小化", "最大化", "关闭"];
