@@ -26,6 +26,42 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(async ({ page }) => expect(await page.pageErrors()).toEqual([]));
 
+test("仓库工具标题、搜索和分段筛选对齐，清空检索后焦点留在输入框", async ({ page }) => {
+  const d = await manage(page, "按键管理");
+  const search = d.getByRole("searchbox", { name: "检索按键" });
+  const results = button(d, /^管理按键 /);
+  await expect(results).toHaveCount(2);
+  for (const [width, height] of [[900, 600], [1200, 800]]) {
+    await page.setViewportSize({ width, height });
+    await search.fill("找不到的按键");
+    await expect(d.getByText("没有匹配的按键")).toBeInViewport({ ratio: 1 });
+    const clear = button(d, "清空搜索");
+    await expect(clear).toBeInViewport({ ratio: 1 });
+    const center = (items: Element[]) => items.map((item) => {
+      const rect = item.getBoundingClientRect();
+      return rect.top + rect.height / 2;
+    });
+    const headings = await d.locator("nav h2, header h2").evaluateAll(center);
+    const controls = await d.locator(".mg-toolbar input, .mg-toolbar .lm-segment, .mg-toolbar .lm-icon").evaluateAll(center);
+    expect(headings).toHaveLength(2);
+    expect(controls).toHaveLength(4);
+    for (const line of [headings, controls]) expect(Math.max(...line) - Math.min(...line)).toBeLessThanOrEqual(1);
+    await fit(page);
+    await clear.click();
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("");
+    await expect(results).toHaveCount(2);
+  }
+  await search.fill("Summer");
+  await expect(results).toHaveCount(1);
+  await search.press("Escape");
+  await expect(search).toBeFocused();
+  await expect(results).toHaveCount(2);
+  await search.press("Escape");
+  await expect(d).not.toBeVisible();
+  await expect(button(page, "仓库管理")).toBeFocused();
+});
+
 test("合集与外观可交叉筛选，解散不会影响条目和启停", async ({ page }) => {
   const d = await manage(page);
   await button(d, "新建合集").click();
@@ -55,6 +91,14 @@ test("合集与外观可交叉筛选，解散不会影响条目和启停", async
     .evaluateAll((controls) => controls.map((control) => control.getBoundingClientRect().left));
   expect(leftEdges).toHaveLength(3);
   expect(new Set(leftEdges).size).toBe(1);
+  const panel = page.getByRole("dialog", { name: "组合筛选" });
+  for (const height of [600, 680, 681, 741]) {
+    await page.setViewportSize({ width: 900, height });
+    await expect(panel.locator(".panel-foot")).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => panel.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+    await expect(panel.locator(".options label").nth(1)).toBeInViewport({ ratio: 1 });
+  }
+  await page.setViewportSize({ width: 900, height: 600 });
   await outfit.click();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Escape");

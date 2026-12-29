@@ -197,9 +197,10 @@
     gap: 2px;
     padding: 4px;
     max-width: 100%;
-    background: var(--lm-raise);
-    border: 1px solid var(--lm-border);
-    border-radius: var(--lm-card-radius);
+    background: var(--lm-floating);
+    backdrop-filter: var(--lm-glass-filter);
+    border: 1px solid var(--lm-line);
+    border-radius: var(--lm-sheet-radius);
     box-shadow: var(--lm-shadow);
     white-space: nowrap;
   }
@@ -217,6 +218,7 @@
     margin: 0 4px;
   }
   .lm-batch-count small { display: block; color: var(--lm-sub); font-size: 11px; }
+  .lm-batch button { border-radius: var(--lm-pill); }
   .lm-batch .lm-plain { padding: 0 8px; }
   @container (max-width: 618px) {
     .lm-batch .lm-plain { width: 34px; padding: 0; }

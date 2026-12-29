@@ -158,7 +158,7 @@
 
     <button
       type="button"
-      class="lm-navitem"
+      class="lm-navitem lm-favorites-link"
       class:lm-active={favoritesActive}
       aria-current={favoritesActive ? "page" : undefined}
       aria-label={`我的收藏 ${favCount} 位角色`}

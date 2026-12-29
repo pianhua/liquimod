@@ -1,38 +1,61 @@
 /* 标题栏的空白区域用于原生拖动。搜索框和窗口按钮独立布局。 */
 .lm-app {
   --lm-side: 216px;
-  --lm-nav-inset: 12px;
+  --lm-nav-gap: 8px;
+  --lm-nav-inset: 10px;
   --lm-nav-align: calc(var(--lm-nav-inset) + 12px);
   display: grid;
   grid-template-columns: var(--lm-side) minmax(0, 1fr);
-  grid-template-rows: 56px minmax(0, 1fr);
+  grid-template-rows: 60px minmax(0, 1fr);
   height: 100dvh;
   overflow: hidden;
-  background: var(--lm-shell);
+  background: var(--lm-canvas);
+}
+/* 品牌区和导航在同一片底板上。底板不参与标题栏命中测试。 */
+.lm-app:has(> .lm-nav)::before {
+  content: "";
+  grid-area: 1 / 1 / -1 / 2;
+  margin: var(--lm-nav-gap) 0 var(--lm-nav-gap) var(--lm-nav-gap);
+  pointer-events: none;
+  background: var(--lm-sidebar);
+  border-radius: 20px;
+  box-shadow: var(--lm-card-shadow), inset 0 1px var(--lm-sheen);
 }
 .lm-bar, .lm-brand, .lm-barbody, .lm-history, .lm-search, .lm-right {
   display: flex;
   align-items: center;
 }
-.lm-bar { grid-column: 1 / -1; border-bottom: 1px solid var(--lm-line); }
+.lm-bar { grid-area: 1 / 1 / 2 / -1; position: relative; }
 .lm-brand {
   width: var(--lm-side);
   height: 100%;
   flex: none;
-  padding: 0 calc(var(--lm-nav-align) + 10px - var(--lm-control-height) / 2) 0 var(--lm-nav-align);
+  padding: var(--lm-nav-gap) var(--lm-nav-inset) 0 calc(var(--lm-nav-gap) + var(--lm-nav-align));
   gap: 8px;
 }
-.lm-brandButton { width: 124px; max-width: calc(100% - var(--lm-control-height) - 8px); height: 36px; border-radius: 8px; }
+.lm-brandButton { width: 118px; max-width: calc(100% - var(--lm-control-height) - 8px); height: 36px; border-radius: 8px; }
 .lm-brandButton img { display: block; width: 100%; }
 .lm-brand .lm-icon { margin-left: auto; color: var(--lm-sub); }
-.lm-barbody { flex: 1; min-width: 0; height: 100%; position: relative; gap: 12px; padding-left: calc(var(--lm-edge) - var(--lm-control-height) / 2); }
-.lm-history { gap: 0; }
+.lm-barbody { flex: 1; min-width: 0; height: 100%; position: relative; gap: 12px; padding-left: var(--lm-edge); }
+.lm-history, .lm-utilities {
+  display: flex;
+  align-items: center;
+  height: var(--lm-control-height);
+  border-radius: var(--lm-pill);
+  background: var(--lm-nav-selected);
+  box-shadow: var(--lm-card-shadow), inset 0 1px var(--lm-sheen);
+}
+.lm-history button, .lm-utilities button { height: 100%; border-radius: var(--lm-pill); }
 .lm-history svg { width: 18px; height: 18px; }
-.lm-history button:disabled { opacity: .32; }
+.lm-history button:disabled { opacity: .38; }
 .lm-right { margin-left: auto; height: 100%; gap: 4px; }
-.lm-search-all { padding-inline: 9px; color: var(--lm-sub); }
+.lm-search-all { padding-inline: 12px; color: var(--lm-text); }
 .lm-search-all svg { width: 16px; }
-.lm-search-all kbd { border-color: var(--lm-border); }
+.lm-search-all kbd { border-color: transparent; background: var(--lm-tint); }
+.lm-utilities .lm-hot { color: var(--lm-accent); background: var(--lm-selected); border-color: transparent; }
+.lm-utilities .lm-icon { color: var(--lm-text); }
+.lm-utilities .lm-icon svg { width: 17px; height: 17px; }
+.lm-right:has(.lm-hot) .lm-search-all { width: var(--lm-control-height); padding: 0; }
 .lm-right:has(.lm-hot) .lm-search-all :is(kbd, span) { display: none; }
 .lm-right .lm-vline ~ button { width: 42px; height: 100%; border-radius: 0; }
 .lm-right .lm-vline ~ button svg { width: 11px; height: 11px; }
@@ -42,17 +65,18 @@
   position: absolute;
   left: calc(50% - var(--lm-side) / 2);
   transform: translateX(-50%);
-  width: clamp(256px, 32vw, 480px);
+  width: clamp(256px, 30vw, 460px);
   height: var(--lm-control-height);
   gap: 8px;
-  padding: 0 8px 0 12px;
+  padding: 0 10px 0 14px;
   background: var(--lm-search-bg);
-  border: 1px solid var(--lm-border);
-  border-radius: var(--lm-r);
+  border: 1px solid transparent;
+  border-radius: var(--lm-pill);
+  box-shadow: inset 0 1px 2px var(--lm-line);
   color: var(--lm-sub);
   transition: border-color .18s, box-shadow .18s, background-color .18s;
 }
-.lm-search:hover { border-color: var(--lm-control-border); }
+.lm-search:hover { border-color: var(--lm-border); }
 .lm-search:focus-within {
   background: var(--lm-panel);
   border-color: var(--lm-accent);
@@ -70,17 +94,19 @@
   color: var(--lm-ink);
   font-size: 13px;
 }
-.lm-search kbd { background: var(--lm-hover); padding: 1px 6px; border-radius: 5px; }
+.lm-search kbd { background: var(--lm-panel); padding: 1px 6px; border-radius: 6px; }
 .lm-search button { height: 24px; width: 24px; }
 
 /* 不让侧栏折叠影响设置页的二级导航。 */
 .lm-nav {
+  grid-area: 2 / 1 / 3 / 2;
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding-top: 16px;
+  margin: 0 0 var(--lm-nav-gap) var(--lm-nav-gap);
+  padding-top: 12px;
   overflow: hidden;
-  box-shadow: inset -1px 0 var(--lm-line);
 }
 .lm-navscroll {
   flex: 1;
@@ -112,29 +138,24 @@
   font-size: 12px;
   color: var(--lm-sub);
 }
-.lm-navitem svg { color: var(--lm-sub); width: 18px; height: 18px; }
+.lm-navitem svg { color: var(--lm-accent); width: 18px; height: 18px; }
+.lm-navscroll .lm-favorites-link svg { color: var(--lm-heart); }
+.lm-navfoot .lm-navitem svg { color: var(--lm-sub); }
 .lm-navitem.lm-active {
-  color: var(--lm-accent);
-  background: var(--lm-selected);
+  color: var(--lm-ink);
+  background: var(--lm-nav-selected);
+  box-shadow: var(--lm-button-shadow);
   font-weight: 600;
 }
-.lm-navitem.lm-active::before {
-  content: "";
-  position: absolute;
-  width: 3px;
-  height: 16px;
-  left: 0;
-  background: currentColor;
-  border-radius: 3px;
-}
-.lm-navitem.lm-active :is(svg, small), .lm-navitem:hover svg { color: inherit; }
+.lm-navfoot .lm-navitem.lm-active svg { color: var(--lm-accent); }
+.lm-navitem.lm-active small { color: var(--lm-text); }
 .lm-navlabel {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  color: var(--lm-quiet);
+  color: var(--lm-sub);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   margin: 16px 12px 4px;
   height: 24px;
 }
@@ -146,7 +167,7 @@
 .lm-launcher {
   position: relative;
   flex: none;
-  padding: 12px var(--lm-nav-inset) 16px;
+  padding: 14px var(--lm-nav-inset) var(--lm-nav-inset);
   isolation: isolate;
   overflow: hidden;
 }
@@ -155,6 +176,7 @@
   margin-left: 12px;
   font-size: 14px;
   line-height: 20px;
+  color: var(--lm-ink);
 }
 .lm-launch-sky {
   position: absolute;
@@ -177,21 +199,21 @@
   align-items: center;
   margin-top: 12px;
   height: 40px;
-  border-radius: var(--lm-r);
+  border-radius: var(--lm-pill);
   background: var(--lm-launch);
-  box-shadow: var(--lm-button-shadow);
+  box-shadow: inset 0 1px 0 #ffffff25, 0 2px 5px #003b341c;
 }
 .lm-pair button { height: 100%; color: #edfffb; font-weight: 600; }
 .lm-pair button:hover:enabled { background: #ffffff1f; }
 .lm-pair button:focus-visible { outline-color: white; }
-.lm-start { flex: 1; min-width: 0; border-radius: var(--lm-r) 0 0 var(--lm-r); gap: 8px; padding: 0 6px; }
+.lm-start { flex: 1; min-width: 0; border-radius: var(--lm-pill) 0 0 var(--lm-pill); gap: 8px; padding: 0 6px; }
 .lm-start span { text-overflow: ellipsis; overflow: hidden; }
 .lm-start > svg { color: #a4ffec; }
 .lm-pair:has(.lm-running) { background: var(--lm-control); box-shadow: none; }
 .lm-pair .lm-start.lm-running { color: var(--lm-sub); opacity: 1; }
 .lm-running > svg { color: var(--lm-accent); }
 .lm-running + .lm-caret { color: var(--lm-text); border-color: var(--lm-border); }
-.lm-caret { width: 40px; border-left: 1px solid #ffffff38; border-radius: 0 var(--lm-r) var(--lm-r) 0; }
+.lm-caret { width: 40px; border-left: 1px solid #ffffff38; border-radius: 0 var(--lm-pill) var(--lm-pill) 0; }
 .lm-caret svg { width: 15px; }
 
 .lm-main {
@@ -209,34 +231,40 @@
 }
 @media (max-width: 1199px) {
   .lm-app { --lm-side: 200px; }
-  .lm-search { width: 30vw; }
+  .lm-search { width: 28vw; }
   .lm-launch-sky { width: 56px; }
 }
+@media (max-width: 1120px) {
+  .lm-hot kbd, .lm-search-all kbd { display: none; }
+}
 @media (max-width: 1060px) {
-  .lm-app { --lm-side: 184px; --lm-nav-inset: 8px; }
+  .lm-app { --lm-side: 184px; --lm-nav-inset: 8px; --lm-nav-gap: 6px; }
   .lm-search { width: 264px; }
   .lm-right .lm-vline ~ button { width: 36px; }
   .lm-right { gap: 0; }
   .lm-hot { font-size: 12px; padding: 0 8px; }
-  .lm-hot kbd, .lm-search-all kbd { display: none; }
   .lm-launch-sky { width: 48px; }
 }
 @media (max-height: 740px) {
-  .lm-app { grid-template-rows: 48px minmax(0, 1fr); }
+  .lm-app { grid-template-rows: 52px minmax(0, 1fr); }
   .lm-navitem { min-height: 32px; margin-bottom: 2px; }
   .lm-navlabel { margin-top: 8px; }
-  .lm-launcher { padding-block: 8px 12px; }
+  .lm-launcher { padding-block: 8px; }
   .lm-pair { margin-top: 8px; height: 36px; }
   .lm-navfoot { padding-block: 8px 4px; }
   .lm-nav { padding-top: 8px; }
+}
+@media (max-height: 630px) {
+  .lm-navitem { min-height: 30px; margin-bottom: 1px; }
+  .lm-navlabel { margin-block: 6px 2px; }
 }
 @media (max-width: 840px) {
   .lm-search { width: auto; position: static; transform: none; flex: 1; }
   .lm-search kbd { display: none; }
   .lm-brandButton { display: none; }
 }
-.lm-app.lm-compact { --lm-side: 64px; --lm-nav-inset: 12px; }
-.lm-compact .lm-brand { padding: 0; justify-content: center; }
+.lm-app.lm-compact { --lm-side: 64px; --lm-nav-inset: 8px; --lm-nav-gap: 8px; }
+.lm-compact .lm-brand { padding: var(--lm-nav-gap) 0 0 var(--lm-nav-gap); justify-content: center; }
 .lm-compact .lm-brand .lm-icon { margin: 0; }
 .lm-compact .lm-brandButton,
 .lm-compact .lm-nav :is(.lm-navlabel span, .lm-navitem span, .lm-navitem small, .lm-launcher > b, .lm-mode, .lm-start span, .lm-launch-sky) {
@@ -246,7 +274,7 @@
 .lm-compact .lm-navlabel { margin: 8px 0; height: auto; justify-content: center; }
 .lm-compact .lm-navlabel button { margin: 0; }
 .lm-compact .lm-navlabel:not(:has(button)) { margin: 12px 8px; border-top: 1px solid var(--lm-line); }
-.lm-compact .lm-launcher { padding: 8px 12px 12px; }
+.lm-compact .lm-launcher { padding: var(--lm-nav-inset); }
 .lm-compact .lm-pair { flex-direction: column; height: auto; margin-top: 0; }
 .lm-compact .lm-start { flex: none; height: 36px; width: 100%; border-radius: var(--lm-r) var(--lm-r) 0 0; }
 .lm-compact .lm-caret { border-left: 0; border-top: 1px solid #ffffff38; height: 28px; width: 100%; border-radius: 0 0 var(--lm-r) var(--lm-r); }

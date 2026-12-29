@@ -268,7 +268,7 @@
   .field { flex: 1; min-width: 0; position: relative; color: var(--lm-sub); }
   .field :global(svg) { position: absolute; left: 12px; top: 11px; }
   .field .lm-field { height: 36px; margin: 0; }
-  .field .search { padding-left: 34px; }
+  .field .search { padding-left: 36px; border-radius: var(--lm-pill); }
   form button { height: 36px; }
   form .assign { min-width: 92px; }
   .caption { margin: 18px 0 6px; justify-content: space-between; padding-inline: 8px; }
@@ -282,7 +282,6 @@
   .tag-dialog .tag-row { min-height: 40px; border-radius: var(--lm-r); font-size: 13px; margin: 0; padding: 3px 8px; color: var(--lm-text); }
   label.tag-row { cursor: pointer; }
   .tag-row:hover, .tag-row:focus-within { background: var(--lm-hover); }
-  .tag-row input { width: 15px; height: 15px; accent-color: var(--lm-accent); cursor: pointer; }
   .name { min-width: 0; flex: 1; margin-left: 2px; overflow-wrap: anywhere; }
   .tag-row small { font-size: 12px; font-variant-numeric: tabular-nums; }
   .tag-row .lm-icon { width: 30px; height: 30px; color: var(--lm-sub); }

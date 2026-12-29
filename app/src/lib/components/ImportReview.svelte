@@ -188,7 +188,7 @@
 
   {#if items.length > 1}
     <div class="toolbar">
-      <div class="filters" role="group" aria-label="筛选导入项">
+      <div class="filters lm-segment" role="group" aria-label="筛选导入项">
         <button bind:this={allButton} type="button" aria-pressed={filter === "all"} onclick={() => selectFilter("all")}>全部 <span>{items.length}</span></button>
         <button type="button" aria-pressed={filter === "issues"} onclick={() => selectFilter("issues")}>待处理 <span>{issues.length}</span></button>
         <button type="button" aria-pressed={filter === "skipped"} onclick={() => selectFilter("skipped")}>已跳过 <span>{skipped.length}</span></button>
@@ -336,7 +336,6 @@
     width: min(856px, 95vw);
     max-height: min(760px, calc(100dvh - 56px));
     padding: 0;
-    border-radius: 16px;
     overflow: hidden;
     user-select: none;
   }
@@ -354,9 +353,9 @@
   }
   .import-review header { padding-block: 20px 10px; justify-content: flex-start; }
   .game { color: var(--lm-sub); font-size: 13px; }
-  .source-actions, .tools, .filters { display: flex; align-items: center; gap: 8px; }
+  .source-actions, .tools { display: flex; align-items: center; gap: 8px; }
   .source-actions { margin-left: auto; }
-  .source-actions button { height: 32px; }
+  .source-actions .lm-outline { height: 32px; }
   .notice {
     margin: 8px var(--inset);
     padding: 4px 12px;
@@ -367,24 +366,8 @@
     color: var(--lm-warn);
   }
   .notice button { margin-left: auto; flex-shrink: 0; height: 28px; }
-  .toolbar { justify-content: space-between; min-height: 48px; }
-  .filters { gap: 24px; }
-  .filters button {
-    height: 48px;
-    font-size: 13px;
-    gap: 6px;
-    position: relative;
-    color: var(--lm-sub);
-  }
-  .filters button[aria-pressed=true] { color: var(--lm-ink); font-weight: 600; }
-  .filters button[aria-pressed=true]::after {
-    content: "";
-    position: absolute;
-    inset: auto 0 0;
-    height: 2px;
-    background: var(--lm-accent);
-  }
-  .filters button:hover { color: var(--lm-ink); }
+  .toolbar { justify-content: space-between; padding-block: 4px 12px; }
+  .filters button { gap: 6px; }
   .filters button span { font-size: 12px; color: var(--lm-sub); }
   .tools { gap: 2px; margin-right: -8px; }
   .tools button, .retry { padding-inline: 8px; height: 30px; gap: 5px; }
@@ -392,14 +375,14 @@
   .import-list {
     --row-height: 64px;
     /* 切换筛选和逐条修正时保持表格的边线与工具栏位置。 */
-    height: calc(38px + var(--row-count) * var(--row-height));
+    height: calc(37px + var(--row-count) * var(--row-height));
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
     scroll-padding-block: 38px 8px;
-    border-block: 1px solid var(--lm-line);
+    border-bottom: 1px solid var(--lm-line);
   }
   .table-row {
     display: grid;
@@ -408,17 +391,10 @@
     column-gap: var(--lm-gutter);
     padding-inline: var(--inset) calc(var(--inset) - var(--lm-scrollbar));
   }
-  .table-row input[type=checkbox] {
-    width: 16px;
-    height: 16px;
-    margin: 0;
-    cursor: pointer;
-    accent-color: var(--lm-accent);
-    outline-offset: 3px;
-  }
   .table-head {
     font-size: 12px;
     color: var(--lm-sub);
+    font-weight: 500;
     height: 36px;
     position: sticky;
     top: 0;
@@ -463,7 +439,11 @@
     border-radius: var(--lm-r);
   }
   .target:not(:disabled):hover { border-color: var(--lm-control-border); }
-  .target[aria-expanded=true], .unlock:focus-within { border-color: var(--lm-accent); }
+  .target[aria-expanded=true], .unlock:focus-within {
+    border-color: var(--lm-accent);
+    box-shadow: 0 0 0 3px var(--lm-selected);
+  }
+  .target[aria-expanded=true] :global(> svg) { transform: rotate(180deg); }
   .target :global(> svg) { margin-left: auto; color: var(--lm-sub); }
   .lm-avatar {
     display: grid;

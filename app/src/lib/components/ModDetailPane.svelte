@@ -749,7 +749,7 @@
   .mod-tags button { height: 28px; padding-inline: 8px; margin-right: -8px; font-size: 12px; color: var(--lm-accent); }
   .tag-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
   .tag-list span {
-    max-width: 100%; padding: 3px 8px; border-radius: 5px; background: var(--lm-hover);
+    max-width: 100%; padding: 3px 10px; border-radius: var(--lm-pill); background: var(--lm-tint);
     font-size: 12px; color: var(--lm-text); overflow-wrap: anywhere;
   }
   .lm-inspector.lm-overlay {
@@ -788,8 +788,8 @@
     align-items: center;
     margin-bottom: 0;
     padding: 6px 8px;
-    border-radius: 7px;
-    background: var(--lm-hover);
+    border-radius: var(--lm-r);
+    background: var(--lm-tint);
   }
   .lm-keyinfo {
     display: flex;
@@ -827,14 +827,14 @@
   }
   .lm-gallerygrid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
     gap: 8px;
   }
   .lm-thumb {
     position: relative;
     aspect-ratio: 1;
     overflow: hidden;
-    border-radius: 8px;
+    border-radius: var(--lm-r);
     cursor: pointer;
     background: var(--lm-hover);
     box-shadow: inset 0 0 0 1px var(--lm-line);
@@ -852,7 +852,7 @@
     font-size: 9px;
     font-weight: 600;
     padding: 1px 5px;
-    border-radius: 99px;
+    border-radius: var(--lm-pill);
     background: var(--lm-warn);
     color: var(--lm-canvas);
   }
@@ -882,8 +882,8 @@
     padding: 4px;
     border-radius: 6px;
     font-size: 11px;
-    color: #101a28;
-    background: #ffffffed;
+    color: var(--lm-ink);
+    background: var(--lm-raise);
     pointer-events: none;
   }
   .lm-thumb:is(:hover, :focus-within) .lm-thumbset { pointer-events: auto; }

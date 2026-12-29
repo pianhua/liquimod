@@ -275,10 +275,14 @@
     min-width: 190px;
     width: max-content;
     outline: none;
-    padding: 5px;
     display: flex;
     flex-direction: column;
     gap: 2px;
+  }
+  /* 子菜单按视口定位，父级的 backdrop-filter 会改变 fixed 的定位参照。 */
+  .lm-context:not(.lm-context-sub) {
+    background: var(--lm-raise);
+    backdrop-filter: none;
   }
   .lm-context-item {
     position: relative;

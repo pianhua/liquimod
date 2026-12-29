@@ -150,11 +150,8 @@
   class="lm-modrow group"
   class:lm-selected={selected && !dragPreview && !dragPlaceholder}
   class:lm-checked={checked}
-  style={dragPlaceholder
-    ? "visibility: hidden; pointer-events: none; transition: none;"
-    : dragPreview
-      ? "height: 100%; border-radius: 10px; box-shadow: 0 12px 38px #0005, 0 0 0 1.5px var(--lm-accent); background: var(--lm-panel); pointer-events: none; overflow: hidden; transition: none;"
-      : undefined}
+  class:drag-placeholder={dragPlaceholder}
+  class:drag-preview={dragPreview}
   onclick={onRowClick}
   ondblclick={(e) => {
     if (sourceOffline || renaming || confirming || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -383,6 +380,14 @@
 </div>
 
 <style>
+  .drag-placeholder, .drag-preview { pointer-events: none; transition: none; }
+  .drag-placeholder { visibility: hidden; }
+  .drag-preview {
+    height: 100%;
+    overflow: hidden;
+    background: var(--lm-panel);
+    box-shadow: 0 0 0 1.5px var(--lm-accent), var(--lm-shadow);
+  }
   .lm-rowtext > .row-meta { display: flex; align-items: center; }
   .row-meta > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   /* 日期、文件数位数不同也从同一列起排标签，窄分栏按可用空间压缩。 */
@@ -444,7 +449,7 @@
   .lm-rowbtn, .lm-rowactions :global(.lm-icon) {
     width: 28px;
     height: 28px;
-    border-radius: 7px;
+    border-radius: var(--lm-r);
     display: inline-flex;
     align-items: center;
     justify-content: center;

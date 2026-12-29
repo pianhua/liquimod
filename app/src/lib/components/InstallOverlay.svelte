@@ -254,7 +254,7 @@
     gap: 12px;
     background: var(--lm-raise);
     border: 1px solid var(--lm-border);
-    border-radius: 16px;
+    border-radius: var(--lm-sheet-radius);
     animation: lm-present .18s var(--lm-ease);
     box-shadow: var(--lm-shadow);
     user-select: none;

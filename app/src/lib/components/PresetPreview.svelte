@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api, type PresetDto, type PresetPreviewDto } from "$lib/api";
-  import { IconBookmark, IconClose, IconRefresh, IconSearch } from "$lib/components/icons";
+  import FilterSearch from "./FilterSearch.svelte";
+  import { IconBookmark, IconClose, IconRefresh } from "$lib/components/icons";
 
   let {
     preset,
@@ -122,7 +123,7 @@
       </p>
     {/if}
     {#if rows.length}
-      <div class="lm-preview-filters" role="group" aria-label="预设变更筛选">
+      <div class="lm-preview-filters lm-segment" role="group" aria-label="预设变更筛选">
         <button type="button" aria-pressed={filter === "all"} onclick={() => (filter = "all")}>
           全部 <b>{rows.length}</b>
         </button>
@@ -134,19 +135,7 @@
       </div>
       {#if rows.length > 6 || query}
         <div class="lm-preview-search">
-          <IconSearch />
-          <input
-            class="lm-field"
-            type="search"
-            placeholder="搜索 Mod、角色、武器或分类"
-            aria-label="搜索预设内容"
-            bind:value={query}
-          />
-          {#if query}
-            <button type="button" class="lm-icon" aria-label="清除预设搜索" onclick={() => (query = "")}>
-              <IconClose />
-            </button>
-          {/if}
+          <FilterSearch label="搜索预设内容" clearLabel="清除预设搜索" placeholder="搜索 Mod、角色、武器或分类" bind:value={query} />
         </div>
       {/if}
       <span class="sr-only" role="status">当前显示 {results.length} 个 Mod</span>
@@ -229,29 +218,8 @@
   .lm-preview-filters {
     display: grid;
     grid-template-columns: .85fr 1fr 1fr 1.15fr;
-    gap: 4px;
-    padding: 4px;
-    border-radius: 11px;
-    background: var(--lm-inset);
-    border: 1px solid var(--lm-line);
   }
-  .lm-preview-filters button {
-    color: var(--lm-sub);
-    border-radius: 8px;
-    font-size: 13px;
-    height: 32px;
-  }
-  .lm-preview-filters b { font-variant-numeric: tabular-nums; }
-  .lm-preview-filters button:hover { color: var(--lm-ink); background: var(--lm-hover); }
-  .lm-preview-filters button[aria-pressed=true] {
-    background: var(--lm-raise);
-    color: var(--lm-accent);
-    box-shadow: 0 1px 4px #0002, inset 0 0 0 1px var(--lm-line);
-  }
-  .lm-preview-search { position: relative; margin-top: 10px; color: var(--lm-sub); }
-  .lm-preview-search > :global(svg) { position: absolute; top: 10px; left: 11px; }
-  .lm-preview-search .lm-field { padding-inline: 36px; height: 36px; }
-  .lm-preview-search button { position: absolute; right: 2px; top: 1px; }
+  .lm-preview-search { margin-top: 12px; }
   .lm-preview-results {
     margin-top: 8px;
     /* 以完整清单计算高度，筛选和搜索时按钮位置保持不变。 */

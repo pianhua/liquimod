@@ -78,7 +78,10 @@
     font-size: 12px;
     background: var(--lm-inset);
   }
-  .lm-noart { background: color-mix(in srgb, var(--lm-tone) 9%, var(--lm-inset)); }
+  .lm-noart {
+    background: linear-gradient(155deg, color-mix(in srgb, var(--lm-tone) 10%, var(--lm-inset)), var(--lm-inset));
+    box-shadow: inset 0 0 0 1px var(--lm-line);
+  }
   .lm-art img {
     display: block;
     width: 100%;
@@ -91,7 +94,8 @@
     place-items: center;
     color: var(--lm-sub);
   }
-  .lm-art-symbol :global(svg) { width: 24px; height: 24px; }
+  .lm-art-symbol :global(svg) { width: 30px; height: 30px; }
+  .lm-art-small .lm-art-symbol :global(svg) { width: 21px; height: 21px; }
   .lm-art-small {
     width: 56px;
     flex: none;
@@ -99,7 +103,7 @@
     border-radius: var(--lm-r);
   }
   .lm-art-small .lm-art-label { display: none; }
-  .lm-info-noart, .lm-zoom { margin-bottom: 16px; border-radius: var(--lm-r); }
+  .lm-info-noart, .lm-zoom { margin-bottom: 16px; border-radius: var(--lm-card-radius); }
   .lm-info-noart { aspect-ratio: 2.55; min-height: 88px; }
   .lm-zoom { display: block; position: relative; width: 100%; overflow: hidden; cursor: zoom-in; }
   .lm-zoom > svg {
@@ -109,12 +113,12 @@
     width: 28px;
     height: 28px;
     padding: 5px;
-    border-radius: 8px;
-    background: #071424bf;
+    border-radius: 50%;
+    background: #121319ba;
     color: white;
     transition: background-color .18s;
   }
-  .lm-zoom:hover > svg { background: #071424; }
+  .lm-zoom:hover > svg { background: #121319; }
   .lm-zoom:focus-visible { outline-offset: 2px; }
   @container (max-width: 490px) {
     .lm-art-small { width: 44px; }

@@ -46,6 +46,50 @@ test("侧栏、页头和卡片的边线不受滚动条或视图切换影响", as
   }
 });
 
+test("标题栏在宽度切换点留出拖动空间，最小窗口默认分类完整可见", async ({ page }) => {
+  for (const width of [900, 1060, 1061, 1120, 1121, 1199, 1200, 1400, 1920]) {
+    await page.setViewportSize({ width, height: 800 });
+    const search = await bounds(page.locator(".lm-search"));
+    const history = await bounds(page.locator(".lm-history"));
+    const utilities = await bounds(page.locator(".lm-utilities"));
+    aligned(search.x, width - search.right, "当前列表搜索框在窗口正中");
+    aligned(search.centerY, history.centerY, "搜索与历史记录垂直居中");
+    aligned(search.centerY, utilities.centerY, "搜索与工具区垂直居中");
+    expect(search.x - history.right).toBeGreaterThanOrEqual(12);
+    expect(utilities.x - search.right).toBeGreaterThanOrEqual(12);
+  }
+  await page.setViewportSize({ width: 900, height: 600 });
+  await expect(page.locator(".lm-navscroll .lm-navitem").last()).toBeInViewport({ ratio: 1 });
+  const title = await bounds(page.locator(".lm-heading h1"));
+  const notice = await bounds(page.locator(".lm-notices"));
+  const grid = await bounds(page.locator(".lm-grid"));
+  aligned(notice.x, grid.x, "配置提示与首列");
+  aligned(notice.right, grid.right, "配置提示与末列");
+  await page.getByRole("button", { name: /^黄泉 ·/ }).click();
+  aligned(title.centerY, (await bounds(page.locator(".lm-heading h1"))).centerY, "进入详情时标题不跳动");
+});
+
+test("设置标题、状态、分组与高级选项在窄屏和宽屏共用边线", async ({ page }) => {
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByRole("tab", { name: "游戏配置" }).click();
+  const advanced = page.locator(".settings-advanced");
+  await advanced.locator("summary").press("Enter");
+  await expect(page.getByRole("slider", { name: "初始化延迟" })).toBeVisible();
+  for (const width of [900, 1061, 1200, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 740 });
+    const heading = await bounds(page.locator(".settings-page-head"));
+    const main = await bounds(page.locator(".lm-main"));
+    const left = await bounds(page.locator(".settings-nav-group > p").first());
+    aligned(left.x - main.x, main.right - heading.right, "设置内容整体居中");
+    for (const panel of await page.locator(".settings-hero, .settings-group, .settings-advanced").all()) {
+      const box = await bounds(panel);
+      aligned(heading.x, box.x, "设置面板左边缘");
+      aligned(heading.right, box.right, "设置面板右边缘");
+    }
+    expect(await advanced.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+});
+
 test("拉宽窗口时角色库不会丢列，卡片等宽且横纵间距一致", async ({ page }) => {
   let previous = 0;
   for (const width of [900, 1060, 1061, 1080, 1081, 1092, 1199, 1200, 1280, 1399, 1400, 1440]) {

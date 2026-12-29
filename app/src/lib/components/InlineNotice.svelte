@@ -42,9 +42,8 @@
     flex-wrap: wrap;
     gap: 8px;
     padding: 8px 12px;
-    border-radius: var(--lm-r);
-    border: 1px solid color-mix(in srgb, var(--notice-tone) 24%, transparent);
-    background: color-mix(in srgb, var(--notice-tone) 8%, transparent);
+    border-radius: 13px;
+    background: color-mix(in srgb, var(--notice-tone) 8%, var(--lm-canvas));
     color: var(--lm-text);
     font-size: 13px;
     min-width: 0;
@@ -54,11 +53,6 @@
   }
   .lm-notice-danger {
     --notice-tone: var(--lm-bad);
-  }
-  :global(.lm-workarea > .lm-notices) .lm-notice {
-    border-radius: 0;
-    border-width: 0 0 1px;
-    padding-inline: var(--lm-edge);
   }
   :global(.lm-notices) .lm-notice-body {
     flex-flow: row wrap;
@@ -103,8 +97,9 @@
     height: 28px;
     padding: 0 12px;
     font-size: 12px;
-    border-color: color-mix(in srgb, var(--notice-tone) 28%, transparent);
+    border-radius: var(--lm-pill);
+    border-color: transparent;
     color: var(--notice-tone);
-    background-color: color-mix(in srgb, var(--notice-tone) 6%, transparent);
+    background-color: var(--lm-panel);
   }
 </style>

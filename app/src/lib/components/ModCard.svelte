@@ -245,7 +245,8 @@
     overflow: hidden;
     min-width: 0;
     background: var(--lm-panel);
-    border-radius: 10px;
+    border-radius: var(--lm-card-radius);
+    box-shadow: var(--lm-card-shadow);
     transition: box-shadow 0.18s;
   }
   .lm-modcard:hover {
@@ -290,7 +291,7 @@
     bottom: 20px;
   }
   .lm-modcard-foot .lm-badge { max-width: 52%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tags { min-width: 0; height: 24px; font-size: 12px; padding: 0 4px; border-radius: 4px; color: var(--lm-sub); }
+  .tags { min-width: 0; height: 24px; font-size: 12px; padding: 0 4px; border-radius: var(--lm-r); color: var(--lm-sub); }
   .tags:hover { background: var(--lm-hover); color: var(--lm-accent); }
   .lm-card-actions {
     position: absolute;
@@ -309,7 +310,7 @@
   .lm-card-action {
     width: 28px;
     height: 28px;
-    border-radius: 8px;
+    border-radius: 50%;
     display: inline-flex;
     align-items: center;
     justify-content: center;

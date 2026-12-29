@@ -1,6 +1,4 @@
 <script lang="ts">
-  import { IconChevronDown } from "./icons";
-
   const shortcuts = [
     ["全局搜索", ["Ctrl", "K"]],
     ["搜索当前列表", ["Ctrl", "F"]],
@@ -19,10 +17,7 @@
 </script>
 
 <details>
-  <summary>
-    <b>常用快捷键</b>
-    <IconChevronDown />
-  </summary>
+  <summary class="lm-disclosure"><b>常用快捷键</b></summary>
   <dl>
     {#each shortcuts as [description, keys]}
       <div>
@@ -34,27 +29,15 @@
 </details>
 
 <style>
-  details { border-bottom: 1px solid var(--lm-line); }
-  summary {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    cursor: pointer;
-    min-height: 50px;
-    border-radius: 6px;
-  }
-  summary:hover { color: var(--lm-accent); }
-  summary:focus-visible { outline: 2px solid var(--lm-accent); outline-offset: 2px; }
+  summary { min-height: 50px; }
   summary b { font-weight: 500; }
-  summary :global(svg) { color: var(--lm-sub); }
-  details[open] summary :global(svg) { transform: rotate(180deg); }
   dl {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
     gap: 12px 32px;
     padding: 16px;
     margin: 0 0 16px;
-    background: var(--lm-panel);
+    background: var(--lm-inset);
     border-radius: 12px;
     font-size: 13px;
   }

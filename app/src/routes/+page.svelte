@@ -1580,16 +1580,18 @@
 
     <!-- 正常工作区：隐藏保活，避免 DOM 销毁与返回滚动抖动；display:none 也不会被 Tab 聚焦 -->
     <div bind:this={contentEl} class="lm-workarea" class:hidden={showSettings || showDiagnostics}>
-      {#if gameRunning || showSetupNotice}
+      {#if gameRunning}
         <div class="lm-notices">
-          {#if gameRunning}
-            <InlineNotice
-              tone="info"
-              title="游戏运行中"
-              detail={resourceOnly ? "请退出游戏后再导入、移除或迁移资源。" : "可启停 Mod，并使用顶部热重载（F10）；安装、卸载、预设、迁移等操作已锁定。"}
-            />
-          {/if}
-          {#if showSetupNotice}
+          <InlineNotice
+            tone="info"
+            title="游戏运行中"
+            detail={resourceOnly ? "请退出游戏后再导入、移除或迁移资源。" : "可启停 Mod，并使用顶部热重载（F10）；安装、卸载、预设、迁移等操作已锁定。"}
+          />
+        </div>
+      {/if}
+      {#snippet setupNotice()}
+        {#if showSetupNotice}
+          <div class="lm-notices">
             <InlineNotice
               tone="warn"
               title="尚未配置 3Dmigoto Mods 目录"
@@ -1599,11 +1601,12 @@
                 <button type="button" class="lm-outline" onclick={() => openSettings("游戏配置")}>前往配置</button>
               {/snippet}
             </InlineNotice>
-          {/if}
-        </div>
-      {/if}
+          </div>
+        {/if}
+      {/snippet}
       {#if waitingForCollection}
         <PageHeading title={view.kind === "favorites" ? "我的收藏" : charGridTitle} />
+        {@render setupNotice()}
         <div class="lm-scroll lm-library">
           <CollectionStatus
             label={isWeaponGrid ? "武器图鉴" : isCharGrid ? "角色列表" : "分类内容"}
@@ -1614,6 +1617,7 @@
         </div>
       {:else if isCharGrid}
         <CharacterGrid
+          notice={setupNotice}
           {characters}
           bind:query
           bind:compact={compactLibrary}
@@ -1687,6 +1691,7 @@
         />
       {:else if isWeaponGrid && view.kind === "type"}
         <WeaponGrid
+          notice={setupNotice}
           {weapons}
           bind:query
           bind:compact={compactLibrary}
@@ -1722,6 +1727,7 @@
             </button>
           {/snippet}
         </PageHeading>
+        {@render setupNotice()}
         <ModCardGrid
           mods={viewMods}
           bind:conditions

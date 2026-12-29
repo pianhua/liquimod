@@ -137,7 +137,5 @@
   dl { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 3px 12px; }
   dd { overflow-wrap: anywhere; user-select: text; }
   p[role=alert] { padding: 0 8px 8px 28px; color: var(--lm-bad); font-size: 12px; }
-  progress { position: absolute; bottom: -1px; left: 0; height: 2px; width: 100%; appearance: none; }
-  progress::-webkit-progress-bar { background: var(--lm-line); }
-  progress::-webkit-progress-value { background: var(--lm-accent); }
+  progress { position: absolute; bottom: -1px; left: 0; height: 2px; }
 </style>

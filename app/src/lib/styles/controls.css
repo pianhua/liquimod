@@ -14,9 +14,10 @@
   color: var(--lm-ink);
 }
 .lm-outline, .lm-hot {
-  border: 1px solid var(--lm-border);
+  border: 1px solid var(--lm-line);
   background: var(--lm-control);
   color: var(--lm-ink);
+  box-shadow: var(--lm-button-shadow);
 }
 .lm-outline:hover:enabled, .lm-hot:hover:enabled {
   background: color-mix(in srgb, var(--lm-control), var(--lm-ink) 6%);
@@ -26,7 +27,7 @@
   background: var(--lm-accent);
   color: var(--lm-on);
   font-weight: 600;
-  box-shadow: var(--lm-button-shadow);
+  box-shadow: inset 0 1px 0 #ffffff26, 0 1px 3px #001f231a;
 }
 .lm-primary:enabled:hover { background: color-mix(in srgb, var(--lm-accent) 94%, var(--lm-ink)); }
 .lm-primary svg { stroke-width: 2; }
@@ -41,29 +42,149 @@
   height: var(--lm-control-height);
   padding: 3px;
   gap: 2px;
-  border: 1px solid var(--lm-line);
-  background: var(--lm-inset);
-  border-radius: var(--lm-r);
+  background: var(--lm-tint);
+  border-radius: calc(var(--lm-r) + 2px);
+  box-shadow: inset 0 1px 2px #00000008;
 }
-.lm-segment button { height: 100%; border-radius: 5px; color: var(--lm-sub); }
+.lm-segment button { height: 100%; border-radius: calc(var(--lm-r) - 1px); color: var(--lm-sub); }
 .lm-segment button[aria-pressed=true] {
-  background: var(--lm-raise);
-  color: var(--lm-accent);
-  box-shadow: 0 1px 4px #0002, inset 0 0 0 1px var(--lm-line);
+  background: var(--lm-control);
+  color: var(--lm-ink);
+  box-shadow: var(--lm-button-shadow), 0 0 0 1px #00000008;
+  font-weight: 600;
 }
 .lm-segment .lm-icon { width: 32px; padding: 0; }
 .lm-segment .lm-icon svg { width: 16px; }
 
+/* 详情、列表、偏好设置与小窗共用开关。位移独立于选中色。 */
+.lm-sw {
+  flex: none;
+  width: 36px;
+  height: 22px;
+  padding: 2px;
+  border-radius: var(--lm-pill);
+  justify-content: flex-start;
+  background: var(--lm-control-border);
+  box-shadow: inset 0 1px 2px #0001;
+}
+.lm-sw::before {
+  content: "";
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px #0003, 0 0 0 1px #00000008;
+  transition: transform .2s var(--lm-ease);
+}
+.lm-sw[aria-checked=true] { background: var(--lm-switch-on); }
+.lm-sw[aria-checked=true]::before { transform: translateX(14px); }
+.lm-sw:focus-visible { outline-offset: 2px; }
+@media (forced-colors: active) {
+  .lm-sw { outline: 1px solid ButtonText; }
+  .lm-sw::before { background: ButtonText; }
+  .lm-sw[aria-checked=true]::before { background: Highlight; }
+  .lm-sw:focus-visible { outline: 2px solid Highlight; }
+}
+
 textarea, .lm-field {
   resize: none;
-  background: var(--lm-inset);
+  background: var(--lm-search-bg);
   font-size: 13px;
   padding: 10px 12px;
   width: 100%;
-  border: 1px solid var(--lm-control-border);
+  border: 1px solid var(--lm-border);
   border-radius: var(--lm-r);
+  color: var(--lm-ink);
+  box-shadow: inset 0 1px 2px #00000006;
+  transition: box-shadow .16s, border-color .16s, background-color .16s;
 }
-.lm-field { height: var(--lm-control-height); padding: 0 12px; display: block; }
+.lm-field { height: var(--lm-control-height); min-width: 0; padding: 0 12px; display: block; }
+textarea:focus-visible, .lm-field:focus-visible {
+  outline: 1px solid var(--lm-accent);
+  outline-offset: -1px;
+  border-color: var(--lm-accent);
+  background: var(--lm-panel);
+  box-shadow: 0 0 0 3px var(--lm-selected);
+}
+
+/* 保留原生复选框的键盘操作和部分选中语义。强制颜色模式采用系统控件。 */
+input[type=checkbox] {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  accent-color: var(--lm-accent);
+  cursor: pointer;
+}
+input[type=checkbox]:disabled { cursor: default; opacity: .55; }
+input[type=checkbox]:focus-visible { outline-offset: 2px; }
+@media (forced-colors: none) {
+  input[type=checkbox] {
+    appearance: none;
+    display: inline-grid;
+    place-items: center;
+    border: 1px solid var(--lm-control-border);
+    background: var(--lm-panel);
+    border-radius: 5px;
+    box-shadow: inset 0 1px 2px #0001;
+    transition: background-color .14s, border-color .14s;
+  }
+  input[type=checkbox]:enabled:hover { border-color: var(--lm-accent); }
+  input[type=checkbox]:is(:checked, :indeterminate) {
+    color: var(--lm-on);
+    background: var(--lm-accent);
+    border-color: transparent;
+    box-shadow: inset 0 1px #ffffff20;
+  }
+  input[type=checkbox]:checked::after {
+    content: "";
+    width: 6px;
+    height: 10px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-1px) rotate(45deg);
+  }
+  input[type=checkbox]:indeterminate::after {
+    content: "";
+    width: 9px;
+    height: 2px;
+    border: 0;
+    border-radius: 1px;
+    transform: none;
+    background: currentColor;
+  }
+}
+
+/* 保留原生 details 和 progress 的键盘与辅助功能语义。 */
+.lm-disclosure {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  cursor: pointer;
+  border-radius: 6px;
+  list-style: none;
+}
+.lm-disclosure::-webkit-details-marker { display: none; }
+.lm-disclosure::after {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-inline: auto 4px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform .18s var(--lm-ease);
+}
+details[open] > .lm-disclosure::after { transform: translateY(2px) rotate(225deg); }
+.lm-disclosure:hover { color: var(--lm-accent); }
+.lm-disclosure:focus-visible { outline: 2px solid var(--lm-accent); outline-offset: 2px; }
+progress { width: 100%; height: 6px; accent-color: var(--lm-accent); }
+@media (forced-colors: none) {
+  progress:not(:indeterminate) { appearance: none; }
+  progress::-webkit-progress-bar { background: var(--lm-line); border-radius: var(--lm-pill); }
+  progress::-webkit-progress-value { background: var(--lm-accent); border-radius: var(--lm-pill); }
+}
 
 /* 标题、筛选和滚动区域 */
 .lm-heading, .lm-meta, .lm-actions, .lm-filters, .lm-elements, .lm-caption {
@@ -78,9 +199,10 @@ textarea, .lm-field {
 .lm-meta > span:last-child { flex-shrink: 0; }
 .lm-heading .lm-meta { max-width: 100%; }
 .lm-actions { margin-left: auto; gap: 8px; flex: none; }
-.lm-actions .lm-plain { padding: 0 8px; }
+.lm-actions .lm-plain { padding: 0 10px; border-radius: var(--lm-pill); }
 .lm-actions .lm-sort svg:last-child { width: 13px; color: var(--lm-sub); }
-.lm-actions .lm-primary { padding: 0 16px; }
+.lm-actions .lm-primary { padding: 0 16px; border-radius: var(--lm-pill); }
+.lm-actions > .lm-icon { border-radius: 50%; }
 .lm-actions .lm-segment { margin-right: 4px; }
 .lm-return { margin-left: calc(8px - var(--lm-control-height) / 2); }
 .lm-avatar {
@@ -106,28 +228,22 @@ textarea, .lm-field {
   gap: 12px;
   height: 48px;
   margin: 0 var(--lm-edge);
-  border-bottom: 1px solid var(--lm-line);
 }
-.lm-elements { height: 100%; gap: 24px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.lm-elements { height: 100%; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .lm-el {
-  position: relative;
   flex: none;
   gap: 6px;
   font-size: 13px;
-  height: 100%;
-  padding: 0;
+  height: 32px;
+  padding-inline: 10px;
+  border-radius: var(--lm-pill);
   color: var(--lm-sub);
 }
-.lm-el:hover, .lm-el[aria-pressed=true] { color: var(--lm-ink); }
-.lm-el[aria-pressed=true] { font-weight: 600; }
-.lm-el[aria-pressed=true]::after {
-  content: "";
-  position: absolute;
-  height: 2px;
-  background: var(--lm-accent);
-  bottom: 0;
-  inset-inline: 0;
-  border-radius: 2px;
+.lm-el:hover { color: var(--lm-ink); background: var(--lm-hover); }
+.lm-el[aria-pressed=true] {
+  font-weight: 600;
+  color: var(--lm-accent);
+  background: var(--lm-selected);
 }
 .lm-scroll, .lm-info {
   overflow-y: auto;
@@ -140,7 +256,7 @@ textarea, .lm-field {
 .lm-library, .lm-modscroll { padding: var(--lm-gutter) var(--lm-scroll-edge) 32px var(--lm-edge); }
 .lm-notices { display: flex; flex-direction: column; gap: 8px; flex: none; margin: 12px var(--lm-edge) 0; }
 .lm-heading + .lm-notices { margin-block: 0 12px; }
-.lm-workarea > .lm-notices { margin: 0; gap: 0; }
+.lm-workarea > .lm-notices:first-child { margin-top: 4px; }
 .lm-empty { text-align: center; padding: clamp(22px, 8vh, 90px) 12px 30px; }
 .lm-empty .lm-lian { display: block; width: min(185px, 32vh); margin: 0 auto 14px; }
 .lm-empty p { margin: 6px 0 18px; }
@@ -151,9 +267,8 @@ textarea, .lm-field {
 @container (max-width: 880px) {
   .lm-detail .lm-sort span, .lm-detail .lm-actions .lm-vline { display: none; }
   .lm-heading { gap: 8px; }
-  .lm-heading h1 { font-size: 20px; line-height: 28px; }
+  .lm-heading h1 { font-size: 23px; line-height: 29px; }
   .lm-actions { gap: 4px; }
-  .lm-elements { gap: 16px; }
 }
 @container (max-width: 700px) {
   .lm-sort span, .lm-actions .lm-vline { display: none; }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FilterSearch from "$lib/components/FilterSearch.svelte";
   import type { ModIndexDto } from "$lib/api";
   import { matchMod } from "./groups";
 
@@ -37,7 +38,7 @@
 </script>
 
 <div class="mg-toolbar">
-  <input class="lm-field" type="search" aria-label="搜索可选 Mod" placeholder="搜索名称或角色" bind:value={filter} />
+  <FilterSearch label="搜索可选 Mod" placeholder="搜索名称或角色" bind:value={filter} />
   <button type="button" class="lm-plain" class:lm-enabled={only} aria-pressed={only} onclick={() => only = !only}>仅看已选 {selected.length}</button>
   <button type="button" class="lm-plain" disabled={disabled || !selectable.length}
     onclick={toggleVisible}>{all ? "取消全选" : "全选结果"} · {selectable.length}</button>
@@ -71,6 +72,5 @@
   .choice.mg-head span:last-child { text-align: right; }
   .choice.occupied { color: var(--lm-sub); cursor: default; }
   .choice:focus-within { outline: 1px solid var(--lm-accent); outline-offset: -1px; }
-  .choice input { width: 15px; height: 15px; accent-color: var(--lm-accent); }
   .choice small:last-child { text-align: right; }
 </style>

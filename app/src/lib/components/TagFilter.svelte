@@ -4,7 +4,8 @@
   import { currentTags } from "$lib/tagStore.svelte";
   import { currentManagement } from "$lib/management/store.svelte";
   import { emptyConditions, tagCounts, toggleId, type ModConditions } from "$lib/tags";
-  import { IconChevronDown, IconSearch, IconSliders } from "./icons";
+  import FilterSearch from "./FilterSearch.svelte";
+  import { IconChevronDown, IconSliders } from "./icons";
   import SelectField from "./SelectField.svelte";
 
   let { mods, conditions = $bindable(), disabled = false, matched, onedittags }: {
@@ -90,7 +91,12 @@
       const rect = trigger.getBoundingClientRect();
       const height = window.innerHeight;
       const below = height - rect.bottom - 16;
-      menu.style.maxHeight = Math.min(484, below >= 320 ? below : height - 20) + "px";
+      // 高度不足时将整张面板上移，滚动只留给标签列表，底部操作始终可见。
+      const limit = Math.min(484, height - 20);
+      menu.style.maxHeight = Math.min(limit, Math.max(0, below)) + "px";
+      if (menu.scrollHeight > menu.clientHeight) {
+        menu.style.maxHeight = Math.min(limit, menu.scrollHeight + menu.offsetHeight - menu.clientHeight) + "px";
+      }
       menu.style.left = Math.max(10, Math.min(rect.left, innerWidth - menu.offsetWidth - 10)) + "px";
       menu.style.top = Math.max(10, Math.min(rect.bottom + 6, height - menu.offsetHeight - 10)) + "px";
     };
@@ -196,9 +202,7 @@
         </div>
       </div>
       <div class="search">
-        <IconSearch size={14} />
-        <input type="text" bind:this={search} aria-label="搜索标签" placeholder="搜索标签"
-          autocomplete="off" bind:value={query} />
+        <FilterSearch label="搜索标签" bind:input={search} bind:value={query} />
       </div>
       <div class="options" style:--rows={store.tags.length + 1}>
         {#if store.error}
@@ -250,7 +254,6 @@
   .filter-panel {
     display: flex; flex-direction: column; padding: 12px 16px 0; font-size: 13px;
     width: 344px; max-width: calc(100vw - 20px); overflow: auto; overscroll-behavior: contain;
-    background: var(--lm-panel);
   }
   .panel-head, .label-head, .panel-foot, label, .search {
     display: flex; align-items: center; gap: 8px; flex: none;
@@ -270,29 +273,25 @@
   .filter-panel .lm-segment { height: 30px; padding: 2px; }
   .lm-segment button { font-size: 12px; padding-inline: 9px; }
   label { color: var(--lm-text); cursor: pointer; }
-  input[type=checkbox] { width: 14px; height: 14px; accent-color: var(--lm-accent); cursor: pointer; flex: none; }
-  .search {
-    background: var(--lm-inset); border-radius: var(--lm-r); height: 32px; padding: 0 10px;
-    border: 1px solid var(--lm-border); color: var(--lm-sub); margin-bottom: 5px;
-  }
-  .search:focus-within { border-color: var(--lm-accent); }
-  .search input { flex: 1; color: var(--lm-ink); outline: 0; font-size: 13px; }
+  .search { --lm-control-height: 32px; margin-bottom: 6px; }
   .options {
     --row-height: 34px;
-    height: calc(var(--row-height) * var(--rows)); min-height: 80px;
+    height: calc(var(--row-height) * var(--rows)); min-height: calc(var(--row-height) * 2);
     overflow-y: auto; overscroll-behavior: contain; margin-inline: -6px;
   }
   .options label { padding: 0 8px; height: var(--row-height); gap: 10px; border-radius: 6px; }
   .options label:hover, .options label:focus-within { background: var(--lm-hover); }
   .options label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .options small { margin-left: auto; font-variant-numeric: tabular-nums; font-size: 12px; }
-  .options p { text-align: center; padding: 12px 8px; font-size: 12px; color: var(--lm-sub); overflow-wrap: anywhere; }
+  .options p { text-align: center; padding: 6px 8px; min-height: var(--row-height); line-height: 20px; font-size: 12px; color: var(--lm-sub); overflow-wrap: anywhere; }
   .panel-foot { padding: 10px 0; border-top: 1px solid var(--lm-line); margin-top: 6px; }
-  .panel-foot button { height: 32px; }
+  .panel-foot button { height: 32px; border-radius: var(--lm-pill); }
   .panel-foot .lm-plain { margin-left: -8px; padding-inline: 8px; margin-right: auto; }
   @media (max-height: 680px) {
     .filter-panel { padding-top: 8px; }
     .source, .label-head, .panel-foot { padding-block: 8px; }
+    .search { margin-bottom: 4px; }
+    .panel-foot { margin-top: 4px; }
     .options { --row-height: 32px; }
   }
 </style>

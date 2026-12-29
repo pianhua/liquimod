@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FilterSearch from "$lib/components/FilterSearch.svelte";
   import { currentManagement } from "$lib/management/store.svelte";
   import { currentLibrary } from "$lib/libraryContext";
   import { onMount } from "svelte";
@@ -17,11 +18,9 @@
     IconAlertCircle,
     IconAlertTriangle,
     IconCheckCircle,
-    IconChevronDown,
     IconFolderOpen,
     IconInfo,
     IconRefresh,
-    IconSearch,
     IconShieldCheck,
     IconWrench,
   } from "$lib/components/icons";
@@ -282,10 +281,9 @@
 
 {#snippet conflictEntry(identifier: string, context: string, mods: { id: number; name: string; character: string }[])}
   <details class="diag-conflict">
-    <summary>
+    <summary class="lm-disclosure">
       <code>{identifier}</code>
       <span>{context}</span>
-      <IconChevronDown size={14} />
     </summary>
     <ul>
       {#each mods as mod (mod.id)}
@@ -361,17 +359,19 @@
         {/if}
 
         <nav class="diag-sections" aria-label="诊断分类">
-          {#each sections as item (item.id)}
-            <button
-              type="button"
-              aria-label={item.label}
-              aria-pressed={section === item.id}
-              onclick={() => (selectedSection = item.id)}
-            >
-              {item.label}
-              {#if sectionCounts[item.id] > 0}<small aria-hidden="true">{sectionCounts[item.id]}</small>{/if}
-            </button>
-          {/each}
+          <div class="lm-segment">
+            {#each sections as item (item.id)}
+              <button
+                type="button"
+                aria-label={item.label}
+                aria-pressed={section === item.id}
+                onclick={() => (selectedSection = item.id)}
+              >
+                {item.label}
+                {#if sectionCounts[item.id] > 0}<small aria-hidden="true">{sectionCounts[item.id]}</small>{/if}
+              </button>
+            {/each}
+          </div>
         </nav>
 
         {#if section === "environment"}
@@ -397,10 +397,9 @@
             {/if}
             {#if passedChecks.length > 0}
               <details class="diag-details" open={environmentCount === 0 && unknownCount === 0}>
-                <summary>
+                <summary class="lm-disclosure">
                   已通过检查
                   <small>{passedChecks.length} 项正常</small>
-                  <IconChevronDown size={14} />
                 </summary>
                 {#each passedChecks as check (check.id)}
                   {@render checkRow(check)}
@@ -462,7 +461,7 @@
 
             {#if report.pending_operations.length > 0}
               <details class="diag-details">
-                <summary>待恢复操作 <small class="lm-warning">{report.pending_operations.length} 项</small><IconChevronDown size={14} /></summary>
+                <summary class="lm-disclosure">待恢复操作 <small class="lm-warning">{report.pending_operations.length} 项</small></summary>
                 {#each report.pending_operations as operation (operation.id)}
                   <div class="diag-row">
                     <div>
@@ -483,10 +482,9 @@
                   <button type="button" aria-pressed={filter === option} onclick={() => (filter = option)}>{label}</button>
                 {/each}
               </div>
-              <label class="diag-search">
-                <IconSearch size={15} />
-                <input class="lm-field" placeholder="搜索 Mod 或角色" aria-label="搜索 Mod 或角色" bind:value={query} />
-              </label>
+              <div class="diag-search">
+                <FilterSearch label="搜索 Mod 或角色" bind:value={query} />
+              </div>
             </div>
 
             {#if filteredMods.length === 0}
@@ -539,7 +537,7 @@
             {/if}
 
             <details class="diag-details diag-location">
-              <summary>部署位置与文件系统<IconChevronDown size={14} /></summary>
+              <summary class="lm-disclosure">部署位置与文件系统</summary>
               <p>{report.deployment.strategy ?? "未配置部署"} · {report.deployment.filesystem ?? "未检测文件系统"}</p>
               <p><code>{report.deployment.deployment_root ?? "尚未配置 Mods 目录"}</code></p>
             </details>
@@ -590,19 +588,22 @@
     --diag-edge: max(var(--lm-edge), (100cqi - 1200px) / 2);
   }
   .diag-page :global(.lm-heading) { padding-inline: var(--diag-edge); }
+  .diag-page > .lm-scroll { scroll-padding-top: 72px; }
   .diag-shell {
     container-type: inline-size;
     padding: 0 calc(var(--diag-edge) - var(--lm-scrollbar)) 40px var(--diag-edge);
+  }
+  .diag-overview, .diag-panel {
+    border-radius: var(--lm-card-radius);
+    background: var(--lm-panel);
+    box-shadow: var(--lm-card-shadow);
+    padding: 18px 20px;
   }
   .diag-overview {
     --tone: var(--lm-accent);
     display: flex;
     align-items: center;
     gap: 16px;
-    padding: 20px;
-    border: 1px solid var(--lm-line);
-    border-radius: var(--lm-card-radius);
-    background: var(--lm-panel);
   }
   .diag-attention { --tone: var(--lm-warn); }
   .diag-unknown { --tone: var(--lm-info); }
@@ -625,35 +626,16 @@
     top: 0;
     z-index: 1;
     display: flex;
-    flex-wrap: wrap;
-    gap: 24px;
-    margin-block: 12px 20px;
-    border-bottom: 1px solid var(--lm-line);
+    padding-block: 16px;
     background: var(--lm-canvas);
   }
-  .diag-sections button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: 48px;
-    color: var(--lm-sub);
-    border-bottom: 2px solid transparent;
-    font-size: 13px;
-  }
-  .diag-sections button[aria-pressed="true"] {
-    border-bottom-color: var(--lm-accent);
-    color: var(--lm-accent);
-    font-weight: 600;
-  }
-  .diag-sections button:hover { color: var(--lm-ink); }
   .diag-sections small {
-    background: var(--lm-control);
-    color: var(--lm-text);
-    border-radius: 10px;
+    background: var(--lm-selected);
+    color: var(--lm-accent);
+    border-radius: var(--lm-pill);
     padding-inline: 5px;
-    min-width: 17px;
-    font-size: 11px;
+    min-width: 18px;
+    font-size: 12px;
   }
   .diag-panel-head, .diag-row {
     display: flex;
@@ -697,25 +679,9 @@
     color: var(--lm-warn);
   }
   .diag-notice[role="alert"]:first-child { margin-bottom: 12px; }
-  .diag-details { border-bottom: 1px solid var(--lm-line); }
-  .diag-details[open] { border: 0; }
-  .diag-details summary:hover { color: var(--lm-accent); }
-  .diag-details .diag-row { padding-inline: 16px; background: var(--lm-panel); }
-  .diag-details .diag-row:first-of-type { border-radius: 12px 12px 0 0; }
-  .diag-details .diag-row:last-child { border-bottom: 0; border-radius: 0 0 12px 12px; }
-  .diag-details .diag-row:only-of-type { border-radius: 12px; }
-  .diag-details summary, .diag-conflict summary {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 40px;
-    padding: 8px 0;
-    cursor: pointer;
-    font-size: 13px;
-  }
-  summary::-webkit-details-marker { display: none; }
-  .diag-details summary > :global(svg), .diag-conflict summary > :global(svg) { margin-left: auto; flex: none; color: var(--lm-sub); }
-  details[open] > summary > :global(svg) { transform: rotate(180deg); }
+  .diag-details summary, .diag-conflict summary { min-height: 42px; font-size: 13px; }
+  .diag-details .diag-row:last-child, .diag-conflict-group:last-child, .diag-row:last-child { border-bottom: 0; }
+  .diag-details .diag-row:last-child { padding-bottom: 0; }
   .diag-location { margin-top: 12px; }
   .diag-location p { margin: 4px 0 8px; }
   .diag-tools {
@@ -726,16 +692,14 @@
     gap: 8px;
     padding-block: 12px 8px;
   }
-  .diag-search { display: flex; flex: 1 1 180px; max-width: 235px; position: relative; align-items: center; }
-  .diag-search > :global(svg) { position: absolute; left: 10px; color: var(--lm-sub); pointer-events: none; }
-  .diag-search .lm-field { padding-left: 32px; font-size: 12px; }
+  .diag-search { display: flex; flex: 1 1 180px; max-width: 245px; }
   .diag-mod { border-bottom: 1px solid var(--lm-line); }
   .diag-mod .diag-row { border: 0; align-items: start; }
   .diag-remedy {
-    margin-bottom: 11px;
-    padding: 9px 11px;
-    border-left: 2px solid color-mix(in srgb, var(--lm-warn) 60%, transparent);
-    background: var(--lm-panel);
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border-radius: var(--lm-r);
+    background: color-mix(in srgb, var(--lm-warn) 9%, var(--lm-panel));
   }
   .diag-remedy p { font-size: 12px; }
   .diag-remedy .diag-actions { justify-content: flex-start; }
@@ -755,7 +719,8 @@
   @media (prefers-reduced-motion: reduce) { :global(.diag-spin) { animation: none; } }
   @container (max-width: 530px) {
     .diag-overview { flex-wrap: wrap; padding: 16px; }
-    .diag-sections { gap: 0 16px; }
+    .diag-panel { padding-inline: 16px; }
+    .diag-sections .lm-segment button { padding-inline: 8px; }
     .diag-overview .lm-primary { margin-inline-start: 56px; }
     .diag-panel-head, .diag-row { flex-wrap: wrap; }
     .diag-row .diag-badges { justify-content: flex-start; }

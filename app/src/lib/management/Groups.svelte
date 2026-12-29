@@ -1,8 +1,10 @@
 <script lang="ts">
+  import ToolEmpty from "./ToolEmpty.svelte";
   import { onMount, tick } from "svelte";
   import { api, type ModGroup, type GroupEdit, type LibraryIdentity, type ModIndexDto } from "$lib/api";
   import { IconChevronDown, IconPencil, IconTrash, IconLayers } from "$lib/components/icons";
   import SelectField from "$lib/components/SelectField.svelte";
+  import FilterSearch from "$lib/components/FilterSearch.svelte";
   import ModPicker from "./ModPicker.svelte";
   import { groupNameError, versionSuggestions } from "./groups";
   import { asRef, type ManagementStore } from "./store.svelte";
@@ -128,7 +130,7 @@
   </div>
 {:else}
   <div class="mg-toolbar">
-    <input class="lm-field" type="search" aria-label={"搜索" + noun} bind:value={filter} placeholder={"搜索" + noun + "、名称或角色"} />
+    <FilterSearch label={"搜索" + noun} bind:value={filter} placeholder={"搜索" + noun + "、名称或角色"} />
     <small>{filtered.length} 个{noun}</small>
     <button class="lm-primary" type="button" disabled={!mods.length || locked} onclick={() => start()} bind:this={primary}>新建{noun}</button>
   </div>
@@ -160,7 +162,9 @@
         {:else}<p class="mg-empty">暂无成员，可编辑{noun}添加 Mod</p>{/each}
       {/if}
     {:else}
-      <p class="mg-empty">{filter ? "没有匹配的" + noun : mods.length ? "还没有" + noun + "，新建后可在「筛选」中切换" : "导入 Mod 后即可创建" + noun}</p>
+      <ToolEmpty section={outfits ? "outfits" : "collections"}
+        title={(filter ? "没有匹配的" : "还没有") + noun}
+        hint={filter ? "试试其他名称或角色" : mods.length ? "新建后可在「筛选」中切换" : "导入 Mod 后即可创建" + noun} />
     {/each}
     {#if suggestions.length}
       <h3>同系列建议</h3>

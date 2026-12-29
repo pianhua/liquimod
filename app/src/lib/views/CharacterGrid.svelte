@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { supportsRuntime, type GameId } from "$lib/games";
   import {
     filterCharacters,
@@ -25,6 +26,7 @@
     title = "角色库",
     emptyTitle = undefined,
     emptyDescription = undefined,
+    notice,
     gameRunning = false,
     onimport,
     onapplied,
@@ -48,6 +50,7 @@
     title?: string;
     emptyTitle?: string;
     emptyDescription?: string;
+    notice?: Snippet;
     gameRunning?: boolean;
     onimport?: (e: MouseEvent) => void;
     onapplied?: () => void;
@@ -103,6 +106,7 @@
   selected={selectedElement}
   {ownedOnly}
   onfilter={setFilters}
+  {notice}
   {gameRunning}
   {onimport}
   {onapplied}
