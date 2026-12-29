@@ -92,3 +92,6 @@ jobs:
 
       - name: Rust Unit & Integration Tests
         run: cargo test --workspace
+
+      - name: Verify imports skip Windows file symlinks
+        run: cargo test -p liquimod-core --lib library::tests::add_folder_skips_symlinks -- --ignored --exact

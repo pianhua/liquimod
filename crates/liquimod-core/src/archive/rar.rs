@@ -163,6 +163,7 @@ mod tests {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("tests")
             .join("fixtures")
+            .join("unrar")
             .join(name)
     }
 
@@ -274,34 +275,41 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs fixture: rar a plain.rar <dir> (WinRAR CLI)"]
     fn extracts_real_rar() {
         let dest = tempfile::tempdir().unwrap();
 
-        extract_rar(&fixture("plain.rar"), dest.path(), None).unwrap();
+        extract_rar(&fixture("version.rar"), dest.path(), None).unwrap();
 
         assert_eq!(
-            std::fs::read_to_string(dest.path().join("hello.txt")).unwrap(),
-            "hello from rar\n"
+            std::fs::read_to_string(dest.path().join("VERSION")).unwrap(),
+            "unrar-0.4.0"
         );
     }
 
     #[test]
-    #[ignore = "needs fixture: rar a -p<pw> encrypted.rar <dir> (WinRAR CLI)"]
+    fn encrypted_rar_with_the_fixture_password_extracts() {
+        let dest = tempfile::tempdir().unwrap();
+        extract_rar(&fixture("crypted.rar"), dest.path(), Some("unrar")).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dest.path().join(".gitignore")).unwrap(),
+            "target\nCargo.lock\n"
+        );
+    }
+
+    #[test]
     fn wrong_password_maps() {
         let dest = tempfile::tempdir().unwrap();
 
-        let error = extract_rar(&fixture("encrypted.rar"), dest.path(), Some("wrong")).unwrap_err();
+        let error = extract_rar(&fixture("crypted.rar"), dest.path(), Some("wrong")).unwrap_err();
 
         assert!(matches!(error, LiquiModError::WrongPassword(_)));
     }
 
     #[test]
-    #[ignore = "needs fixture: rar a -p<pw> encrypted.rar <dir> (WinRAR CLI)"]
     fn missing_password_maps() {
         let dest = tempfile::tempdir().unwrap();
 
-        let error = extract_rar(&fixture("encrypted.rar"), dest.path(), None).unwrap_err();
+        let error = extract_rar(&fixture("crypted.rar"), dest.path(), None).unwrap_err();
 
         assert!(matches!(error, LiquiModError::PasswordRequired(_)));
     }
