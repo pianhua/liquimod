@@ -312,6 +312,26 @@ test("全局搜索支持鼠标与 Ctrl K，退出后保留当前页搜索", asyn
   await expect(page.getByRole("heading", { name: "黄泉" })).toBeVisible();
 });
 
+test("快速重开时上一次关闭事件不会打断新的全局搜索", async ({ page }) => {
+  await button(page, "全局搜索 Ctrl K").click();
+  const input = page.getByRole("combobox", { name: "全局搜索" });
+  await expect(input).toBeFocused();
+  await input.evaluate(async (field) => {
+    const dialog = field.closest("dialog")!;
+    const closed = new Promise<void>((resolve) => {
+      dialog.addEventListener("close", () => resolve(), { once: true });
+    });
+    // 同一帧内等 Esc 更新对话框，再在浏览器派发原生 close 之前按 Ctrl+K。
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await Promise.resolve();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, cancelable: true }));
+    await closed;
+  });
+  await expect(input).toBeFocused();
+  await input.press("Escape");
+  await expect(button(page, "全局搜索 Ctrl K")).toBeFocused();
+});
+
 test("从菜单打开搜索时收起旧菜单，方向键和 Esc 只影响当前搜索", async ({ page }) => {
   await page.locator(".lm-cardbody").first().click({ button: "right" });
   await expect(page.getByRole("menu")).toBeVisible();

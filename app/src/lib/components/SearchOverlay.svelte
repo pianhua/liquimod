@@ -149,6 +149,8 @@
   }
 
   function handleClose() {
+    // 原生 close 事件异步派发，快速重开后不能再关闭新一轮搜索或转移焦点。
+    if (el?.open) return;
     open = false;
     if (skipRestore) {
       skipRestore = false;
