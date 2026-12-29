@@ -69,6 +69,42 @@ test("标题栏在宽度切换点留出拖动空间，最小窗口默认分类�
   aligned(title.centerY, (await bounds(page.locator(".lm-heading h1"))).centerY, "进入详情时标题不跳动");
 });
 
+test("窗口按钮保留整高点击区，圆形反馈与工具栏居中对齐", async ({ page }) => {
+  const bar = page.getByRole("banner");
+  const names = ["最小化", "最大化", "关闭"];
+  for (const [width, height, hitWidth, diameter] of [[1200, 800, 42, 32], [900, 600, 36, 28]]) {
+    await page.setViewportSize({ width, height });
+    const header = await bounds(bar);
+    const tools = await bounds(bar.locator(".lm-utilities"));
+    for (const name of names) {
+      const button = bar.getByRole("button", { name, exact: true });
+      const icon = button.locator("svg");
+      const hit = await bounds(button);
+      const face = await bounds(icon);
+      expect(hit.width).toBe(hitWidth);
+      expect(hit.height).toBe(header.height);
+      aligned(face.centerY, tools.centerY, name + "与工具栏垂直居中");
+      aligned(face.x + face.width / 2, hit.x + hit.width / 2, name + "水平居中");
+      if (name === "关闭") aligned(hit.right, width, "关闭按钮可从最右侧点击");
+      // 故意悬停在圆形之外，验证没有缩小点击范围。
+      await button.hover({ position: { x: hit.width - 1, y: hit.height / 2 } });
+      await expect(button).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(icon).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      expect([face.width, face.height]).toEqual([diameter, diameter]);
+      await expect(icon).toHaveCSS("border-radius", "50%");
+    }
+    await page.mouse.move(0, 0);
+    await bar.getByRole("button", { name: "切换明暗主题" }).focus();
+    for (const name of names) {
+      await page.keyboard.press("Tab");
+      const button = bar.getByRole("button", { name, exact: true });
+      await expect(button).toBeFocused();
+      await expect(button.locator("svg")).toHaveCSS("outline-style", "solid");
+    }
+    await bar.getByRole("button", { name: "切换明暗主题" }).click();
+  }
+});
+
 test("设置标题、状态、分组与高级选项在窄屏和宽屏共用边线", async ({ page }) => {
   await page.getByRole("button", { name: "设置", exact: true }).click();
   await page.getByRole("tab", { name: "游戏配置" }).click();
