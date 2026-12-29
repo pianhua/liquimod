@@ -57,10 +57,24 @@
 .lm-utilities .lm-icon svg { width: 17px; height: 17px; }
 .lm-right:has(.lm-hot) .lm-search-all { width: var(--lm-control-height); padding: 0; }
 .lm-right:has(.lm-hot) .lm-search-all :is(kbd, span) { display: none; }
-.lm-right .lm-vline ~ button { width: 42px; height: 100%; border-radius: 0; }
-.lm-right .lm-vline ~ button svg { width: 11px; height: 11px; }
-.lm-right .lm-vline ~ button:hover { background: var(--lm-hover); }
-.lm-right .lm-exit:hover:enabled { background: #bf343e; color: white; }
+/* 保留整高的点击区域，让悬停和键盘焦点只围绕图标。 */
+.lm-right > button { width: 42px; height: 100%; flex: none; }
+.lm-right > button svg {
+  box-sizing: content-box;
+  width: 12px;
+  height: 12px;
+  padding: 10px;
+  border-radius: 50%;
+  stroke-linecap: round;
+  transition: background-color .14s, color .14s;
+}
+.lm-right > button:is(:hover, :active) svg { background: var(--lm-hover); }
+.lm-right > .lm-exit:is(:hover, :active) svg { background: #bf343e; color: white; }
+.lm-right > button:focus-visible { outline: none; }
+.lm-right > button:focus-visible svg { outline: 2px solid var(--lm-accent); outline-offset: 1px; }
+@media (forced-colors: active) {
+  .lm-right > button:hover:not(:focus-visible) svg { outline: 1px solid ButtonText; }
+}
 .lm-search {
   position: absolute;
   left: calc(50% - var(--lm-side) / 2);
@@ -240,7 +254,8 @@
 @media (max-width: 1060px) {
   .lm-app { --lm-side: 184px; --lm-nav-inset: 8px; --lm-nav-gap: 6px; }
   .lm-search { width: 264px; }
-  .lm-right .lm-vline ~ button { width: 36px; }
+  .lm-right > button { width: 36px; }
+  .lm-right > button svg { padding: 8px; }
   .lm-right { gap: 0; }
   .lm-hot { font-size: 12px; padding: 0 8px; }
   .lm-launch-sky { width: 48px; }
