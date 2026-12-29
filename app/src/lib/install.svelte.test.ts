@@ -10,8 +10,10 @@ vi.mock("$lib/api", () => ({
 import { api } from "$lib/api";
 import {
   dismissInstall,
-  enqueueInstalls,
+  installSingle,
+  importProgress,
   installJobs,
+  installReviewed,
   submitInstallPassword,
   undoInstall,
 } from "./install.svelte";
@@ -24,6 +26,48 @@ describe("install queue", () => {
     vi.clearAllMocks();
   });
 
+  const context = { game: "hsr", library_root: "C:/test/Library" } as const;
+  const approved = () => ["A", "B", "C"].map((name) => ({
+    path: name + ".zip", target: "Kafka", password: "pw", stamp: name,
+  }));
+  const installed = { status: "installed", mod_id: 8, name: "A", character: "Kafka", warnings: [] } as const;
+
+  it("审核后的批次串行导入，单项失败不影响后续，最后只主动刷新一次", async () => {
+    const entries = approved();
+    const refresh = vi.fn();
+    let resolve!: () => void;
+    vi.mocked(api.installMod)
+      .mockImplementationOnce(() => new Promise((r) => { resolve = () => r({ ...installed, warnings: [] }); }))
+      .mockRejectedValueOnce("仓库已重名")
+      .mockResolvedValueOnce({ ...installed, mod_id: 9, warnings: [] });
+    const run = installReviewed(entries, context, () => true, refresh);
+    expect(api.installMod).toHaveBeenCalledOnce();
+    expect(api.installMod).toHaveBeenCalledWith("A.zip", "Kafka", "pw", { context, stamp: "A" });
+    await installReviewed(approved(), context, () => true, refresh);
+    expect(api.installMod).toHaveBeenCalledOnce();
+    resolve();
+    await run;
+    expect(api.installMod).toHaveBeenCalledTimes(3);
+    expect(installJobs.map((job) => job.stage)).toEqual(["done", "error", "done"]);
+    expect(installJobs[1].message).toBe("仓库已重名");
+    expect(entries.every((e) => !e.password)).toBe(true);
+    expect(importProgress.active).toBe(false);
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it.each(["用户停止", "切换仓库"])("%s 后不提交后续项目", async (reason) => {
+    const refresh = vi.fn();
+    let current = true;
+    vi.mocked(api.installMod).mockImplementationOnce(async () => {
+      if (reason === "用户停止") importProgress.stop = true;
+      else current = false;
+      return { ...installed, warnings: [] };
+    });
+    await installReviewed(approved(), context, () => current, refresh);
+    expect(api.installMod).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledTimes(current ? 1 : 0);
+    expect(importProgress.active).toBe(false);
+  });
   it("installs successfully and calls back", async () => {
     vi.mocked(api.installMod).mockResolvedValue({
       status: "installed",
@@ -34,7 +78,7 @@ describe("install queue", () => {
     });
     const onInstalled = vi.fn();
 
-    enqueueInstalls(["C:/dl/Cool.zip"], "Firefly", onInstalled);
+    installSingle("C:/dl/Cool.zip", "Firefly", onInstalled);
     expect(installJobs).toHaveLength(1);
     expect(installJobs[0].stage).toBe("installing");
     await flush(); await flush();
@@ -57,7 +101,7 @@ describe("install queue", () => {
         warnings: [],
       });
 
-    enqueueInstalls(["C:/dl/Locked.zip"], "Kafka", vi.fn());
+    installSingle("C:/dl/Locked.zip", "Kafka", vi.fn());
     await flush(); await flush();
     expect(installJobs[0].stage).toBe("needs-password");
     expect(api.installMod).toHaveBeenCalledWith("C:/dl/Locked.zip", "Kafka", null);
@@ -79,7 +123,7 @@ describe("install queue", () => {
         warnings: [],
       });
 
-    enqueueInstalls(["C:/dl/Dup.zip"], "Bailu", vi.fn());
+    installSingle("C:/dl/Dup.zip", "Bailu", vi.fn());
     await flush(); await flush();
     expect(installJobs[0].stage).toBe("error");
     expect(installJobs[0].message).toContain("已存在同名 Mod");
@@ -91,9 +135,11 @@ describe("install queue", () => {
   });
 
   it("undo uninstalls and removes the job", async () => {
+    const target = { library_root: "D:/Library", storage_kind: "managed", entry: { id: 11, name: "X", character: "Bailu", installed_at: 100 } };
     vi.mocked(api.installMod).mockResolvedValue({
       status: "installed",
       mod_id: 11,
+      target,
       name: "X",
       character: "Bailu",
       warnings: [],
@@ -101,19 +147,21 @@ describe("install queue", () => {
     vi.mocked(api.uninstallMod).mockResolvedValue(undefined);
     const onInstalled = vi.fn();
 
-    enqueueInstalls(["C:/dl/X.zip"], "Bailu", onInstalled);
+    installSingle("C:/dl/X.zip", "Bailu", onInstalled);
     await flush(); await flush();
 
     await undoInstall(installJobs[0], onInstalled);
-    expect(api.uninstallMod).toHaveBeenCalledWith(11);
+    expect(api.uninstallMod).toHaveBeenCalledWith(11, target);
     expect(installJobs).toHaveLength(0);
     expect(onInstalled).toHaveBeenCalledTimes(2);
   });
 
   it("undo failure keeps job and allows retry", async () => {
+    const target = { library_root: "D:/Library", storage_kind: "managed", entry: { id: 12, name: "Y", character: "Bailu", installed_at: 101 } };
     vi.mocked(api.installMod).mockResolvedValue({
       status: "installed",
       mod_id: 12,
+      target,
       name: "Y",
       character: "Bailu",
       warnings: [],
@@ -123,11 +171,11 @@ describe("install queue", () => {
       .mockResolvedValueOnce(undefined);
     const onInstalled = vi.fn();
 
-    enqueueInstalls(["C:/dl/Y.zip"], "Bailu", onInstalled);
+    installSingle("C:/dl/Y.zip", "Bailu", onInstalled);
     await flush(); await flush();
 
     await undoInstall(installJobs[0], onInstalled);
-    expect(api.uninstallMod).toHaveBeenCalledWith(12);
+    expect(api.uninstallMod).toHaveBeenCalledWith(12, target);
     expect(installJobs).toHaveLength(1);
     expect(installJobs[0].stage).toBe("error");
     expect(installJobs[0].undoFailed).toBe(true);
@@ -146,7 +194,7 @@ describe("install queue", () => {
       .mockImplementationOnce(
         () => new Promise((r) => { resolveSecond = r; }),
       );
-    enqueueInstalls(["C:/dl/L.zip"], "Bailu", vi.fn());
+    installSingle("C:/dl/L.zip", "Bailu", vi.fn());
     await flush(); await flush();
     const job = installJobs[0];
     void submitInstallPassword(job, "a", vi.fn());
@@ -180,7 +228,7 @@ describe("install queue", () => {
     );
     const onInstalled = vi.fn();
 
-    enqueueInstalls(["C:/dl/Slow.zip"], "Bailu", onInstalled);
+    installSingle("C:/dl/Slow.zip", "Bailu", onInstalled);
     expect(installJobs[0].stage).toBe("installing");
 
     dismissInstall(installJobs[0]);

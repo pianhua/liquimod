@@ -1,8 +1,15 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { normalizeGame, gameNames, supportsRuntime } from "$lib/games";
+  import { onMount, tick, untrack } from "svelte";
+  import { provideTags } from "$lib/tagStore.svelte";
+  import { provideManagement, tools } from "$lib/management/store.svelte";
+  import Management from "$lib/management/Management.svelte";
+  import { buildSearchResults } from "$lib/search";
+  import { emptyConditions } from "$lib/tags";
+  import TagDialog from "$lib/components/TagDialog.svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { open } from "@tauri-apps/plugin-dialog";
-  import { listen } from "@tauri-apps/api/event";
+  import { emit, listen } from "@tauri-apps/api/event";
   import {
     api,
     isTauri,
@@ -19,7 +26,11 @@
   import { applyTheme, type ThemeChoice } from "$lib/theme";
   import { isExternalOffline, viewKey, type EnabledFilter, type ModSort, type View } from "$lib/view";
   import { dispatchEscape, notifyPopoverOpened } from "$lib/esc";
-  import { enqueueInstalls, installJobs } from "$lib/install.svelte";
+  import { provideLibrary } from "$lib/libraryContext";
+  import { importProgress, installJobs, installReviewed, installSingle, type ReviewedInstall } from "$lib/install.svelte";
+  import { ImportBatch } from "$lib/importBatch.svelte";
+  import { managedImportOptions, type ImportAction } from "$lib/importReview";
+  import ImportReview from "$lib/components/ImportReview.svelte";
   import InstallOverlay from "$lib/components/InstallOverlay.svelte";
   import TitleBar from "$lib/components/TitleBar.svelte";
   import Sidebar from "$lib/components/Sidebar.svelte";
@@ -61,12 +72,14 @@
   let modIndexError = $state("");
   // 仅记录已请求或已缓存的版本。失败时允许下次打开重试，不触发响应式刷新。
   let requestedIndexRevision = -1;
+  let indexRevision = $state(0);
   let modIndexSeq = 0;
   let sort = $state<ModSort>("recent");
   let charSort = $state<CharacterSortOption>("default");
   let weaponSort = $state<CharacterSortOption>("default");
   let compactLibrary = $state(false);
   let enabledFilter = $state<EnabledFilter>("all");
+  let conditions = $state.raw(emptyConditions());
   let showSettings = $state(false);
   let showDiagnostics = $state(false);
   let error = $state("");
@@ -88,12 +101,55 @@
   let charCatName = $derived(config?.character_category_name ?? "角色");
   let charGridTitle = $derived(view.kind === "type" ? view.name : charCatName);
   let favCount = $derived(homeCharacters.filter((c) => c.is_favorite).length);
-  let activeGame: "hsr" | "genshin" = $derived(config?.active_game === "genshin" ? "genshin" : "hsr");
-  let gameName = $derived(activeGame === "genshin" ? "原神" : "崩坏：星穹铁道");
+  const activeGame = $derived(normalizeGame(config?.active_game));
+  const resourceOnly = $derived(!supportsRuntime(activeGame));
+  const libraryIdentity = $derived(JSON.stringify([activeGame, config?.library_root]));
+  provideLibrary({
+    get identity() { return libraryIdentity; },
+    get revision() { return indexRevision; },
+    get resourceOnly() { return resourceOnly; },
+  });
+  const tagStore = provideTags();
+  const management = provideManagement();
+  const displayNames = $derived(new Map([...homeCharacters, ...weapons].map((item) => [item.internal_name, item.display_name])));
+  function openQuick() {
+    void api.openQuick().catch((e) => toastError(String(e)));
+  }
+
+  $effect(() => {
+    if (!isTauri() || !config) return;
+    void libraryIdentity;
+    void indexRevision;
+    void config.theme;
+    void config.warn_multiple_mods;
+    void config.mods_dir;
+    void tagStore.tags;
+    const timer = window.setTimeout(() => void emit("quick-invalidated").catch(console.error), 100);
+    return () => clearTimeout(timer);
+  });
+
+  function locateMod(mod: ModIndexDto) {
+    const hit = buildSearchResults({ query: "", scope: "mod", characters: homeCharacters, weapons,
+      categories, mods: [mod], actions: [] })[0];
+    if (hit?.activation.kind !== "navigate") return;
+    management.section = null;
+    void navigate(hit.activation.view, mod.name);
+  }
+  $effect(() => {
+    // 仅切换仓库或索引刷新时重读，避免每次导航和保存偏好都重新传输标签。
+    void libraryIdentity;
+    void indexRevision;
+    untrack(() => {
+      const scope = config ? { game: activeGame, library_root: config.library_root } : null;
+      void tagStore.sync(scope);
+      void management.sync(scope);
+    });
+  });
+  const gameName = $derived(gameNames[activeGame]);
   let weaponCategoryId = $derived(categories.find((c) => c.kind === "weapon")?.id ?? null);
   // 角色与武器详情共用详情页内的配置提示和目录选择按钮。
   let showSetupNotice = $derived(
-    config && !config.mods_dir && view.kind !== "character" && view.kind !== "weapon",
+    !resourceOnly && config && !config.mods_dir && view.kind !== "character" && view.kind !== "weapon",
   );
 
   let isCharGrid = $derived.by((): boolean => {
@@ -202,18 +258,27 @@
         run: () => openSettings(),
       },
       {
+        id: "quick",
+        label: "打开置顶小窗",
+        detail: "搜索、预览和切换 Mod",
+        meta: "窗口",
+        icon: "settings",
+        keywords: "迷你窗口 浮窗 桌面 小窗 overlay quick",
+        run: openQuick,
+      },
+      {
         id: "preferences",
         label: "通用偏好",
         detail: "界面主题、常用快捷键、风险提示与解压密码",
         meta: "设置",
         icon: "settings",
-        keywords: "快捷键 键盘 快捷方式 外观 preferences shortcuts keyboard",
+        keywords: "托盘 常驻 小窗快捷键 键盘 快捷方式 外观 preferences shortcuts keyboard",
         run: () => openSettings("通用偏好"),
       },
       {
         id: "diagnostics",
-        label: "打开诊断中心",
-        detail: "检查部署、外部源与 Mod 状态",
+        label: resourceOnly ? "查看仓库状态" : "打开诊断中心",
+        detail: resourceOnly ? "仓库位置、容量和外部来源" : "检查部署、外部源与 Mod 状态",
         meta: "页面",
         icon: "diagnostics",
         keywords: "诊断 修复 检查 健康 diagnostics",
@@ -237,6 +302,15 @@
         keywords: "扫描 刷新 重扫 同步 rescan f5",
         run: () => void handleRescanLibrary(),
       },
+      ...tools.map((tool): SearchAction => ({
+        id: "library-" + tool.id,
+        label: tool.label,
+        detail: tool.hint,
+        meta: "仓库管理",
+        icon: "category",
+        keywords: "仓库管理 " + tool.label,
+        run: () => management.open(tool.id),
+      })),
     ],
   );
 
@@ -311,6 +385,7 @@
     const navigation = ++navigationVersion;
     showSettings = s.panel === "settings";
     showDiagnostics = s.panel === "diagnostics";
+    scrollMem.set(viewKey(s.view), s.scroll);
     view = s.view;
     viewMods = [];
     query = s.query;
@@ -329,7 +404,9 @@
     const from = back ? backStack : forwardStack;
     const to = back ? forwardStack : backStack;
     if (!from.length) return;
-    to.push(snapshot());
+    const current = snapshot();
+    scrollMem.set(viewKey(current.view), current.scroll);
+    to.push(current);
     const next = from.pop();
     if (!next) return;
     await applySnapshot(next);
@@ -410,12 +487,29 @@
     }
   }
 
-  function refreshLibrary() {
-    libraryRevision++;
+  // 详情内的操作已刷新本地列表，只需使搜索与预设快照失效并重读汇总。
+  function refreshSummaries() {
+    indexRevision++;
     return refresh();
   }
 
+  function refreshLibrary() {
+    libraryRevision++;
+    return refreshSummaries();
+  }
+
   const viewSearchMemory = new Map<string, string>();
+
+  function resetModFilters() {
+    conditions = emptyConditions();
+    enabledFilter = "all";
+  }
+
+  const filterScope = $derived([libraryIdentity, viewKey(view)].join("|"));
+  $effect(() => {
+    void filterScope;
+    resetModFilters();
+  });
 
   $effect(() => {
     // 持续记录当前视图的搜索词
@@ -431,14 +525,21 @@
     viewSearchMemory.set(viewKey(view), query);
     view = v;
     viewMods = [];
-    if (initialQuery !== undefined) viewSearchMemory.set(viewKey(v), initialQuery);
+    if (initialQuery !== undefined) {
+      resetModFilters();
+      viewSearchMemory.set(viewKey(v), initialQuery);
+    }
     query = viewSearchMemory.get(viewKey(v)) ?? "";
     await refresh();
     await tick();
-    if (navigation === navigationVersion) applyScroll(scrollMem.get(viewKey(v)) ?? 0);
+    // 详情页自己加载 Mod，在条目挂载后恢复位置。父页先完成时列表可能仍为空。
+    if (navigation === navigationVersion && v.kind !== "character" && v.kind !== "weapon") {
+      applyScroll(scrollMem.get(viewKey(v)) ?? 0);
+    }
   }
 
   function resetGameScopedState() {
+    resetImports();
     clearCharacterImageCache();
     pendingFavorites = new SvelteSet<string>();
     refreshSeq++;
@@ -452,6 +553,7 @@
     homeCharacters = [];
     categories = [];
     query = "";
+    scrollMem.clear();
     gridFilters.clear();
     weaponFilters.clear();
     viewSearchMemory.clear();
@@ -519,6 +621,7 @@
   }
 
   function openDiagnostics(section?: "environment" | "deployment") {
+    if (resourceOnly) { openSettings("Mod 与存储"); return; }
     if (!showDiagnostics) pushSnapshot();
     saveScroll();
     showSettings = false;
@@ -554,6 +657,7 @@
   });
 
   async function toggleViewMod(m: ModDto, next: boolean) {
+    if (resourceOnly) return;
     if (isExternalOffline(m)) {
       toastError("外部源离线，无法启用或禁用此 Mod");
       return;
@@ -561,6 +665,7 @@
     try {
       await api.setModEnabled(m.id, next);
       m.enabled = next;
+      indexRevision++;
     } catch (e) {
       toastError(String(e));
     }
@@ -574,6 +679,7 @@
     try {
       await api.renameMod(m.id, name);
       m.name = name;
+      indexRevision++;
       return true;
     } catch (e) {
       toastError(String(e));
@@ -628,8 +734,8 @@
       return;
     }
     try {
-      await api.uninstallMod(m.id);
-      await refresh();
+      await api.uninstallMod(m.id, m.target);
+      await refreshSummaries();
     } catch (e) {
       toastError(String(e));
     }
@@ -650,7 +756,7 @@
   async function moveViewMod(m: ModDto, categoryId: number | null) {
     try {
       await api.setModCategory(m.id, categoryId);
-      await refresh();
+      await refreshSummaries();
     } catch (e) {
       toastError(String(e));
     }
@@ -739,39 +845,69 @@
   const importLockedMessage = "游戏运行中，退出后可导入 Mod";
 
   function canImport(): boolean {
-    if (!gameRunning) return true;
-    toastError(importLockedMessage);
+    if (!gameRunning && !importProgress.active) return true;
+    toastError(gameRunning ? importLockedMessage : "请等待当前批次完成");
     return false;
   }
 
-  async function importModPackage() {
-    if (!canImport() || !requireTauri()) return;
-    const target = installTarget;
-    try {
-      const selected = await open({
-        multiple: true,
-        directory: false,
-        title: "选择 Mod 压缩包",
-        filters: [{ name: "Mod 压缩包", extensions: ["zip", "7z", "rar"] }],
-      });
-      if (!selected || !canImport()) return;
-      const paths = Array.isArray(selected) ? selected : [selected];
-      enqueueInstalls(paths, target, refreshLibrary);
-    } catch (e) {
-      toastError(String(e));
-    }
+  let batch = $state.raw<ImportBatch | null>(null);
+  let previousIdentity: string | undefined;
+  $effect(() => {
+    if (previousIdentity && libraryIdentity !== previousIdentity) resetImports();
+    previousIdentity = libraryIdentity;
+  });
+
+  function closeBatch() {
+    batch?.dispose();
+    batch = null;
+    dragHover = false;
   }
 
-  async function importModFolder() {
+  function resetImports() {
+    closeBatch();
+    importProgress.stop = true;
+    installJobs.splice(0);
+  }
+
+  function openBatch(paths: string[], target: string | null) {
+    if (!config?.library_root || !canImport()) return;
+    if (!batch) {
+      notifyPopoverOpened();
+      batch = new ImportBatch({ game: activeGame, library_root: config.library_root }, target);
+    }
+    batch.append(paths);
+  }
+
+  function routeImport(paths: string[], target: string | null) {
+    if (!paths.length || !canImport()) return;
+    if (batch || paths.length > 1 || !target) openBatch(paths, target);
+    else installSingle(paths[0], target, refreshLibrary);
+  }
+
+  function confirmBatch(entries: ReviewedInstall[]) {
+    if (!batch || !entries.length || !canImport()) return;
+    const identity = libraryIdentity;
+    const context = batch.context;
+    closeBatch();
+    void installReviewed(entries, context, () => identity === libraryIdentity, refreshLibrary);
+  }
+
+  async function selectSources(directory: boolean) {
     if (!canImport() || !requireTauri()) return;
     const target = installTarget;
+    const origin = batch;
+    const identity = libraryIdentity;
     try {
-      const selected = await open({ multiple: true, directory: true, title: "选择 Mod 文件夹" });
-      if (!selected || !canImport()) return;
-      const paths = Array.isArray(selected) ? selected : [selected];
-      enqueueInstalls(paths, target, refreshLibrary);
+      const selected = await open({
+        multiple: true, directory,
+        title: directory ? "选择 Mod 文件夹" : "选择 Mod 压缩包",
+        filters: directory ? undefined : [{ name: "Mod 压缩包", extensions: ["zip", "7z", "rar"] }],
+      });
+      if (!selected || identity !== libraryIdentity || origin !== batch) return;
+      routeImport(Array.isArray(selected) ? selected : [selected], target);
     } catch (e) {
-      toastError(String(e));
+      if (batch) batch.notice = String(e);
+      else toastError(String(e));
     }
   }
 
@@ -820,12 +956,19 @@
     el.setAttribute("aria-expanded", "true");
   }
 
+  const requestImport: ImportAction = (kind) => {
+    if (kind === "batch") {
+      if (requireTauri()) openBatch([], installTarget);
+    } else void selectSources(kind === "folder");
+  };
+
   const importMenu = $derived.by((): MenuOption[] => {
-    const locked = gameRunning ? "游戏运行中，退出后可操作" : "";
+    const locked = gameRunning ? "游戏运行中，退出后可操作" : importProgress.active ? "请等待当前批次完成" : "";
     return [
-      { id: "archive", label: "导入压缩包", disabled: gameRunning, reason: locked, action: importModPackage },
-      { id: "folder", label: "导入文件夹", disabled: gameRunning, reason: locked, action: importModFolder },
-      { id: "external", label: "连接外部目录", disabled: gameRunning, reason: locked, action: connectExternalDir },
+      ...managedImportOptions(gameRunning, requestImport),
+      { id: "external", label: "连接外部目录", disabled: !!locked, reason: locked, action: connectExternalDir },
+      { id: "import-divider", label: "", divider: true },
+      { id: "online", label: "在线资源", action: () => management.open("online") },
     ];
   });
 
@@ -992,6 +1135,7 @@
           icon: "detail",
           action: () => onSelectCharacter(view, c),
         },
+        ...(resourceOnly ? [] : [
         {
           id: "enable-all",
           label: `全开 ${c.display_name} Mod`,
@@ -1007,9 +1151,10 @@
                 }
               }
               toast(`已为 ${c.display_name} 启用 ${count} 个 Mod`);
-              await refresh();
             } catch (err) {
               toastError(String(err));
+            } finally {
+              await refreshSummaries();
             }
           },
         },
@@ -1028,12 +1173,14 @@
                 }
               }
               toast(`已为 ${c.display_name} 禁用 ${count} 个 Mod`);
-              await refresh();
             } catch (err) {
               toastError(String(err));
+            } finally {
+              await refreshSummaries();
             }
           },
         },
+        ] satisfies MenuItem[]),
         { id: "d1", label: "", divider: true },
         {
           id: "open-folder",
@@ -1080,7 +1227,7 @@
       x: e.clientX,
       y: e.clientY,
       items: [
-        {
+        ...(resourceOnly ? [] : [{
           id: "toggle",
           label: mod.enabled ? "禁用此 Mod" : "启用此 Mod",
           icon: mod.enabled ? "disable" : "enable",
@@ -1088,7 +1235,7 @@
           disabled: offline,
           reason: offline ? "外部源离线" : undefined,
           action: () => toggleViewMod(mod, !mod.enabled),
-        },
+        }] satisfies MenuItem[]),
         {
           id: "open",
           label: "在资源管理器中定位",
@@ -1098,9 +1245,16 @@
           action: () => openViewMod(mod),
         },
         {
+          id: "edit-tags",
+          label: "编辑标签…",
+          icon: "tag",
+          action: () => tagStore.openEdit([mod]),
+        },
+        management.createMenu([mod.id]),
+        {
           id: "move",
           label: "移动到分类…",
-          icon: "tag",
+          icon: "category",
           disabled: categoryItems.length === 0,
           reason: categoryItems.length === 0 ? "当前没有其他分类可移动" : undefined,
           children: categoryItems,
@@ -1130,17 +1284,17 @@
 
   async function loadModIndex() {
     const seq = ++modIndexSeq;
-    const revision = libraryRevision;
+    const revision = indexRevision;
     requestedIndexRevision = revision;
     modIndex = [];
     modIndexLoading = true;
     modIndexError = "";
     try {
       const list = await api.listModIndex();
-      if (seq !== modIndexSeq || revision !== libraryRevision) return;
+      if (seq !== modIndexSeq || revision !== indexRevision) return;
       modIndex = Array.isArray(list) ? list : [];
     } catch (e) {
-      if (seq !== modIndexSeq || revision !== libraryRevision) return;
+      if (seq !== modIndexSeq || revision !== indexRevision) return;
       requestedIndexRevision = -1;
       modIndexError = String(e) || "Mod 索引不可用";
     } finally {
@@ -1156,7 +1310,7 @@
 
   $effect(() => {
     // 只响应打开和仓库版本变化，不能由 loading 的结束触发下一次请求。
-    if (searchOpen && requestedIndexRevision !== libraryRevision) void loadModIndex();
+    if (searchOpen && requestedIndexRevision !== indexRevision) void loadModIndex();
   });
 
   function handleKeydown(e: KeyboardEvent) {
@@ -1171,7 +1325,7 @@
       return;
     }
     if (document.querySelector("dialog[open]")) return;
-    if (e.key === "F10") {
+    if (!resourceOnly && e.key === "F10") {
       e.preventDefault();
       refreshGame();
       return;
@@ -1258,12 +1412,12 @@
         .onDragDropEvent((event) => {
           if (cancelled) return;
           const t = event.payload.type;
-          if (t === "enter" || t === "over") dragHover = !gameRunning;
+          if (t === "enter" || t === "over") dragHover = !gameRunning && !importProgress.active && (!!batch || !document.querySelector("dialog[open]"));
           else if (t === "leave") dragHover = false;
           else if (t === "drop") {
             dragHover = false;
-            if (event.payload.paths.length > 0 && canImport())
-              enqueueInstalls(event.payload.paths, installTarget, refreshLibrary);
+            if (!batch && document.querySelector("dialog[open]")) return;
+            routeImport(event.payload.paths, installTarget);
           }
         })
         .then((u) => {
@@ -1315,7 +1469,10 @@
       if (cancelled) return;
       gameStatusVersion++;
       gameRunning = e.payload.running;
-      if (gameRunning) dragHover = false;
+      if (gameRunning) {
+        dragHover = false;
+        importProgress.stop = true;
+      }
     })
       .then((u) => {
         if (cancelled) u();
@@ -1347,6 +1504,7 @@
       window.removeEventListener("keydown", handleKeydown);
       themeObserver.disconnect();
       cancelled = true;
+      resetImports();
       unlisten?.();
       unlistenChanged?.();
       unlistenToast?.();
@@ -1374,8 +1532,9 @@
     theme={resolvedTheme}
     ontoggletheme={toggleTheme}
     {themePending}
-    {gameRunning}
+    gameRunning={gameRunning && !resourceOnly}
     onreload={refreshGame}
+    onquick={openQuick}
     onmaximizedchange={(maximized) => (windowMaximized = maximized)}
   />
 
@@ -1385,6 +1544,8 @@
     {charCatName}
     {gameName}
     {favCount}
+    {resourceOnly}
+    onprofiles={() => openSettings("游戏配置")}
     collapsed={sidebarCollapsed}
     {showSettings}
     {showDiagnostics}
@@ -1395,6 +1556,7 @@
     onnavigate={(v) => void navigate(v)}
     onopensettings={() => openSettings()}
     onopendiagnostics={openDiagnostics}
+    onmanage={() => management.open()}
     onnewcategory={() => (newCategoryOpen = true)}
     oncategorymenu={handleCategoryContextMenu}
     ontoggleworkmode={toggleWorkMode}
@@ -1423,7 +1585,7 @@
             <InlineNotice
               tone="info"
               title="游戏运行中"
-              detail="可启停 Mod，并使用顶部热重载（F10）；安装、卸载、预设、迁移等操作已锁定。"
+              detail={resourceOnly ? "请退出游戏后再导入、移除或迁移资源。" : "可启停 Mod，并使用顶部热重载（F10）；安装、卸载、预设、迁移等操作已锁定。"}
             />
           {/if}
           {#if showSetupNotice}
@@ -1440,7 +1602,7 @@
         </div>
       {/if}
       {#if waitingForCollection}
-        <PageHeading title={view.kind === "favorites" ? "我的收藏" : charGridTitle} library />
+        <PageHeading title={view.kind === "favorites" ? "我的收藏" : charGridTitle} />
         <div class="lm-scroll lm-library">
           <CollectionStatus
             label={isWeaponGrid ? "武器图鉴" : isCharGrid ? "角色列表" : "分类内容"}
@@ -1465,7 +1627,7 @@
           emptyDescription={view.kind === "type" ? "导入 Mod 后会显示在这里。" : undefined}
           {gameRunning}
           onimport={openImportMenu}
-          onapplied={refresh}
+          onapplied={refreshSummaries}
           onselect={(c) => onSelectCharacter(view, c)}
           onmenu={handleCharacterContextMenu}
           {pendingFavorites}
@@ -1475,6 +1637,10 @@
       {:else if view.kind === "character" && selectedCharacter}
         <CharacterDetail
           character={selectedCharacter}
+          bind:conditions
+          bind:enabledFilter
+          onfavoritechange={() => indexRevision++}
+          initialScrollTop={scrollMem.get(viewKey(view))}
           workspaceActive={!showSettings && !showDiagnostics}
           {categories}
           game={activeGame}
@@ -1487,13 +1653,18 @@
           {libraryRevision}
           bind:query
           onback={() => void onBackFromCharacter()}
-          onconfigured={refresh}
+          onconfigured={refreshSummaries}
           onimport={openImportMenu}
-          onapplied={refresh}
+          onimportaction={requestImport}
+          onapplied={refreshSummaries}
         />
       {:else if view.kind === "weapon" && selectedWeapon && selectedWeaponAsCharacter}
         <CharacterDetail
           character={selectedWeaponAsCharacter}
+          bind:conditions
+          bind:enabledFilter
+          onfavoritechange={() => indexRevision++}
+          initialScrollTop={scrollMem.get(viewKey(view))}
           workspaceActive={!showSettings && !showDiagnostics}
           {categories}
           game={activeGame}
@@ -1508,9 +1679,10 @@
           {libraryRevision}
           bind:query
           onback={() => void onBackFromCharacter()}
-          onconfigured={refresh}
+          onconfigured={refreshSummaries}
           onimport={openImportMenu}
-          onapplied={refresh}
+          onimportaction={requestImport}
+          onapplied={refreshSummaries}
         />
       {:else if isWeaponGrid && view.kind === "type"}
         <WeaponGrid
@@ -1524,7 +1696,7 @@
           title={view.name}
           {gameRunning}
           onimport={openImportMenu}
-          onapplied={refresh}
+          onapplied={refreshSummaries}
           onselect={(w) => onSelectWeapon(view, w)}
         />
       {:else if view.kind === "type"}
@@ -1551,6 +1723,7 @@
         </PageHeading>
         <ModCardGrid
           mods={viewMods}
+          bind:conditions
           {categories}
           {sort}
           bind:query
@@ -1593,15 +1766,30 @@
   </main>
 </div>
 
-{#if dragHover}
+{#if batch}
+  <ImportReview
+    {batch}
+    characters={homeCharacters}
+    {weapons}
+    {categories}
+    {gameRunning}
+    {dragHover}
+    {gameName}
+    autoEnable={!!config?.auto_enable}
+    revision={indexRevision}
+    onadd={selectSources}
+    onconfirm={confirmBatch}
+    onclose={closeBatch}
+  />
+{:else if dragHover}
   <div class="lm-drop" role="status">
     <div><IconUpload />松开以导入 Mod</div>
   </div>
 {/if}
 
 <InstallOverlay
-  game={activeGame}
   jobs={installJobs}
+  onreview={(job) => openBatch([job.path], job.character)}
   characters={homeCharacters}
   weapons={activeGame === "genshin" ? weapons : []}
   {categories}
@@ -1622,6 +1810,22 @@
   onretry={loadModIndex}
   onnavigate={(v, filter) => void navigate(v, filter)}
 />
+
+{#if management.section && management.scope}
+  <Management store={management} scope={management.scope} {gameRunning} {gameName} names={displayNames}
+    onchanged={refreshLibrary} onlocate={locateMod}
+    onpreview={(paths) => {
+      if (!canImport()) return;
+      management.section = null;
+      openBatch(paths, null);
+    }} />
+{/if}
+
+{#if tagStore.dialog}
+  {#key tagStore.dialog}
+    <TagDialog store={tagStore} request={tagStore.dialog} />
+  {/key}
+{/if}
 
 {#if contextMenu}
   <ContextMenu
@@ -1706,7 +1910,7 @@
     <p>
       {viewUninstallTarget.storage_kind === "external"
         ? `确定要断开外部 Mod「${viewUninstallTarget.name}」吗？源文件不会被删除。`
-        : `确定要卸载「${viewUninstallTarget.name}」吗？Mod 文件将被物理删除。`}
+        : `确定要卸载「${viewUninstallTarget.name}」吗？可在「仓库管理 → 回收站」恢复。`}
     </p>
   {/if}
 </Dialog>

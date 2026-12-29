@@ -45,8 +45,16 @@
     gap: 8px;
     pointer-events: none;
   }
+  :global(body:has(.lm-batch):not(:has(dialog[open]))) .lm-toast-stack {
+    bottom: 84px;
+  }
   :global(body:has(.lm-lightbox[open] .strip)) .lm-toast-stack {
     bottom: 104px;
+  }
+  :global(body:has(.lm-install):not(:has(dialog[open]))) .lm-toast-stack {
+    left: 24px;
+    right: calc(476px + 40px);
+    align-items: flex-start;
   }
   .lm-toast {
     --tone: var(--lm-accent);

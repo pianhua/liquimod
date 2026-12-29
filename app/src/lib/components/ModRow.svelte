@@ -2,6 +2,7 @@
   import { fmtSize, fmtShortDate } from "$lib/modFormat";
   import type { CategoryDto, CharacterSummary, ModDto } from "$lib/api";
   import ModPreview from "./ModPreview.svelte";
+  import TagLine from "./TagLine.svelte";
   import Toggle from "./Toggle.svelte";
   import CategoryMenu from "./CategoryMenu.svelte";
   import {
@@ -172,7 +173,7 @@
   {#if confirming}
     <div class="lm-row-confirm">
       <p>
-        {isExternal ? "确认断开" : "确认卸载"} <span class="font-medium">{mod.name}</span>？{isExternal ? "源文件不会被删除" : "文件将被删除"}
+        {isExternal ? "确认断开" : "确认卸载"} <span class="font-medium">{mod.name}</span>？{isExternal ? "源文件不会被删除" : "文件将移入回收站"}
       </p>
       <div class="flex items-center gap-2 shrink-0">
         <button
@@ -257,8 +258,9 @@
               </small>
             {/if}
           </div>
-          <small title={`${fmtSize(mod.size_bytes)} · ${mod.file_count < 0 ? "—" : mod.file_count} 个文件`}>
-            {fmtSize(mod.size_bytes)} · {mod.file_count < 0 ? "—" : mod.file_count} 个文件 · {fmtShortDate(mod.installed_at)}
+          <small class="row-meta" title={`${fmtSize(mod.size_bytes)} · ${mod.file_count < 0 ? "—" : mod.file_count} 个文件`}>
+            <span>{fmtSize(mod.size_bytes)} · {mod.file_count < 0 ? "—" : mod.file_count} 个文件 · {fmtShortDate(mod.installed_at)}</span>
+            <TagLine id={mod.id} />
           </small>
           {#if mod.note}
             <small class="lm-rownote" title={`备注：${mod.note}`}>备注：{mod.note}</small>
@@ -381,6 +383,10 @@
 </div>
 
 <style>
+  .lm-rowtext > .row-meta { display: flex; align-items: center; }
+  .row-meta > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* 日期、文件数位数不同也从同一列起排标签，窄分栏按可用空间压缩。 */
+  .row-meta > span:first-child:not(:last-child) { flex: 0 0 min(164px, 56%); }
   .lm-row-confirm {
     flex: 1;
     display: flex;
@@ -405,11 +411,11 @@
     transition: opacity .14s;
   }
   .lm-checkmod {
-    left: 7px;
-    top: 7px;
-    width: 25px;
-    height: 25px;
-    border-radius: 7px;
+    left: 8px;
+    top: 8px;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
     border: 1px solid var(--lm-control-border);
     background: var(--lm-raise);
     box-shadow: 0 2px 6px #07142424;
@@ -454,7 +460,8 @@
   @container (max-width: 520px) {
     /* 详情栏展开后将操作放在第二行，标题和开关始终可见。 */
     .lm-modrow:has(.lm-rowactions):is(:hover, :focus-within) .lm-choose { padding-right: 0; }
-    .lm-rowactions { top: auto; bottom: 9px; }
+    /* 操作区必须完全位于行中线以下，避免悬停时截走原本落在标题区的单击。 */
+    .lm-rowactions { top: auto; bottom: 6px; height: 28px; }
     .lm-modrow:has(.lm-rowactions):is(:hover, :focus-within) .lm-rowtext > small { visibility: hidden; }
     .lm-rowtext { min-height: 56px; }
   }

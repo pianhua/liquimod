@@ -1,6 +1,17 @@
 use std::path::{Component, Path, PathBuf};
 use thiserror::Error;
 
+/// 传入 symlink_metadata 的结果。Windows 的 Junction 等重解析点也不能当作普通目录遍历。
+pub fn is_link(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        metadata.file_attributes() & 0x400 != 0 // FILE_ATTRIBUTE_REPARSE_POINT
+    }
+    #[cfg(not(windows))]
+    metadata.is_symlink()
+}
+
 #[derive(Debug, Error, PartialEq)]
 pub enum SafePathError {
     #[error("路径包含父级目录跳转 (..): {0}")]

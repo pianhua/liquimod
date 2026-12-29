@@ -5,41 +5,58 @@
 @import "./lib/styles/workspace.css";
 @import "./lib/styles/overlays.css";
 
+/* 页面边距和列间距按窗口分档，列宽分配剩余空间。滚动区与固定工具栏共用左右边界。 */
+:root {
+  --lm-edge: 24px;
+  --lm-gutter: 16px;
+  --lm-scrollbar: 8px;
+  --lm-scroll-edge: calc(var(--lm-edge) - var(--lm-scrollbar));
+  --lm-r: 8px;
+  --lm-card-radius: 12px;
+  --lm-control-height: 36px;
+  --lm-heading-height: 88px;
+  --lm-ease: cubic-bezier(.2, .78, .26, 1);
+}
+@media (min-width: 1400px) {
+  :root { --lm-edge: 32px; }
+}
+@media (max-width: 1060px) {
+  :root { --lm-edge: 20px; --lm-gutter: 12px; }
+}
+@media (max-height: 740px) {
+  :root { --lm-control-height: 32px; --lm-heading-height: 72px; }
+}
+
 /* 主题由 theme.ts 写入 html[data-theme]，浮层和工作区使用同一套颜色。 */
 :root,
 .lm-theme-sample[data-theme="dark"] {
   color-scheme: dark;
-  --lm-r: 9px;
-  --lm-edge: clamp(22px, 2.3vw, 40px);
-  --lm-ease: cubic-bezier(.2, .78, .26, 1);
-  --lm-shell: #111b29;
-  --lm-canvas: #0c1421;
-  --lm-panel: #192536;
-  --lm-raise: #202f42;
-  --lm-inset: #0d1725;
+  --lm-shell: #171d25;
+  --lm-canvas: #10151c;
+  --lm-panel: #1d2530;
+  --lm-raise: #242e3a;
+  --lm-inset: #111820;
   --lm-search-bg: #ffffff08;
-  --lm-hover: #c4e6ff12;
-  --lm-line: #cfebff13;
-  --lm-border: #cbdef728;
-  --lm-control: #243247;
-  --lm-control-border: #738397;
-  --lm-ink: #f2f6ff;
-  --lm-text: #ccd6e5;
-  --lm-sub: #a1b1c7;
-  --lm-quiet: #91a2b9;
-  --lm-accent: #69e5ce;
-  --lm-mark: #77e8b8;
-  --lm-on: #05332e;
-  --lm-selected: #4bebc61f;
-  --lm-sea-glow: #33bfa812;
-  --lm-launch: linear-gradient(112deg, #146b69, #246276);
+  --lm-hover: #d5e6ff12;
+  --lm-line: #d7e5fa17;
+  --lm-border: #d2e3fc2b;
+  --lm-control: #26313e;
+  --lm-control-border: #758699;
+  --lm-ink: #f1f5fb;
+  --lm-text: #d0d8e3;
+  --lm-sub: #a7b4c5;
+  --lm-quiet: #95a4b7;
+  --lm-accent: #60ddc5;
+  --lm-on: #062e29;
+  --lm-selected: #38dab81f;
+  --lm-launch: #116b61;
   --lm-heart: #ff91a7;
   --lm-warn: #ffc275;
   --lm-bad: #ff909b;
   --lm-info: #89ccff;
   --lm-shadow: 0 18px 50px #030b1790, 0 3px 10px #02071352;
-  --lm-button-shadow: 0 3px 10px #02091826, inset 0 1px 0 #ffffff25;
-  --lm-card-shadow: 0 3px 8px #02071424;
+  --lm-button-shadow: inset 0 0 0 1px #ffffff0d;
+  --lm-card-shadow: 0 1px 3px #0002;
   --lm-veil: #030915a1;
 }
 
@@ -47,38 +64,32 @@ html[data-theme="light"],
 .lm-theme-sample[data-theme="light"] {
   color-scheme: light;
   --lm-shell: #ffffff;
-  --lm-canvas: #f3f6fb;
+  --lm-canvas: #f5f7fa;
   --lm-panel: #ffffff;
   --lm-raise: #fdfefe;
-  --lm-inset: #eaf0f6;
-  --lm-search-bg: #f2f5f9;
+  --lm-inset: #edf0f5;
+  --lm-search-bg: #f4f6f9;
   --lm-hover: #1f45610d;
-  --lm-line: #133b5a17;
+  --lm-line: #243b551c;
   --lm-border: #203c5e28;
-  --lm-control: #f8fafd;
+  --lm-control: #ffffff;
   --lm-control-border: #7a8b9e;
   --lm-ink: #152537;
   --lm-text: #354960;
   --lm-sub: #53667e;
   --lm-quiet: #5e7087;
   --lm-accent: #057364;
-  --lm-mark: #06765a;
   --lm-on: #fff;
-  --lm-selected: #0599821c;
-  --lm-sea-glow: #4bcab018;
-  --lm-launch: linear-gradient(112deg, #086e66, #126382);
+  --lm-selected: #00977d19;
+  --lm-launch: #086c60;
   --lm-heart: #c52753;
   --lm-warn: #925508;
   --lm-bad: #bc3043;
   --lm-info: #1c679a;
   --lm-shadow: 0 14px 44px #12243920, 0 2px 7px #12243910;
-  --lm-button-shadow: 0 3px 8px #055a511a, inset 0 1px 0 #ffffff20;
-  --lm-card-shadow: 0 3px 10px #15345c0d, 0 1px 2px #16395d0a;
+  --lm-button-shadow: 0 1px 2px #12243914;
+  --lm-card-shadow: 0 1px 3px #15345c0d;
   --lm-veil: #13283e55;
-}
-
-@media (max-width: 1060px) {
-  :root { --lm-edge: 20px; }
 }
 
 /* 放进 Tailwind 的 base 层：utilities 层的工具类应当能覆盖这里的按钮与图标默认值 */
@@ -92,7 +103,7 @@ html[data-theme="light"],
 
   body {
     overflow: hidden;
-    font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    font: 14px/1.5 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
     font-variant-numeric: tabular-nums;
     color: var(--lm-ink);
   }
@@ -106,17 +117,17 @@ html[data-theme="light"],
     border-radius: 0;
   }
 
-  :where(.lm-app) h1 { font-size: 23px; line-height: 1.35; letter-spacing: .015em; font-weight: 650; }
+  :where(.lm-app) h1 { font-size: 24px; line-height: 32px; font-weight: 600; }
 
-  :where(.lm-app, .lm-dialog, .lm-popover, .lm-install, .lm-tooltip) {
+  :where(.lm-app, .lm-dialog, .lm-popover, .lm-install, .lm-tooltip, .lm-filter-controls) {
     & :is(h1, h2, h3, p, hr) { margin: 0; }
-    & h2 { font-size: 17px; line-height: 1.5; font-weight: 600; }
+    & h2 { font-size: 18px; line-height: 24px; font-weight: 600; }
     & h3 { font-size: 14px; font-weight: 600; }
     & :is(b, strong) { font-weight: 600; }
     & :is(small, .lm-meta, p) { font-size: 13px; color: var(--lm-sub); }
     & p { line-height: 1.7; }
     & hr { height: 1px; border: 0; background: var(--lm-line); margin: 5px; }
-    & svg { display: block; width: 17px; height: 17px; flex: none; }
+    & svg { display: block; width: 16px; height: 16px; flex: none; }
     & :is(button, input, select, textarea) { font: inherit; color: inherit; }
     & button {
       border: none;
@@ -126,7 +137,7 @@ html[data-theme="light"],
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 7px;
+      gap: 8px;
       white-space: nowrap;
       transition: background-color 0.14s, color 0.14s, box-shadow 0.14s, border-color 0.14s;
     }
@@ -160,7 +171,7 @@ input[type="search"]::-webkit-search-decoration {
   display: none;
 }
 
-::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar { width: var(--lm-scrollbar); height: var(--lm-scrollbar); }
 ::-webkit-scrollbar-thumb {
   background: var(--lm-border);
   background-clip: padding-box;

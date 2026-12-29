@@ -5,7 +5,6 @@ use crate::games::{infer_character, Game};
 use crate::library::{Library, INSTALL_LOCK};
 use crate::paths::is_valid_segment;
 use std::path::{Path, PathBuf};
-use uuid::Uuid;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum InstallOutcome {
@@ -74,32 +73,11 @@ fn install_folder_inner(
     folder_path: &Path,
     resolve_character: impl FnOnce(&Path) -> Result<String>,
 ) -> Result<InstallOutcome> {
-    if !folder_path.is_dir() {
-        return Err(LiquiModError::Io(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            format!("不是有效的文件夹: {}", folder_path.display()),
-        )));
-    }
-    let name = folder_path
-        .file_name()
-        .map(|stem| stem.to_string_lossy().into_owned())
-        .ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                format!("folder has no name: {}", folder_path.display()),
-            )
-        })?;
-    let content_root = resolve_content_root(folder_path)?;
-    let character = resolve_character(&content_root)?;
-    commit_install_to_library(db, library, &content_root, &name, character, Vec::new())
+    let prepared = PreparedInstall::folder(folder_path)?;
+    let character = resolve_character(&prepared.content_root)?;
+    prepared.commit(db, library, character)
 }
 
-/// Installs an archive into the library. Destination ownership checking, copying, and rollback are
-/// protected by a process-local mutex; simultaneous operations from multiple processes on the same
-/// library are outside the protection scope because the desktop application is single-instance.
-/// Successful nested extraction keeps both each `__nested_<n>/` result and the original nested
-/// archive file under the installed content root.
-/// 单阶段安装：解压（含密码本重试）→ 解析角色 → 复制入库 → 写 DB。
 fn install_inner(
     db: &Database,
     library: &Library,
@@ -107,76 +85,151 @@ fn install_inner(
     explicit_password: Option<&str>,
     resolve_character: impl FnOnce(&Path) -> Result<String>,
 ) -> Result<InstallOutcome> {
-    let name = archive_path
-        .file_stem()
-        .map(|stem| stem.to_string_lossy().into_owned())
-        .ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                format!("archive has no file stem: {}", archive_path.display()),
-            )
-        })?;
-    let temp_dir = TempExtractionDir::new(&library.layout.root);
-    let password_book = PasswordBook::new(db);
-    let mut candidates = vec![None];
-    if let Some(password) = explicit_password {
-        add_candidate(&mut candidates, Some(password.to_owned()));
-    }
-    for password in password_book.candidates()? {
-        add_candidate(&mut candidates, Some(password));
-    }
-
-    let mut successful_password: Option<Option<String>> = None;
-    let mut report = ExtractReport {
-        nested_warnings: Vec::new(),
-    };
-    for candidate in candidates {
-        temp_dir.prepare()?;
-        let mut attempt_report = ExtractReport {
-            nested_warnings: Vec::new(),
-        };
-        match extract_recursive(
-            archive_path,
-            temp_dir.path(),
-            candidate.as_deref(),
-            &mut attempt_report,
-        ) {
-            Ok(()) => {
-                successful_password = Some(candidate);
-                report = attempt_report;
-                break;
-            }
-            Err(LiquiModError::WrongPassword(_)) | Err(LiquiModError::PasswordRequired(_)) => {
-                temp_dir.clean()?;
-            }
-            Err(error) => return Err(error),
-        }
-    }
-
-    let Some(password) = successful_password else {
+    let Some(prepared) = PreparedInstall::archive(
+        archive_path,
+        explicit_password,
+        PasswordBook::new(db).candidates()?,
+        Some(&library.layout.root),
+    )?
+    else {
         return Ok(InstallOutcome::NeedsPassword);
     };
-    let character = resolve_character(temp_dir.path())?;
-    let content_root = resolve_content_root(temp_dir.path())?;
-    let mut outcome = commit_install_to_library(
-        db,
-        library,
-        &content_root,
-        &name,
-        character,
-        report.nested_warnings,
-    )?;
-    if let InstallOutcome::Installed {
-        ref mut warnings, ..
-    } = outcome
-    {
-        if let Some(password) = password {
-            if password_book.learn(&password).is_err() {
+    let character = resolve_character(prepared.scan_root())?;
+    prepared.commit(db, library, character)
+}
+
+/// 只在当前任务中持有解压内容。预览不写索引、部署或密码本，退出作用域即清理。
+pub struct PreparedInstall {
+    pub(super) name: String,
+    content_root: PathBuf,
+    extracted: Option<crate::scratch::Scratch>,
+    password: Option<String>,
+    pub(super) warnings: Vec<String>,
+}
+
+impl PreparedInstall {
+    pub(super) fn folder(path: &Path) -> Result<Self> {
+        if !path.is_dir() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("不是有效的文件夹: {}", path.display()),
+            )
+            .into());
+        }
+        Ok(Self {
+            name: source_name(path, true)?,
+            content_root: checked_content_root(path)?,
+            extracted: None,
+            password: None,
+            warnings: Vec::new(),
+        })
+    }
+
+    /// 预览与正式导入共用解压安全限制、嵌套包处理和密码尝试顺序。
+    pub(super) fn archive(
+        path: &Path,
+        explicit_password: Option<&str>,
+        passwords: Vec<String>,
+        library_root: Option<&Path>,
+    ) -> Result<Option<Self>> {
+        let name = source_name(path, false)?;
+        let mut candidates = vec![None];
+        if let Some(password) = explicit_password {
+            add_candidate(&mut candidates, Some(password.to_owned()));
+        }
+        for password in passwords {
+            add_candidate(&mut candidates, Some(password));
+        }
+
+        for password in candidates {
+            let temp = crate::scratch::Scratch::new(library_root)?;
+            let mut report = ExtractReport {
+                nested_warnings: Vec::new(),
+            };
+            match extract_recursive(path, temp.path(), password.as_deref(), &mut report) {
+                Ok(()) => {
+                    return Ok(Some(Self {
+                        name,
+                        content_root: checked_content_root(temp.path())?,
+                        extracted: Some(temp),
+                        password,
+                        warnings: report.nested_warnings,
+                    }))
+                }
+                Err(LiquiModError::WrongPassword(_) | LiquiModError::PasswordRequired(_)) => {
+                    continue
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(None)
+    }
+
+    pub(super) fn scan_root(&self) -> &Path {
+        self.extracted
+            .as_ref()
+            .map_or(&self.content_root, |dir| dir.path())
+    }
+
+    pub fn commit(
+        self,
+        db: &Database,
+        library: &Library,
+        character: String,
+    ) -> Result<InstallOutcome> {
+        let mut outcome = commit_install_to_library(
+            db,
+            library,
+            &self.content_root,
+            &self.name,
+            character,
+            self.warnings,
+        )?;
+        if let (InstallOutcome::Installed { warnings, .. }, Some(password)) =
+            (&mut outcome, self.password)
+        {
+            if PasswordBook::new(db).learn(&password).is_err() {
                 warnings.push("密码未记住".to_string());
             }
         }
+        Ok(outcome)
     }
-    Ok(outcome)
+}
+
+fn checked_content_root(path: &Path) -> Result<PathBuf> {
+    let content = resolve_content_root(path)?;
+    // 保留安装标记只供本次写入和恢复使用，不能把来源中的同名文件当成本次标记清掉。
+    match std::fs::symlink_metadata(content.join(crate::library::INSTALLING_MARKER)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(content),
+        Err(e) => Err(e.into()),
+        Ok(_) => Err(LiquiModError::ImportReview(
+            "来源含有未完成安装的标记，请检查原始 Mod 目录或压缩包",
+        )),
+    }
+}
+
+fn source_name(path: &Path, folder: bool) -> Result<String> {
+    let name = if folder {
+        path.file_name()
+    } else {
+        path.file_stem()
+    }
+    .and_then(|part| part.to_str())
+    .filter(|name| is_valid_segment(name))
+    .ok_or_else(|| LiquiModError::InvalidName(path.display().to_string()))?;
+    Ok(name.to_owned())
+}
+
+// 即便目标仍在仓库内，也不应通过链接向另一角色的目录写入。
+fn check_directory(path: &Path) -> Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() && !crate::safe_path::is_link(&meta) => Ok(()),
+        Ok(_) => Err(LiquiModError::ImportReview(
+            "仓库路径不是普通目录，请检查目录或链接",
+        )),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
+    }
 }
 
 fn commit_install_to_library(
@@ -196,7 +249,22 @@ fn commit_install_to_library(
     if !is_valid_segment(name) {
         return Err(LiquiModError::InvalidName(name.to_string()));
     }
-    let destination = library.layout.mod_dir(&character, name);
+    let destination = crate::safe_path::ensure_contained(
+        &library.layout.root,
+        &Path::new("mods").join(&character).join(name),
+    )
+    .map_err(|_| LiquiModError::InvalidName(name.to_string()))?;
+    let parent = library.layout.character_dir(&character);
+    check_directory(&library.layout.root)?;
+    check_directory(&library.layout.mods_root())?;
+    check_directory(&parent)?;
+    check_directory(&library.layout.root.join("tmp"))?;
+    if db.find_mod(&character, name)?.is_some() {
+        return Err(LiquiModError::DestinationExists {
+            character,
+            name: name.to_owned(),
+        });
+    }
     match std::fs::symlink_metadata(&destination) {
         Ok(_) => {
             return Err(LiquiModError::DestinationExists {
@@ -209,24 +277,33 @@ fn commit_install_to_library(
     }
     let op = db.op_begin("install", &format!("mods/{character}/{name}"))?;
     let marker = destination.join(crate::library::INSTALLING_MARKER);
-    let setup = (|| -> Result<()> {
-        std::fs::create_dir_all(&destination)?;
-        std::fs::File::create(&marker)?;
-        Ok(())
-    })();
-    if let Err(error) = setup {
-        rollback_install(db, op, &destination, None);
-        return Err(error);
+    // 最后一层必须由本次操作独占创建。若核对后另一个程序写入了同名目录，绝不合并或回滚它。
+    if let Err(error) =
+        std::fs::create_dir_all(&parent).and_then(|_| std::fs::create_dir(&destination))
+    {
+        db.op_finish(op)?;
+        if error.kind() == std::io::ErrorKind::AlreadyExists {
+            return Err(LiquiModError::DestinationExists {
+                character,
+                name: name.to_owned(),
+            });
+        }
+        return Err(error.into());
+    }
+    if let Err(error) = std::fs::File::create_new(&marker) {
+        let _ = std::fs::remove_dir(&destination);
+        db.op_finish(op)?;
+        return Err(error.into());
     }
     let entry = match library.add_folder(content_root, &character, name) {
         Ok(entry) => entry,
         Err(error) => {
-            rollback_install(db, op, &destination, None);
+            rollback_install(db, &library.layout.root, op, &destination, None);
             return Err(error);
         }
     };
     if let Err(error) = db.op_finish(op) {
-        rollback_install(db, op, &destination, Some(entry.id));
+        rollback_install(db, &library.layout.root, op, &destination, Some(entry.id));
         return Err(error);
     }
     let _ = std::fs::remove_file(&marker);
@@ -240,16 +317,11 @@ fn commit_install_to_library(
 
 /// 安装失败时清理本次创建的目录并移除对应 Mod 元数据；
 /// 只有在目录已清理（或本来不存在）时才结束 pending op，否则留待启动恢复处理。
-fn rollback_install(db: &Database, op: i64, destination: &Path, mod_id: Option<i64>) {
+fn rollback_install(db: &Database, root: &Path, op: i64, destination: &Path, mod_id: Option<i64>) {
     if let Some(id) = mod_id {
         let _ = db.remove_mod(id);
     }
-    let cleaned = match std::fs::remove_dir_all(destination) {
-        Ok(()) => true,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
-        Err(_) => false,
-    };
-    if cleaned {
+    if crate::library::remove_partial_install(root, destination).is_ok() {
         let _ = db.op_finish(op);
     }
 }
@@ -260,45 +332,6 @@ fn add_candidate(candidates: &mut Vec<Option<String>>, candidate: Option<String>
         .any(|existing| existing.as_deref() == candidate.as_deref())
     {
         candidates.push(candidate);
-    }
-}
-
-struct TempExtractionDir {
-    path: PathBuf,
-}
-
-impl TempExtractionDir {
-    fn new(app_data: &Path) -> Self {
-        Self {
-            path: app_data
-                .to_path_buf()
-                .join("tmp")
-                .join(format!("liquimod-{}", Uuid::new_v4())),
-        }
-    }
-
-    fn path(&self) -> &Path {
-        &self.path
-    }
-
-    fn prepare(&self) -> Result<()> {
-        self.clean()?;
-        std::fs::create_dir_all(&self.path)?;
-        Ok(())
-    }
-
-    fn clean(&self) -> Result<()> {
-        match std::fs::remove_dir_all(&self.path) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error.into()),
-        }
-    }
-}
-
-impl Drop for TempExtractionDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.path);
     }
 }
 
@@ -356,6 +389,107 @@ mod tests {
             .filter(|entry| entry.file_name().to_string_lossy().starts_with("liquimod-"))
             .map(|entry| entry.path())
             .collect()
+    }
+
+    #[test]
+    fn preview_is_disposable_and_does_not_learn_password_or_create_jobs() {
+        use crate::archive::preview::prepare_import;
+        let (tmp, lib) = setup();
+        let game = crate::games::adapter("hsr");
+        let source = tmp.path().join("Summer.zip");
+        write_zip(&source, &[("Mod/wear.ini", b"; Firefly")], Some("example"));
+        assert!(prepare_import(&source, None, vec![], Some(game))
+            .unwrap()
+            .is_none());
+        let (prepared, preview) = prepare_import(&source, Some("example"), vec![], Some(game))
+            .unwrap()
+            .unwrap();
+        let extracted = prepared.scan_root().to_path_buf();
+        assert_eq!(preview.candidates[0].target, "Firefly");
+        assert_eq!(preview.name, "Summer");
+        assert!(!preview.folder);
+        assert!(extracted.join("Mod/wear.ini").is_file());
+        drop(prepared);
+        assert!(!extracted.exists());
+        assert!(lib.list().unwrap().is_empty());
+        assert!(lib.db.pending_ops().unwrap().is_empty());
+        assert!(lib.db.list_passwords().unwrap().is_empty());
+        assert_eq!(lib.layout.mods_root().read_dir().unwrap().count(), 0);
+        let (prepared, fresh) = prepare_import(&source, None, vec!["example".into()], None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(preview.stamp, fresh.stamp);
+        prepared.commit(&lib.db, &lib, "Kafka".into()).unwrap();
+        assert!(lib
+            .layout
+            .mod_dir("Kafka", "Summer")
+            .join("wear.ini")
+            .is_file());
+        assert_eq!(lib.db.list_passwords().unwrap(), ["example"]);
+    }
+
+    #[test]
+    fn preview_rejects_unsafe_archive_paths_and_keeps_nested_warnings() {
+        use crate::archive::preview::prepare_import;
+        let (tmp, lib) = setup();
+        let game = crate::games::adapter("hsr");
+        let source = tmp.path().join("Outer.zip");
+        write_zip(&source, &[("../outside.ini", b"escaped")], None);
+        assert!(prepare_import(&source, None, vec![], Some(game)).is_err());
+        let nested = zip_bytes(&[("Mod.ini", b"; Acheron")], Some("pw"));
+        write_zip(
+            &source,
+            &[("inner.zip", &nested), ("mod.ini", b"; Kafka")],
+            None,
+        );
+        let (_, preview) = prepare_import(&source, None, vec![], Some(game))
+            .unwrap()
+            .unwrap();
+        assert_eq!(preview.candidates[0].target, "Kafka");
+        assert_eq!(preview.warnings.len(), 1);
+        assert!(lib.list().unwrap().is_empty());
+        assert!(lib.db.pending_ops().unwrap().is_empty());
+    }
+
+    #[test]
+    fn preview_checks_the_entire_folder_and_rejects_junctions() {
+        use crate::archive::preview::prepare_import;
+        let source = tempfile::tempdir().unwrap();
+        let game = crate::games::adapter("hsr");
+        let analyse = || prepare_import(source.path(), None, vec![], Some(game));
+        assert!(analyse().is_err());
+        let sub = source.path().join("Firefly");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(sub.join("config.ini"), b"; Kafka").unwrap();
+        let (_, preview) = analyse().unwrap().unwrap();
+        assert!(preview.folder);
+        assert_eq!(preview.candidates.len(), 2);
+        std::fs::write(sub.join("config.ini"), b"; Acheron").unwrap();
+        let (_, changed) = analyse().unwrap().unwrap();
+        assert_ne!(changed.stamp, preview.stamp);
+        #[cfg(windows)]
+        {
+            let outside = tempfile::tempdir().unwrap();
+            let link = source.path().join("link");
+            junction::create(outside.path(), &link).unwrap();
+            assert!(analyse().is_err());
+            junction::delete(link).unwrap();
+        }
+    }
+
+    #[test]
+    fn preview_preserves_sources_with_reserved_install_marker() {
+        let (tmp, library) = setup();
+        let source = tmp.path().join("Unfinished");
+        std::fs::create_dir(&source).unwrap();
+        let marker = source.join(crate::library::INSTALLING_MARKER);
+        std::fs::write(&marker, b"keep").unwrap();
+        std::fs::write(source.join("mod.ini"), b"Firefly").unwrap();
+        assert!(crate::archive::preview::prepare_import(&source, None, vec![], None).is_err());
+        assert!(install_folder(&library.db, &library, &source, "Firefly").is_err());
+        assert_eq!(std::fs::read(marker).unwrap(), b"keep");
+        assert!(library.db.pending_ops().unwrap().is_empty());
+        assert!(library.list().unwrap().is_empty());
     }
 
     #[test]
@@ -536,6 +670,44 @@ mod tests {
         assert!(install_dirs(&library).is_empty());
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn reviewed_install_rejects_redirected_target_even_inside_library() {
+        let (tmp, library) = setup();
+        let folder = tmp.path().join("Dress");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("mod.ini"), b"Firefly").unwrap();
+        let (prepared, _) = crate::archive::preview::prepare_import(&folder, None, vec![], None)
+            .unwrap()
+            .unwrap();
+        let other = library.layout.character_dir("Kafka");
+        let link = library.layout.character_dir("Firefly");
+        std::fs::create_dir_all(&other).unwrap();
+        junction::create(&other, &link).unwrap();
+        let result = prepared.commit(&library.db, &library, "Firefly".into());
+        junction::delete(link).unwrap();
+        assert!(result.is_err());
+        assert!(!other.join("Dress").exists());
+        assert!(library.list().unwrap().is_empty());
+        assert!(library.db.pending_ops().unwrap().is_empty());
+    }
+
+    #[test]
+    fn rollback_does_not_delete_an_unmarked_directory() {
+        let (_tmp, library) = setup();
+        let dest = library.layout.mod_dir("Firefly", "Dress");
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(dest.join("user.ini"), b"keep").unwrap();
+        let op = library
+            .db
+            .op_begin("install", "mods/Firefly/Dress")
+            .unwrap();
+        rollback_install(&library.db, &library.layout.root, op, &dest, None);
+        library.scan().unwrap();
+        assert_eq!(std::fs::read(dest.join("user.ini")).unwrap(), b"keep");
+        assert!(library.db.pending_ops().unwrap().is_empty());
+    }
+
     #[test]
     fn failed_install_does_not_learn_password() {
         let (tmp, library) = setup();
@@ -620,7 +792,7 @@ mod tests {
         };
         assert!(warnings
             .iter()
-            .any(|warning| warning.contains("nested.zip") && warning.contains("password")));
+            .any(|warning| warning.contains("nested.zip") && warning.contains("密码")));
         assert!(warnings
             .iter()
             .all(|warning| !warning.contains(tmp.path().to_string_lossy().as_ref())));

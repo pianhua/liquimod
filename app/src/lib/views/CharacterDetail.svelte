@@ -1,5 +1,9 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { supportsRuntime, type GameId } from "$lib/games";
+  import { onMount, tick, untrack } from "svelte";
+  import { currentTags } from "$lib/tagStore.svelte";
+  import { currentManagement } from "$lib/management/store.svelte";
+  import { emptyConditions, type ModConditions } from "$lib/tags";
   import {
     api,
     isTauri,
@@ -21,7 +25,7 @@
   import ModRow from "$lib/components/ModRow.svelte";
   import ModGalleryCard from "$lib/components/ModGalleryCard.svelte";
   import ModDetailPane from "$lib/components/ModDetailPane.svelte";
-  import EnabledFilterChips from "$lib/components/EnabledFilterChips.svelte";
+  import ModFilterBar from "$lib/components/ModFilterBar.svelte";
   import PageHeading from "$lib/components/PageHeading.svelte";
   import EmptyState from "$lib/components/EmptyState.svelte";
   import CollectionStatus from "$lib/components/CollectionStatus.svelte";
@@ -33,9 +37,9 @@
   import { open } from "@tauri-apps/plugin-dialog";
   import { toast, toastError } from "$lib/toast.svelte";
   import { trackPointerDrag } from "$lib/pointerDrag";
-  import { navigateGrid } from "$lib/gridNavigation";
+  import { navigateGrid, rememberModFocus } from "$lib/gridNavigation";
   import { pushEscHandler } from "$lib/esc";
-  import { enqueueInstalls } from "$lib/install.svelte";
+  import { managedImportOptions, type ImportAction } from "$lib/importReview";
   import ReassignCharacterModal from "$lib/components/ReassignCharacterModal.svelte";
   import BatchActionBar from "$lib/components/BatchActionBar.svelte";
   import {
@@ -45,6 +49,7 @@
 
   let {
     character,
+    initialScrollTop,
     workspaceActive = true,
     categories,
     game = "hsr",
@@ -56,19 +61,24 @@
     warnMultipleEnabled = true,
     gameRunning = false,
     query = $bindable(""),
+    enabledFilter = $bindable("all"),
+    conditions = $bindable(emptyConditions()),
+    onfavoritechange,
     onback,
     onconfigured,
     libraryRoot = "",
     libraryRevision = 0,
     onimport,
+    onimportaction,
     onapplied,
   }: {
     character: CharacterSummary;
+    initialScrollTop?: number;
     /** 设置和诊断打开时，保活列表不参与窗口快捷键和 Esc 分发。 */
     workspaceActive?: boolean;
     categories: CategoryDto[];
     /** 当前游戏：影响立绘目录 */
-    game?: "hsr" | "genshin";
+    game?: GameId;
     /** 详情对象类型：角色或武器 */
     assetKind?: AssetKind;
     /** 武器类型/星级等补充说明 */
@@ -79,12 +89,16 @@
     warnMultipleEnabled?: boolean;
     gameRunning?: boolean;
     query?: string;
+    enabledFilter?: EnabledFilter;
+    conditions?: ModConditions;
+    onfavoritechange?: () => void;
     onback: () => void;
     onconfigured: () => void;
     libraryRoot?: string;
     libraryRevision?: number;
     /** 打开导入菜单：菜单与导入队列由父级提供，锚点为触发按钮 */
     onimport?: (e: MouseEvent) => void;
+    onimportaction?: ImportAction;
     /** 预设应用后刷新父级 */
     onapplied?: () => void;
   } = $props();
@@ -136,21 +150,9 @@
     }
   }
 
+  const management = currentManagement();
   let importOptions = $derived<MenuOption[]>([
-    {
-      id: "import-archive",
-      label: "导入压缩包",
-      disabled: gameRunning,
-      reason: gameRunning ? "游戏运行期间暂不支持导入" : undefined,
-      action: () => void handleImportArchive(),
-    },
-    {
-      id: "import-folder",
-      label: "导入文件夹",
-      disabled: gameRunning,
-      reason: gameRunning ? "游戏运行期间暂不支持导入" : undefined,
-      action: () => void handleImportFolder(),
-    },
+    ...managedImportOptions(gameRunning, onimportaction),
     {
       id: "import-link",
       label: "连接外部目录",
@@ -158,13 +160,19 @@
       reason: gameRunning ? "游戏运行期间暂不支持连接外部目录" : undefined,
       action: () => void handleConnectFolder(),
     },
+    ...(management ? [
+      { id: "import-divider", label: "", divider: true },
+      { id: "import-online", label: "在线资源", action: () => management.open("online") },
+    ] : []),
   ]);
 
+  const resourceOnly = $derived(!supportsRuntime(game));
   function moreOptions(): MenuOption[] {
     const enable = planModToggle(shown, true, modsDirConfigured, pendingModIds);
     const disable = planModToggle(shown, false, modsDirConfigured, pendingModIds);
     return [
       ...importOptions,
+      ...(resourceOnly ? [] : [
       { id: "more-d1", label: "", divider: true },
       {
         id: "all-enable",
@@ -181,6 +189,7 @@
         reason: disable.reason,
         action: () => void toggleGroup(shown, false),
       },
+      ] satisfies MenuOption[]),
       { id: "more-d2", label: "", divider: true },
       {
         id: "detail-toggle",
@@ -198,15 +207,17 @@
   function clearFilters() {
     query = "";
     enabledFilter = "all";
+    conditions = emptyConditions();
+    if (selectedMod) locateMod(selectedMod.id);
   }
 
-  async function handleEmptyImport(e: MouseEvent) {
+  function handleEmptyImport(e: MouseEvent) {
     if (gameRunning) return;
     if (onimport) {
       onimport(e);
       return;
     }
-    await handleImportArchive();
+    onimportaction?.("archive");
   }
 
   function getDefaultDetailWidth(): number {
@@ -243,9 +254,11 @@
   let overlay = $derived(viewMode === "gallery" || narrow);
 
   function setViewMode(mode: "gallery" | "list") {
+    const changed = viewMode !== mode;
     viewMode = mode;
     // 与预览一致：切到网格或窄窗时收起面板，避免自动盖住列表；宽窗列表再进入时停靠展开
     detailPaneOpen = mode === "list" && !narrow;
+    if (changed && selectedMod) void revealRow(selectedMod.id);
     try {
       localStorage.setItem("liquimod_character_detail_view_mode", mode);
     } catch {}
@@ -266,7 +279,7 @@
   let singleUninstallOpen = $state(false);
   let batchUninstallOpen = $state(false);
   let confirmationKey = $state("");
-  let enabledFilter = $state<EnabledFilter>("all");
+  const tagStore = currentTags();
   let sort = $state<ModSort>("recent");
   let selectedModId = $state<number | null>(null);
   let detailWidth = $state(getInitialDetailWidth());
@@ -281,6 +294,8 @@
   let sortMenuOpen = $state(false);
   let refreshSeq = 0;
   let loadedKey: string | null = null;
+  let loadedRevision = -1;
+  let resetOnLoad = false;
 
   let splitWidth = $state(0);
   const maxDetailWidth = $derived(
@@ -293,7 +308,7 @@
   });
   let effectiveWidth = $derived(Math.max(300, Math.min(maxDetailWidth, detailWidth)));
 
-  let shown = $derived(sortMods(filterMods(mods, query, enabledFilter), sort));
+  let shown = $derived(sortMods(filterMods(mods, query, enabledFilter, conditions, tagStore?.byMod), sort));
   let enabledCount = $derived(mods.filter((mod) => mod.enabled).length);
   let offlineCount = $derived(mods.filter(isExternalOffline).length);
   let checkedModList = $derived(mods.filter((m) => checkedModIds.has(m.id)));
@@ -326,6 +341,20 @@
     shown.find((m) => m.id === selectedModId) ?? (shown.length > 0 ? shown[0] : null)
   );
 
+  $effect(() => {
+    if (overlay && detailPaneOpen && !selectedMod) detailPaneOpen = false;
+  });
+
+  // 搜索或筛选可能使详情改为展示第一条结果。仅在条件改变时跟随，避免刷新抢走滚动位置。
+  $effect(() => {
+    void query;
+    void enabledFilter;
+    void conditions;
+    untrack(() => {
+      if (selectedMod) void revealRow(selectedMod.id);
+    });
+  });
+
   const sortChoices: { value: ModSort; label: string }[] = [
     { value: "custom", label: "自定义拖拽" },
     { value: "recent", label: "最新安装" },
@@ -335,21 +364,40 @@
   ];
   let sortLabel = $derived(sortChoices.find((o) => o.value === sort)?.label ?? "最新安装");
   let sortMenuOptions = $derived<MenuOption[]>(
-    sortChoices.map((o) => ({
+    sortChoices.filter((o) => !resourceOnly || o.value !== "enabled").map((o) => ({
       id: `sort-${o.value}`,
       label: o.label,
       chosen: o.value === sort,
-      action: () => (sort = o.value),
+      action: () => {
+        if (sort === o.value) return;
+        sort = o.value;
+        if (selectedMod) void revealRow(selectedMod.id);
+      },
     })),
   );
 
   function currentKey(): string {
-    return JSON.stringify([libraryRoot, character.internal_name, categoryId ?? null]);
+    return JSON.stringify([libraryRoot, game, assetKind, character.internal_name, categoryId ?? null]);
   }
 
   function firstSelection(list: ModDto[]): number | null {
     const firstEnabled = list.find((m) => m.enabled);
     return (firstEnabled ?? list[0])?.id ?? null;
+  }
+
+  async function revealRow(id: number, focus = false) {
+    const key = currentKey();
+    await tick();
+    if (!workspaceActive || key !== currentKey() || selectedMod?.id !== id || draggingModId !== null) return;
+    const row = listContainerEl?.querySelector<HTMLElement>(`[data-mod-id="${id}"]`);
+    if (focus) row?.focus({ preventScroll: true });
+    row?.scrollIntoView?.({ block: focus ? "center" : "nearest", inline: "nearest" });
+  }
+
+  function locateMod(id: number) {
+    // 定位只移动焦点，不打开遮罩详情，也不改变批量勾选或 Shift 选择起点。
+    selectedModId = id;
+    void revealRow(id, true);
   }
 
   function pendingFor(id: number): boolean {
@@ -365,11 +413,14 @@
 
   function disabledReasonFor(mod: ModDto): string {
     if (isExternalOffline(mod)) return "外部源离线";
+    if (resourceOnly) return "当前游戏仅管理资源";
     if (!modsDirConfigured) return "请先配置 Mods 目录";
     return "";
   }
 
   async function refreshMods(opts: { reset?: boolean } = {}) {
+    // 首次读取被更新的索引请求取代时，初始化责任随之交给最新的响应。
+    if (opts.reset) resetOnLoad = true;
     const seq = ++refreshSeq;
     const key = currentKey();
     loadingMods = true;
@@ -379,16 +430,26 @@
       // 晚到的旧请求不得覆盖当前角色/分类，也不得重新打开用户关闭的抽屉
       if (seq !== refreshSeq || key !== currentKey()) return;
       const list = Array.isArray(next) ? next : [];
+      const reset = resetOnLoad;
+      resetOnLoad = false;
       mods = list;
       if (list.length === 0) {
         selectedModId = null;
         detailPaneOpen = false;
         return;
       }
-      if (opts.reset) {
-        selectedModId = firstSelection(list);
+      if (reset) {
+        selectedModId = firstSelection(shown) ?? firstSelection(list);
         // 停靠（列表 + 宽窗）初始展开；窄窗或网格模式不自动盖住列表
         detailPaneOpen = !overlay;
+        if (initialScrollTop != null) {
+          await tick();
+          if (seq === refreshSeq && key === currentKey() && listContainerEl) {
+            listContainerEl.scrollTop = initialScrollTop;
+          }
+        } else if (detailPaneOpen && selectedMod) {
+          void revealRow(selectedMod.id);
+        }
       } else if (selectedModId == null || !list.some((m) => m.id === selectedModId)) {
         selectedModId = firstSelection(list);
       }
@@ -531,6 +592,7 @@
     } else {
       toastError(`已移动 ${success} 个 Mod 分类，${failed} 个失败`);
     }
+    if (success) onconfigured();
     await refreshMods();
   }
 
@@ -549,7 +611,7 @@
     let firstError = "";
     for (const m of targets) {
       try {
-        await api.uninstallMod(m.id);
+        await api.uninstallMod(m.id, m.target);
         if (m.storage_kind === "external") externalSuccess++;
         else managedSuccess++;
       } catch (e) {
@@ -570,14 +632,16 @@
       );
     }
     clearSelection();
+    if (managedSuccess || externalSuccess) onconfigured();
     await refreshMods();
   }
 
   // 首次进入与切换角色/分类时加载；旧请求由 refreshSeq + key 校验作废
   $effect(() => {
     const key = currentKey();
-    // 成功安装、撤销、索引刷新和外部连接都会通知已挂载的详情页。
-    void libraryRevision;
+    // 汇总刷新会替换角色对象。只有范围或仓库版本改变时才重新读取整个 Mod 列表。
+    if (loadedKey === key && loadedRevision === libraryRevision) return;
+    loadedRevision = libraryRevision;
     if (loadedKey === key) {
       void refreshMods();
       return;
@@ -615,19 +679,26 @@
   async function toggle(mod: ModDto, next: boolean) {
     // 调用中按 ID 禁止重复提交；所有交互入口采用与开关相同的限制。
     if (pendingModIds.has(mod.id) || disabledReasonFor(mod)) return;
+    const key = currentKey();
+    const restore = rememberModFocus(listContainerEl, mod.id);
     error = "";
     setPending(mod.id, true);
     try {
       await api.setModEnabled(mod.id, next);
+      if (key !== currentKey()) return;
       mod.enabled = next;
       onconfigured();
       await refreshMods();
     } catch (e) {
+      if (key !== currentKey()) return;
       error = String(e);
       // 失败时重取后端真值，开关恢复真实状态
       await refreshMods();
     } finally {
       setPending(mod.id, false);
+      await tick();
+      const focused = restore?.(workspaceActive && key === currentKey());
+      if (focused != null) selectedModId = focused;
     }
   }
 
@@ -648,6 +719,7 @@
     try {
       await api.renameMod(mod.id, name);
       mod.name = name;
+      onconfigured();
       return true;
     } catch (e) {
       error = String(e);
@@ -685,15 +757,15 @@
   async function uninstallMod(mod: ModDto) {
     error = "";
     try {
-      await api.uninstallMod(mod.id);
+      await api.uninstallMod(mod.id, mod.target);
       mods = mods.filter((m) => m.id !== mod.id);
       if (selectedModId === mod.id) {
-        const remaining = filterMods(mods, "", enabledFilter);
+        const remaining = filterMods(mods, "", enabledFilter, conditions, tagStore?.byMod);
         selectedModId = remaining.length > 0 ? remaining[0].id : null;
         if (mods.length === 0) detailPaneOpen = false;
       }
       onconfigured();
-      toast(mod.storage_kind === "external" ? "已断开外部 Mod，源文件保持不变" : "Mod 已卸载");
+      toast(mod.storage_kind === "external" ? "已断开外部 Mod，源文件保持不变" : "已移入「仓库管理 → 回收站」");
     } catch (e) {
       error = String(e);
     }
@@ -722,7 +794,7 @@
       if (targetCategoryId !== categoryId) {
         mods = mods.filter((m) => m.id !== mod.id);
         if (selectedModId === mod.id) {
-          const remaining = filterMods(mods, "", enabledFilter);
+          const remaining = filterMods(mods, "", enabledFilter, conditions, tagStore?.byMod);
           selectedModId = remaining.length > 0 ? remaining[0].id : null;
           if (mods.length === 0) detailPaneOpen = false;
         }
@@ -777,6 +849,7 @@
         x: e.clientX,
         y: e.clientY,
         items: [
+          ...(resourceOnly ? [] : [
           {
             id: "batch-enable",
             label: `批量启用 (${checkedEnable.targets.length} 项)`,
@@ -793,10 +866,18 @@
             reason: checkedDisable.reason,
             action: () => void toggleGroup(checkedModList, false),
           },
+          ] satisfies MenuItem[]),
+          {
+            id: "batch-tags",
+            label: "批量编辑标签…",
+            icon: "tag",
+            action: () => tagStore?.openEdit(checkedModList, hiddenSelectionCount),
+          },
+          ...(management ? [management.createMenu(checked.map((m) => m.id))] : []),
           {
             id: "batch-move",
             label: `批量移动到分类…`,
-            icon: "🏷️",
+            icon: "category",
             children: batchCategoryItems,
           },
           { id: "d1", label: "", divider: true },
@@ -850,6 +931,7 @@
           action: () => toggleFavoriteMod(mod),
         },
         { id: "d0", label: "", divider: true },
+        ...(resourceOnly ? [] : [
         {
           id: "toggle",
           label: mod.enabled ? "禁用此 Mod" : "启用此 Mod",
@@ -859,6 +941,7 @@
           reason: toggleReason,
           action: () => toggle(mod, !mod.enabled),
         },
+        ] satisfies MenuItem[]),
         {
           id: "open",
           label: "在资源管理器中定位",
@@ -867,6 +950,13 @@
           reason: "外部源离线",
           action: () => openModDir(mod),
         },
+        {
+          id: "edit-tags",
+          label: "编辑标签…",
+          icon: "tag",
+          action: () => tagStore?.openEdit([mod]),
+        },
+        ...(management ? [management.createMenu([mod.id])] : []),
         {
           id: "reassign",
           label: assetKind === "weapon" ? "重新分配武器…" : "重新分配角色…",
@@ -879,7 +969,7 @@
         {
           id: "move",
           label: "移动到分类…",
-          icon: "tag",
+          icon: "category",
           children: categoryItems,
         },
         {
@@ -922,12 +1012,19 @@
   );
 
   async function toggleFavoriteMod(mod: ModDto) {
+    const key = currentKey();
+    const restore = rememberModFocus(listContainerEl, mod.id);
     try {
       const next = await api.toggleFavoriteMod(mod.id);
+      if (key !== currentKey()) return;
       mod.is_favorite = next;
+      onfavoritechange?.();
       toast(next ? `已将「${mod.name}」标为喜爱并置顶` : `已取消「${mod.name}」的喜爱`);
     } catch (e) {
       toastError(String(e));
+    } finally {
+      await tick();
+      restore?.(workspaceActive && key === currentKey());
     }
   }
 
@@ -1091,6 +1188,8 @@
         clearSelection();
         return;
       }
+      // 原生 disabled 在等待 IPC 时会使开关短暂失焦，不能把连续按键转发给另一项。
+      if (target === document.body && pendingModIds.size) return;
       const single = checkedModList[0] ?? selectedMod;
       if (e.key === " " && single && checkedModIds.size <= 1) {
         // 焦点在按钮/开关上时保留原生 Space 激活，不再误切换“选中行”
@@ -1166,39 +1265,6 @@
     });
   }
 
-  async function handleImportArchive() {
-    if (!isTauri()) return;
-    try {
-      const selected = await open({
-        multiple: true,
-        directory: false,
-        filters: [{ name: "Mod 压缩包", extensions: ["zip", "7z", "rar"] }],
-      });
-      if (selected) {
-        const paths = Array.isArray(selected) ? selected : [selected];
-        enqueueInstalls(paths, character.internal_name, refreshMods);
-      }
-    } catch (e) {
-      toastError(String(e));
-    }
-  }
-
-  async function handleImportFolder() {
-    if (!isTauri()) return;
-    try {
-      const selected = await open({
-        multiple: true,
-        directory: true,
-      });
-      if (selected) {
-        const paths = Array.isArray(selected) ? selected : [selected];
-        enqueueInstalls(paths, character.internal_name, refreshMods);
-      }
-    } catch (e) {
-      toastError(String(e));
-    }
-  }
-
   async function handleConnectFolder() {
     if (!isTauri()) {
       toastError("浏览器预览不支持原生目录选择，请在桌面版操作");
@@ -1247,7 +1313,7 @@
 
     {#snippet meta()}
       {#if assetMeta}<span>{assetMeta}</span>{/if}
-      <span>{mods.length} 个 Mod · {enabledCount} 已启用</span>
+      <span>{mods.length} 个 Mod{#if !resourceOnly} · {enabledCount} 已启用{/if}</span>
     {/snippet}
 
     {#snippet actions()}
@@ -1324,9 +1390,9 @@
     {/snippet}
   </PageHeading>
 
-  {#if !modsDirConfigured || (warnMultipleEnabled && enabledCount > 1) || offlineCount > 0}
+  {#if (!resourceOnly && !modsDirConfigured) || (warnMultipleEnabled && enabledCount > 1) || offlineCount > 0}
     <div class="lm-notices">
-      {#if !modsDirConfigured}
+      {#if !resourceOnly && !modsDirConfigured}
         <InlineNotice
           tone="warn"
           title="尚未配置 3Dmigoto Mods 目录"
@@ -1363,12 +1429,21 @@
       bind:this={dragOverlayHostEl}
       class="lm-collection"
       data-drag-overlay-host
-      inert={overlay && detailPaneOpen ? true : undefined}
+      inert={overlay && detailPaneOpen && selectedMod ? true : undefined}
     >
-      <div class="lm-filters">
-        <EnabledFilterChips bind:value={enabledFilter} />
-        <small>{shown.length} / {mods.length}</small>
-      </div>
+      {#key currentKey()}
+        <ModFilterBar
+          {mods}
+          {shown}
+          {sort}
+          bind:query
+          bind:enabledFilter
+          bind:conditions
+          selectedId={selectedMod?.id}
+          disabled={draggingModId !== null || !workspaceActive}
+          onlocate={locateMod}
+        />
+      {/key}
 
       {#if error}
         <p class="lm-detail-error" role="alert">{error}</p>
@@ -1508,6 +1583,7 @@
         destructiveLocked={gameRunning}
         onEnableAll={() => void toggleGroup(checkedModList, true)}
         onDisableAll={() => void toggleGroup(checkedModList, false)}
+        onEditTags={tagStore ? () => tagStore.openEdit(checkedModList, hiddenSelectionCount) : undefined}
         onMoveCategory={batchMoveCategory}
         onReassignCharacter={() => {
           if (checkedModList.length) reassignMods = checkedModList;
@@ -1636,7 +1712,7 @@
       <p>
         {singleUninstallTarget.storage_kind === "external"
           ? `确定要断开外部 Mod「${singleUninstallTarget.name}」吗？源文件不会被删除。`
-          : `确定要卸载「${singleUninstallTarget.name}」吗？Mod 文件将被物理删除。`}
+          : `确定要卸载「${singleUninstallTarget.name}」吗？可在「仓库管理 → 回收站」恢复。`}
       </p>
     {/if}
   </Dialog>
@@ -1662,10 +1738,10 @@
     {:else if checkedExternalCount > 0}
       <p>
         确定要批量处理选中的 {checkedModIds.size} 个 Mod 吗？其中 {checkedManagedCount} 个托管 Mod
-        的文件将被物理删除，{checkedExternalCount} 个外部 Mod 仅断开连接，源文件不会被删除。
+        将移入回收站，{checkedExternalCount} 个外部 Mod 仅断开连接，源文件不会被删除。
       </p>
     {:else}
-      <p>确定要批量卸载选中的 {checkedModIds.size} 个 Mod 吗？此操作会物理删除这些 Mod 的文件。</p>
+      <p>确定要批量卸载选中的 {checkedModIds.size} 个 Mod 吗？可在「仓库管理 → 回收站」恢复。</p>
     {/if}
   </Dialog>
 
@@ -1690,10 +1766,11 @@
       onReassigned={(target, result) => {
         const succeededIds = result ? result.succeeded : (reassignMods?.map((m) => m.id) ?? []);
         if (succeededIds.length > 0) {
+          onconfigured();
           const succeeded = new Set(succeededIds);
           mods = mods.filter((m) => !succeeded.has(m.id));
           if (selectedModId != null && succeeded.has(selectedModId)) {
-            const remaining = filterMods(mods, "", enabledFilter);
+            const remaining = filterMods(mods, "", enabledFilter, conditions, tagStore?.byMod);
             selectedModId = remaining.length > 0 ? remaining[0].id : null;
             if (mods.length === 0) detailPaneOpen = false;
           }

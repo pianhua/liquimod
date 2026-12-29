@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { GameId } from "$lib/games";
   import type { Snippet } from "svelte";
   import type { AssetKind, CharacterSummary, WeaponSummary } from "$lib/api";
   import { IconAlertTriangle, IconLayers, IconSword } from "./icons";
@@ -14,7 +15,7 @@
     children,
   }: {
     entry: CharacterSummary | WeaponSummary;
-    game: "hsr" | "genshin";
+    game: GameId;
     kind?: AssetKind;
     descriptor?: string | null;
     warnMultipleEnabled: boolean;

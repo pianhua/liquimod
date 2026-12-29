@@ -109,18 +109,48 @@ pub async fn list_mods(
     .map_err(|e| format!("读取 Mod 列表失败：{e}"))?
 }
 
+#[derive(serde::Deserialize)]
+pub struct QuickTarget {
+    context: LibraryIdentity,
+    entry: liquimod_core::db::groups::ModRef,
+}
+
 #[tauri::command]
 pub async fn set_mod_enabled(
     state: tauri::State<'_, AppState>,
+    window: tauri::WebviewWindow,
     id: i64,
     enabled: bool,
+    target: Option<QuickTarget>,
 ) -> Result<(), String> {
+    drop(runtime_config(&state)?);
+    let quick = window.label() == "quick";
+    if quick && target.is_none() {
+        return Err("请在小窗重新选择 Mod".into());
+    }
+    let guard = target
+        .as_ref()
+        .map(|_| LaunchExclusiveGuard::acquire(&state, "小窗切换 Mod"))
+        .transpose()?;
     let library = std::sync::Arc::clone(&state.library);
     let deferred_runtime_cleanup = std::sync::Arc::clone(&state.deferred_runtime_cleanup);
-    let game_running = state.game_running.load(Ordering::Relaxed);
-    let mods_dir = lock_mutex(&state.config, "config")?.mods_dir.clone();
+    let running = state.game_running.clone();
+    let config = state.config.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let _guard=guard;
+        let (root,mods_dir)={
+            let c=lock_mutex(&config,"config")?;
+            if target.as_ref().is_some_and(|t|!t.context.matches(&c)){return Err("游戏或仓库已切换，请重新选择".to_string());}
+            (c.library_root.clone(),c.mods_dir.clone())
+        };
         let lib = lock_mutex(&library, "library")?;
+        if lib.layout.root!=root {return Err("仓库已切换，请重试".into());}
+        let game_running=running.load(Ordering::Acquire);
+        if let Some(t)=target{
+            let current=t.entry.check(&lib.db).map_err(|e|e.to_string())?;
+            if current.id!=id || current.enabled==enabled {return Err("Mod 状态已更新，请重新选择".into());}
+            lib.entry_source_dir(&current).map_err(|e|e.to_string())?;
+        }
         let mods_dir = mods_dir
             .as_deref()
             .ok_or("未配置 3Dmigoto Mods 目录，请先选择目录")?;
@@ -167,7 +197,15 @@ pub async fn set_mod_enabled(
         Ok(())
     })
     .await
-    .map_err(|e| format!("切换 Mod 失败：{e}"))?
+    .map_err(|e| format!("切换 Mod 失败：{e}"))??;
+    if quick {
+        let _ = window.emit_to(
+            "main",
+            "library-changed",
+            serde_json::json!({"added":0,"removed":0}),
+        );
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -178,7 +216,7 @@ pub async fn set_mod_variant(
 ) -> Result<(), String> {
     ensure_game_stopped(state.inner(), "切换 Mod 变体")?;
     let library = std::sync::Arc::clone(&state.library);
-    let mods_dir = lock_mutex(&state.config, "config")?.mods_dir.clone();
+    let mods_dir = runtime_config(&state)?.mods_dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let lib = lock_mutex(&library, "library")?;
         let entry = lib.db.get_mod(id).map_err(|e| e.to_string())?;
@@ -214,14 +252,22 @@ pub async fn install_mod(
     path: String,
     character: Option<String>,
     password: Option<String>,
+    review: Option<InstallReview>,
 ) -> Result<InstallResultDto, String> {
     ensure_game_stopped(state.inner(), "安装 Mod")?;
-    let library = std::sync::Arc::clone(&state.library);
-    let cfg = lock_mutex(&state.config, "config")?.clone();
-    let app2 = app.clone();
-    let game = games::adapter(&cfg.active_game);
+    let imports = imports::ImportState::from(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        let lib = lock_mutex(&library, "library")?;
+        if let Some(review) = review {
+            return imports.install_reviewed(
+                &review,
+                Path::new(&path),
+                character.as_deref().ok_or("请选择安装目标")?,
+                password.as_deref(),
+                Some(&app),
+            );
+        }
+        let (cfg, lib) = imports.for_source(None, Path::new(&path))?;
+        let game = games::adapter(&cfg.active_game);
         let result = install_entry(
             &lib,
             game,
@@ -231,7 +277,7 @@ pub async fn install_mod(
         );
         if let Ok(InstallResultDto::Installed { mod_id, .. }) = &result {
             let mod_id = *mod_id;
-            maybe_auto_enable(&lib, &cfg, mod_id, Some(&app2));
+            maybe_auto_enable(&lib, &cfg, mod_id, Some(&app));
             tracing::info!("installed mod {mod_id}");
         }
         result
@@ -293,6 +339,7 @@ pub async fn connect_external_mod(
         maybe_auto_enable(&lib, &cfg, entry.id, Some(&app_for_task));
         Ok(InstallResultDto::Installed {
             mod_id: entry.id,
+            target: RemoveTarget::new(&lib, &entry),
             name,
             character,
             warnings: vec!["已连接外部源目录；断开连接不会删除原文件".to_string()],
@@ -305,23 +352,6 @@ pub async fn connect_external_mod(
 }
 
 #[tauri::command]
-pub async fn uninstall_mod(state: tauri::State<'_, AppState>, id: i64) -> Result<(), String> {
-    ensure_game_stopped(state.inner(), "卸载 Mod")?;
-    let library = std::sync::Arc::clone(&state.library);
-    let mods_dir = lock_mutex(&state.config, "config")?.mods_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let lib = lock_mutex(&library, "library")?;
-        let result = remove_entry(&lib, mods_dir.as_deref(), id);
-        if result.is_ok() {
-            tracing::info!("uninstalled mod {id}");
-        }
-        result
-    })
-    .await
-    .map_err(|e| format!("卸载任务失败：{e}"))?
-}
-
-#[tauri::command]
 pub async fn list_presets(state: tauri::State<'_, AppState>) -> Result<Vec<PresetDto>, String> {
     let library = std::sync::Arc::clone(&state.library);
     tauri::async_runtime::spawn_blocking(move || {
@@ -330,6 +360,27 @@ pub async fn list_presets(state: tauri::State<'_, AppState>) -> Result<Vec<Prese
     })
     .await
     .map_err(|e| format!("读取预设失败：{e}"))?
+}
+
+#[tauri::command]
+pub async fn preview_preset(
+    state: tauri::State<'_, AppState>,
+    id: i64,
+    name: String,
+) -> Result<PresetPreview, String> {
+    let library = std::sync::Arc::clone(&state.library);
+    let game_id = lock_mutex(&state.config, "config")?.active_game.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let preview = {
+            let lib = lock_mutex(&library, "library")?;
+            lib.db
+                .preview_preset(id, &name)
+                .map_err(|e| e.to_string())?
+        };
+        Ok(localize_preset_preview(preview, games::adapter(&game_id)))
+    })
+    .await
+    .map_err(|e| format!("读取预设差异失败：{e}"))?
 }
 
 #[tauri::command]
@@ -360,7 +411,7 @@ pub async fn apply_preset(
 ) -> Result<ApplyResultDto, String> {
     ensure_game_stopped(state.inner(), "应用预设")?;
     let library = std::sync::Arc::clone(&state.library);
-    let mods_dir = lock_mutex(&state.config, "config")?.mods_dir.clone();
+    let mods_dir = runtime_config(&state)?.mods_dir.clone();
     let app2 = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let lib = lock_mutex(&library, "library")?;
@@ -383,14 +434,27 @@ pub async fn apply_preset(
 }
 
 #[tauri::command]
-pub async fn delete_preset(state: tauri::State<'_, AppState>, id: i64) -> Result<(), String> {
-    let library = std::sync::Arc::clone(&state.library);
-    tauri::async_runtime::spawn_blocking(move || {
-        let lib = lock_mutex(&library, "library")?;
+pub async fn delete_preset(
+    state: tauri::State<'_, AppState>,
+    id: i64,
+    context: Option<LibraryIdentity>,
+    expected: Option<liquimod_core::db::plans::Plan>,
+) -> Result<(), String> {
+    super::management::in_library(&state, context, None, move |lib, _| {
+        if let Some(plan) = expected {
+            if plan.id != id
+                || !lib
+                    .db
+                    .list_plans()
+                    .map_err(|e| e.to_string())?
+                    .contains(&plan)
+            {
+                return Err("预设已变化，请重新核对".into());
+            }
+        }
         lib.db.delete_preset(id).map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| format!("删除预设失败：{e}"))?
 }
 
 #[tauri::command]
@@ -612,10 +676,12 @@ pub async fn list_mod_index(state: tauri::State<'_, AppState>) -> Result<Vec<Mod
             .into_iter()
             .map(|m| ModIndexDto {
                 id: m.id,
+                installed_at: m.installed_at,
                 name: m.name,
                 character: m.character,
                 category_id: m.category_id,
                 enabled: m.enabled,
+                is_favorite: m.is_favorite,
                 storage_kind: m.storage_kind.as_str().to_string(),
             })
             .collect();
@@ -660,38 +726,6 @@ pub async fn list_uncategorized_mods(
     })
     .await
     .map_err(|e| format!("读取未分类 Mod 失败：{e}"))?
-}
-
-#[tauri::command]
-pub async fn get_mod_keys(
-    state: tauri::State<'_, AppState>,
-    id: i64,
-) -> Result<Vec<ModKeyBindingDto>, String> {
-    let library = std::sync::Arc::clone(&state.library);
-    tauri::async_runtime::spawn_blocking(move || {
-        let mod_dir = {
-            let lib = lock_mutex(&library, "library")?;
-            let row = lib.db.get_mod(id).map_err(|e| e.to_string())?;
-            lib.entry_source_dir(&row).map_err(|e| e.to_string())?
-        };
-        let keys = liquimod_core::d3d::scan_mod_keys(&mod_dir);
-        Ok(keys
-            .into_iter()
-            .map(|k| ModKeyBindingDto {
-                section: k.section,
-                key: k.key,
-                formatted_key: k.formatted_key,
-                back: k.back,
-                formatted_back: k.formatted_back,
-                key_type: k.key_type,
-                variable: k.variable,
-                steps: k.steps,
-                comment: k.comment,
-            })
-            .collect())
-    })
-    .await
-    .map_err(|e| format!("读取 Mod 按键任务失败：{e}"))?
 }
 
 #[tauri::command]

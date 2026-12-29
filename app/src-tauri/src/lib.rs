@@ -1,5 +1,6 @@
 mod commands;
 mod config;
+mod desktop;
 mod state;
 #[cfg(target_os = "windows")]
 mod taskbar_icon;
@@ -64,7 +65,7 @@ pub fn reconcile_and_diff_for_game(
         .map_err(|e| format!("Mod 库扫描失败：{e}"))?;
     // 扫描后统一归类（仅对未分类 Mod 赋初始分类）
     commands::sync_mod_categories(lib, game).map_err(|e| format!("分类对齐失败：{e}"))?;
-    if deploy {
+    if deploy && liquimod_core::games::supports_runtime(game.id()) {
         if let Some(dir) = mods_dir {
             liquimod_core::deploy::Deployer::new(lib, dir)
                 .reconcile()
@@ -304,11 +305,28 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build());
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_denylist(&["quick"])
+                .build(),
+        )
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, key, event| {
+                    if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                        desktop::on_shortcut(app, key);
+                    }
+                })
+                .build(),
+        )
+        .on_menu_event(desktop::menu_event);
     #[cfg(target_os = "windows")]
     let builder = builder.on_window_event(|window, event| {
         if window.label() != "main" {
             return;
+        }
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            desktop::close_main(window, api);
         }
         if let tauri::WindowEvent::ScaleFactorChanged { scale_factor, .. } = event {
             taskbar_icon::update(window, *scale_factor);
@@ -324,6 +342,7 @@ pub fn run() {
                 }
             };
             app.manage(app_state);
+            app.manage(commands::OnlineState::default());
             // 启动恢复：完成上次崩溃遗留的启停事务（op_log）
             let state = app.state::<AppState>();
             let (mods_dir, process_names, game_id) = match lock_mutex(&state.config, "config") {
@@ -384,6 +403,11 @@ pub fn run() {
                 }
             }
             let app_handle = app.handle().clone();
+            let preferences = lock_mutex(&state.config, "config")
+                .map_err(std::io::Error::other)?
+                .desktop
+                .clone();
+            desktop::setup(&app_handle, preferences);
             start_watcher(&app_handle, app.state::<AppState>().inner());
             start_game_watchdog(&app_handle, app.state::<AppState>().inner());
             // Windows 11 默认把顶层窗口裁成 8px 圆角；关闭系统裁切（DONOTROUND），
@@ -435,6 +459,15 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            desktop::get_desktop_status,
+            desktop::set_desktop_options,
+            desktop::open_quick_window,
+            desktop::show_main_window,
+            commands::check_app_update,
+            commands::load_online_catalog,
+            commands::download_online_file,
+            commands::cancel_online_download,
+            commands::verify_online_file,
             commands::get_config,
             commands::list_games,
             commands::switch_game,
@@ -449,15 +482,29 @@ pub fn run() {
             commands::list_mods,
             commands::set_mod_enabled,
             commands::set_mod_variant,
+            commands::list_import_destinations,
+            commands::preview_install,
             commands::install_mod,
             commands::connect_external_mod,
             commands::uninstall_mod,
+            commands::list_recycled,
+            commands::restore_recycled,
+            commands::purge_recycled,
+            commands::list_mod_groups,
+            commands::edit_mod_group,
+            commands::review_library,
+            commands::apply_placement,
+            commands::list_plans,
+            commands::save_plan,
+            commands::export_plan,
+            commands::apply_plan,
             commands::rename_mod,
             commands::reassign_mod,
             commands::set_auto_enable,
             commands::set_warn_multiple_mods,
             commands::read_log,
             commands::list_presets,
+            commands::preview_preset,
             commands::save_preset,
             commands::apply_preset,
             commands::delete_preset,
@@ -473,6 +520,8 @@ pub fn run() {
             commands::list_category_mods,
             commands::list_all_mods,
             commands::list_mod_index,
+            commands::list_tags,
+            commands::edit_tags,
             commands::list_uncategorized_mods,
             commands::set_theme,
             commands::set_character_category_name,
@@ -484,6 +533,10 @@ pub fn run() {
             commands::inspect_3dmigoto_dir,
             commands::import_3dmigoto_dir,
             commands::get_mod_keys,
+            commands::scan_library_keys,
+            commands::edit_key_alias,
+            commands::quick_index,
+            commands::quick_preview,
             commands::set_mod_custom_cover,
             commands::get_active_conflicts,
             commands::get_active_variable_conflicts,

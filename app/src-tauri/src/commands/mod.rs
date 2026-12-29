@@ -1,8 +1,15 @@
 mod config;
 mod diagnostics;
 mod explorer;
+mod imports;
+mod keys;
 mod launch;
 mod library;
+mod management;
+mod online;
+mod plans;
+mod quick;
+mod tags;
 
 use crate::config::Config;
 use crate::state::{lock_mutex, AppState};
@@ -15,12 +22,25 @@ use liquimod_core::deploy::Deployer;
 use liquimod_core::error::LiquiModError;
 use liquimod_core::games::{self, CharacterInfo, Game};
 use liquimod_core::library::Library;
-use liquimod_core::models::ModStorageKind;
+use liquimod_core::models::{ModStorageKind, PresetPreview};
 use liquimod_core::refresh::{is_game_running, RefreshClient, HELPER_EXE};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::Ordering, Mutex};
 use tauri::Emitter;
+
+/// 所有跨异步边界的仓库操作按游戏和实际数据根一起校验。
+#[derive(Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct LibraryIdentity {
+    game: String,
+    library_root: String,
+}
+
+impl LibraryIdentity {
+    fn matches(&self, config: &Config) -> bool {
+        self.game == config.active_game && Path::new(&self.library_root) == config.library_root
+    }
+}
 
 fn refresh_helper_path() -> Option<PathBuf> {
     let current_exe = std::env::current_exe().ok()?;
@@ -111,6 +131,7 @@ pub struct GameInfoDto {
     pub id: String,
     pub display_name: String,
     pub core_package: String,
+    pub supports_runtime: bool,
     pub asset_key: String,
     pub process_names: Vec<String>,
 }
@@ -125,6 +146,7 @@ pub fn game_info_dtos() -> Vec<GameInfoDto> {
             GameInfoDto {
                 id: game.id().to_string(),
                 display_name: game.display_name().to_string(),
+                supports_runtime: games::supports_runtime(id),
                 core_package: game.core_package_name().to_string(),
                 asset_key: game.asset_key().to_string(),
                 process_names: game
@@ -137,11 +159,23 @@ pub fn game_info_dtos() -> Vec<GameInfoDto> {
         .collect()
 }
 
-/// 所有已支持游戏的内置进程名（用于切换前确认没有任一方正在运行）。
+/// 仅在游戏已支持启动和部署时返回配置。资源管理档案不能走默认核心的回退逻辑。
+fn runtime_config(state: &AppState) -> Result<std::sync::MutexGuard<'_, Config>, String> {
+    let cfg = lock_mutex(&state.config, "config")?;
+    if !cfg.has_runtime() {
+        return Err("当前游戏仅支持资源管理，暂未开放启动、部署和热重载".into());
+    }
+    Ok(cfg)
+}
+
+/// 运行组件涉及的游戏进程。资源管理档案仅在该游戏是当前或切换目标时检查。
 pub fn all_known_game_process_names() -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     let registry = games::GameRegistry::global();
     for (id, _) in registry.list() {
+        if !games::supports_runtime(id) {
+            continue;
+        }
         for name in games::adapter(id).process_names() {
             if !names
                 .iter()
@@ -259,6 +293,7 @@ pub struct VariantDto {
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ModDto {
+    pub target: RemoveTarget,
     pub id: i64,
     pub name: String,
     pub enabled: bool,
@@ -282,10 +317,12 @@ pub struct ModDto {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ModIndexDto {
     pub id: i64,
+    pub installed_at: i64,
     pub name: String,
     pub character: String,
     pub category_id: Option<i64>,
     pub enabled: bool,
+    pub is_favorite: bool,
     pub storage_kind: String,
 }
 
@@ -294,6 +331,7 @@ pub struct ModIndexDto {
 pub enum InstallResultDto {
     Installed {
         mod_id: i64,
+        target: RemoveTarget,
         name: String,
         character: String,
         warnings: Vec<String>,
@@ -308,19 +346,6 @@ pub struct MigotoInspectDto {
     pub game_exe: Option<String>,
     pub loader_exe: Option<String>,
     pub mods_dir: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct ModKeyBindingDto {
-    pub section: String,
-    pub key: String,
-    pub formatted_key: String,
-    pub back: Option<String>,
-    pub formatted_back: Option<String>,
-    pub key_type: Option<String>,
-    pub variable: Option<String>,
-    pub steps: Option<usize>,
-    pub comment: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -603,6 +628,7 @@ fn collect_rows_where(
             });
             let source_available = dir.is_dir();
             ModRow {
+                target: RemoveTarget::new(lib, &m),
                 id: m.id,
                 name: m.name,
                 enabled: m.enabled,
@@ -656,6 +682,7 @@ fn rows_to_dtos(root: &Path, rows: Vec<ModRow>) -> Vec<ModDto> {
         .map(|m| {
             let thumb = thumb_data_url(root, &m.dir, m.id, m.cover_image.as_deref());
             ModDto {
+                target: m.target,
                 id: m.id,
                 name: m.name,
                 enabled: m.enabled,
@@ -679,6 +706,7 @@ fn rows_to_dtos(root: &Path, rows: Vec<ModRow>) -> Vec<ModDto> {
 }
 
 struct ModRow {
+    target: RemoveTarget,
     id: i64,
     name: String,
     enabled: bool,
@@ -736,6 +764,31 @@ pub fn preset_dtos(db: &liquimod_core::db::Database) -> Result<Vec<PresetDto>, S
     })
 }
 
+fn localize_preset_preview(mut preview: PresetPreview, game: &dyn Game) -> PresetPreview {
+    let characters = game.characters();
+    let weapons = game.weapons();
+    let names: std::collections::HashMap<_, _> = characters
+        .iter()
+        .map(|c| (c.internal_name.as_str(), c.display_name.as_str()))
+        .chain(
+            weapons
+                .iter()
+                .map(|w| (w.internal_name.as_str(), w.display_name.as_str())),
+        )
+        .collect();
+    for entry in preview
+        .enable
+        .iter_mut()
+        .chain(&mut preview.disable)
+        .chain(&mut preview.unchanged)
+    {
+        if let Some(name) = names.get(entry.character.as_str()) {
+            entry.character = (*name).to_owned();
+        }
+    }
+    preview
+}
+
 pub fn apply_preset_by_id(
     lib: &Library,
     mods_dir: Option<&Path>,
@@ -758,8 +811,13 @@ pub fn thumb_data_url(
         .ok()
         .flatten()?;
     let bytes = std::fs::read(path).ok()?;
+    let mime = match image::guess_format(&bytes).ok()? {
+        image::ImageFormat::Png => "image/png",
+        image::ImageFormat::Jpeg => "image/jpeg",
+        _ => return None,
+    };
     Some(format!(
-        "data:image/jpeg;base64,{}",
+        "data:{mime};base64,{}",
         base64::engine::general_purpose::STANDARD.encode(bytes)
     ))
 }
@@ -866,6 +924,14 @@ pub fn install_entry(
     } else {
         return Err("不支持的内容：请拖入 Mod 文件夹或压缩包文件 (zip/7z/rar)".to_string());
     };
+    finish_install(lib, game, outcome)
+}
+
+fn finish_install(
+    lib: &Library,
+    game: &dyn Game,
+    outcome: Result<InstallOutcome, LiquiModError>,
+) -> Result<InstallResultDto, String> {
     match outcome {
         Ok(InstallOutcome::Installed {
             mod_id,
@@ -878,6 +944,7 @@ pub fn install_entry(
             }
             Ok(InstallResultDto::Installed {
                 mod_id,
+                target: RemoveTarget::new(lib, &lib.db.get_mod(mod_id).map_err(|e| e.to_string())?),
                 name,
                 character,
                 warnings,
@@ -904,7 +971,7 @@ fn humanize_install_error(error: &LiquiModError) -> String {
     }
 }
 
-/// 卸载：启用中则先拆 Junction，再删库目录与 DB 记录。
+/// 先按部署写前日志停用。托管内容送入回收站，外部条目仅解除索引关联。
 pub fn remove_entry(lib: &Library, mods_dir: Option<&Path>, id: i64) -> Result<(), String> {
     let entry = lib.db.get_mod(id).map_err(|e| e.to_string())?;
     if entry.enabled {
@@ -914,12 +981,7 @@ pub fn remove_entry(lib: &Library, mods_dir: Option<&Path>, id: i64) -> Result<(
             .map_err(|e| e.to_string())?;
     }
     if entry.storage_kind == ModStorageKind::Managed {
-        let dir = lib.layout.root.join(&entry.rel_path);
-        match std::fs::remove_dir_all(&dir) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => return Err("删除 Mod 文件失败，可能有文件被占用".to_string()),
-        }
+        return lib.recycle_mod(id).map_err(|e| e.to_string());
     }
     lib.db.remove_mod(id).map_err(|e| e.to_string())?;
     liquimod_core::thumbs::remove_thumbnail(&lib.layout.root, id);
@@ -1047,9 +1109,16 @@ pub fn read_log_tail(log_dir: &Path, max_bytes: u64) -> Result<String, String> {
 pub use config::*;
 pub use diagnostics::*;
 pub use explorer::*;
+pub use imports::*;
+pub use keys::*;
 pub use launch::*;
 pub(crate) use library::open_in_explorer;
 pub use library::*;
+pub use management::*;
+pub use online::*;
+pub use plans::*;
+pub use quick::*;
+pub use tags::*;
 
 #[cfg(test)]
 mod tests {
@@ -1057,7 +1126,7 @@ mod tests {
     use liquimod_core::games::hsr::Hsr;
     use std::fs;
 
-    fn app_state_for_game_guard() -> (tempfile::TempDir, AppState) {
+    pub(super) fn app_state_for_game_guard() -> (tempfile::TempDir, AppState) {
         let temp = tempfile::tempdir().unwrap();
         let library = Library::init(temp.path()).unwrap();
         let config = Config {
@@ -1079,6 +1148,7 @@ mod tests {
             injection_delay_ms: 0,
             github_token: String::new(),
             github_mirror: String::new(),
+            desktop: Default::default(),
             migoto_version: None,
         };
         let state = AppState {
@@ -1302,6 +1372,7 @@ mod tests {
             injection_delay_ms: 500,
             github_token: String::new(),
             github_mirror: String::new(),
+            desktop: Default::default(),
             migoto_version: None,
         };
         assert!(set_mods_dir(&mut c, PathBuf::from("C:/no/such/dir")).is_err());
@@ -1384,7 +1455,7 @@ mod tests {
     }
 
     #[test]
-    fn remove_entry_deletes_files_and_row() {
+    fn remove_entry_recycles_files_and_row() {
         let (_d, lib) = temp_lib();
         let dir = tempfile::tempdir().unwrap();
         let zip = dir.path().join("Gone.zip");
@@ -1398,6 +1469,9 @@ mod tests {
 
         assert!(lib.list().unwrap().is_empty());
         assert!(!lib.layout.mod_dir("Bailu", "Gone").exists());
+        let item = lib.list_bin().unwrap().pop().unwrap();
+        lib.restore_mod(&item.token).unwrap();
+        assert!(!lib.db.get_mod(mod_id).unwrap().enabled);
     }
 
     #[test]
@@ -1420,6 +1494,9 @@ mod tests {
 
         assert!(!link.exists());
         assert!(lib.list().unwrap().is_empty());
+        lib.restore_mod(&lib.list_bin().unwrap()[0].token).unwrap();
+        assert!(!lib.db.get_mod(mod_id).unwrap().enabled);
+        assert!(!link.exists());
     }
 
     #[test]
@@ -1491,11 +1568,42 @@ mod tests {
     }
 
     #[test]
+    fn preset_preview_localizes_known_names_without_sending_paths_or_snapshot_ids() {
+        let db = liquimod_core::db::Database::open_in_memory().unwrap();
+        let a = db.upsert_mod("Acheron", "one", "mods/Acheron/one").unwrap();
+        let b = db.upsert_mod("Custom", "two", "mods/Custom/two").unwrap();
+        db.set_enabled(b, true).unwrap();
+        let id = db.save_preset("p", &[a, i64::MAX]).unwrap();
+        let preview = localize_preset_preview(db.preview_preset(id, "p").unwrap(), Hsr::shared());
+        assert_eq!(preview.enable[0].character, "黄泉");
+        assert_eq!(preview.disable[0].character, "Custom");
+        let json = serde_json::to_string(&preview).unwrap();
+        assert!(!json.contains("mods/"));
+        assert!(!json.contains(&i64::MAX.to_string()));
+        assert_eq!(preview.missing, 1);
+    }
+
+    #[test]
     fn apply_preset_requires_mods_dir() {
         let dir = tempfile::tempdir().unwrap();
         let lib = liquimod_core::library::Library::init(dir.path()).unwrap();
         let pid = lib.db.save_preset("p", &[]).unwrap();
         assert!(crate::commands::apply_preset_by_id(&lib, None, pid).is_err());
+    }
+
+    #[test]
+    fn preview_data_url_uses_the_encoded_format() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let data_url = |alpha| {
+            image::RgbaImage::from_pixel(8, 8, image::Rgba([12, 34, 56, alpha]))
+                .save(dir.path().join("preview.png"))
+                .unwrap();
+            crate::commands::thumb_data_url(root.path(), dir.path(), i64::from(alpha) + 1, None)
+                .unwrap()
+        };
+        assert!(data_url(90).starts_with("data:image/png;base64,iVBOR"));
+        assert!(data_url(255).starts_with("data:image/jpeg;base64,/9j/"));
     }
 
     #[test]
@@ -1650,6 +1758,7 @@ mod tests {
             injection_delay_ms: 500,
             github_token: String::new(),
             github_mirror: String::new(),
+            desktop: Default::default(),
             migoto_version: None,
         };
         maybe_auto_enable(&lib, &c, m.id, None);

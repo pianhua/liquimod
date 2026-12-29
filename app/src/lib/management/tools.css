@@ -1,0 +1,54 @@
+/* 工具页共用标题线、表格缩进与滚动区域。最小窗口保留全部操作入口。 */
+.lm-dialog.lm-management {
+  width: min(956px, calc(100vw - 48px));
+  height: min(680px, calc(100dvh - 48px));
+  max-height: none;
+  overflow: hidden;
+  padding: 0;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  border-radius: 16px;
+  font-size: 13px;
+}
+.lm-management[open] { display: grid; grid-template-columns: 172px 1fr; grid-template-rows: minmax(0, 1fr); }
+.lm-management nav { background: var(--lm-canvas); border-right: 1px solid var(--lm-line); padding: 18px 12px 16px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
+.lm-management h2 { line-height: 36px; font-size: 17px; color: var(--lm-ink); }
+.lm-management nav h2 { padding: 0 12px; margin-bottom: 14px; }
+.lm-management nav .lm-plain { min-height: 36px; justify-content: flex-start; gap: 10px; }
+.lm-management nav .lm-plain[aria-current] { color: var(--lm-accent); background: var(--lm-selected); font-weight: 600; }
+.lm-management nav small { margin-top: auto; padding: 16px 12px 2px; font-size: 12px; }
+.lm-management .mg-body { min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 18px 24px 20px; }
+.lm-management .mg-body > header { height: 36px; margin: 0; }
+.lm-management .mg-hint { margin-top: -10px; line-height: 20px; margin-bottom: 3px; }
+.lm-management .mg-toolbar, .lm-management .mg-actions, .lm-management .mg-foot { display: flex; align-items: center; gap: 8px; }
+.lm-management .mg-toolbar { gap: 12px; }
+.lm-management .mg-toolbar .lm-field { margin: 0; flex: 1 1 0; min-width: 0; height: var(--lm-control-height); padding-inline: 12px; }
+.lm-management .mg-toolbar .lm-icon { width: 32px; }
+.lm-management .mg-toolbar > small { font-size: 12px; white-space: nowrap; }
+.lm-management .mg-actions { gap: 6px; }
+.lm-management .mg-actions button { height: 32px; }
+.lm-management .mg-actions .lm-icon { width: 32px; }
+.lm-management .mg-foot { justify-content: flex-end; }
+.lm-management .mg-foot > small { margin-right: auto; }
+.lm-management .mg-scroll { flex: 1; overflow: auto; overscroll-behavior: contain; border-block: 1px solid var(--lm-line); }
+.lm-management .mg-row, .lm-management .mg-head { padding: 10px 10px; min-height: 42px; margin: 0; font-size: 13px; color: var(--lm-text); }
+.lm-management .mg-head { position: sticky; top: 0; z-index: 1; padding-block: 8px; min-height: 34px; background: var(--lm-canvas); font-size: 12px; color: var(--lm-sub); }
+.lm-management .mg-row + .mg-row { border-top: 1px solid var(--lm-line); }
+.lm-management .mg-row:hover { background: var(--lm-hover); }
+.lm-management .mg-row small { font-size: 12px; line-height: 18px; }
+.lm-management .mg-name { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lm-management .mg-name strong { font-weight: 500; font-size: 14px; color: var(--lm-ink); }
+.lm-management .mg-cut, .lm-management .mg-name > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.lm-management .mg-empty { padding: 52px 16px; text-align: center; }
+.lm-management .mg-more { width: 100%; color: var(--lm-accent); }
+.lm-management .mg-warn { color: var(--lm-warn); }
+.lm-management [role=alert] { color: var(--lm-bad); max-height: 76px; overflow: auto; }
+.lm-management .mg-status { color: var(--lm-accent); }
+.lm-management .mg-confirm { margin: 20px 0; padding: 22px; border: 1px solid var(--lm-border); border-radius: 10px; overflow: auto; }
+.lm-management .mg-confirm h3 { font-size: 16px; margin-bottom: 8px; color: var(--lm-ink); }
+.lm-management .mg-confirm .mg-actions { justify-content: flex-end; margin-top: 20px; }
+.lm-management .mg-confirm .lm-field { width: 100%; }
+@media (max-width: 960px) {
+  .lm-management[open] { grid-template-columns: 148px 1fr; }
+  .lm-management .mg-body { padding-inline: 18px; }
+}

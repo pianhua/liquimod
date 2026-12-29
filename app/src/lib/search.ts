@@ -1,6 +1,7 @@
 import type { CharacterSummary, CategoryDto, ModIndexDto, WeaponSummary } from "$lib/api";
 import { weaponTypeLabel } from "$lib/elements";
 import type { View } from "$lib/view";
+import type { TagIndex } from "./tags";
 
 export type SearchScope = "all" | "character" | "weapon" | "mod" | "category" | "action";
 export type SearchKind = Exclude<SearchScope, "all">;
@@ -50,7 +51,6 @@ export const SEARCH_SCOPES: { id: SearchScope; label: string }[] = [
   { id: "action", label: "操作" },
 ];
 
-const MAX_RESULTS = 60;
 const KIND_PRIORITY: Record<SearchKind, number> = {
   character: 0,
   weapon: 1,
@@ -104,12 +104,15 @@ export function buildSearchResults(args: {
   weapons?: WeaponSummary[];
   categories: CategoryDto[];
   mods: ModIndexDto[];
+  byMod?: TagIndex;
   actions: SearchAction[];
 }): SearchResult[] {
-  const { characters, categories, mods, actions } = args;
+  const { characters, categories, actions } = args;
   const weapons = args.weapons ?? [];
   const q = args.query.trim().toLowerCase();
   const scope = args.scope;
+  // 未输入关键词时默认只展示快捷操作，无需展开整个 Mod 索引。
+  const mods = scope === "mod" || (scope === "all" && q) ? args.mods : [];
 
   const characterMap = new Map(characters.map((c) => [c.internal_name, c]));
   const categoryMap = new Map(categories.map((c) => [c.id, c]));
@@ -195,18 +198,28 @@ export function buildSearchResults(args: {
     };
   });
 
+  const weaponNames = new Map(weapons.map((w) => [w.internal_name, w.display_name]));
   const modRows: Ranked[] = mods.map((m, order) => {
-    const display = charDisplay(m.character);
     const cat = m.category_id != null ? categoryMap.get(m.category_id) : undefined;
+    const weapon = cat?.kind === "weapon" ? weaponNames.get(m.character) : undefined;
+    const display = weapon ?? charDisplay(m.character);
+    const labels = args.byMod?.get(m.id)?.map((tag) => tag.name) ?? [];
     const nameScore = q ? bestScore([m.name], q) : 0;
+    const tagScore = q ? bestScore(labels, q) : -1;
     const charScore = q ? bestScore([display], q) : -1;
-    const score = !q ? 0 : nameScore >= 0 ? nameScore : charScore >= 0 ? 3 + charScore : -1;
+    const score = nameScore >= 0 ? nameScore : tagScore >= 0 ? 3 + tagScore : charScore >= 0 ? 6 + charScore : -1;
     const subtitle = ["Mod", display];
     if (cat) subtitle.push(cat.name);
     if (m.storage_kind === "external") subtitle.push("外部");
-    const view: View = cat
-      ? { kind: "type", id: cat.id, name: cat.name }
-      : { kind: "character", name: m.character, display };
+    if (labels.length) subtitle.push(labels.join("、"));
+    let view: View = { kind: "character", name: m.character, display };
+    if (cat) {
+      if (weapon || cat.kind === "lightcone" || cat.kind === "portrait") {
+        view = { kind: weapon ? "weapon" : "character", name: m.character, display, categoryId: cat.id, categoryName: cat.name };
+      } else {
+        view = { kind: "type", id: cat.id, name: cat.name };
+      }
+    }
     return {
       score,
       order,
@@ -251,7 +264,7 @@ export function buildSearchResults(args: {
   };
 
   if (scope === "all" && !q) {
-    return actionRows.slice(0, MAX_RESULTS).map((r) => r.item);
+    return actionRows.map((r) => r.item);
   }
 
   let selected: Ranked[];
@@ -273,5 +286,5 @@ export function buildSearchResults(args: {
     selected = groups[scope].filter((r) => r.matched);
     if (q) selected = [...selected].sort((a, b) => a.score - b.score || a.order - b.order);
   }
-  return selected.slice(0, MAX_RESULTS).map((r) => r.item);
+  return selected.map((r) => r.item);
 }

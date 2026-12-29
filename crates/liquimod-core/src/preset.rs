@@ -33,6 +33,19 @@ pub fn apply_preset(lib: &Library, mods_dir: &Path, preset_id: i64) -> Result<(u
 
     let want: std::collections::HashSet<i64> =
         lib.db.preset_mod_ids(preset_id)?.into_iter().collect();
+    apply_selection(lib, mods_dir, &want)
+}
+
+/// 仅供已核对全量启用清单的显式「全部停用」使用，仍逐项走 Deployer 和写前日志。
+pub fn disable_all(lib: &Library, mods_dir: &Path) -> Result<usize> {
+    apply_selection(lib, mods_dir, &std::collections::HashSet::new()).map(|(_, n)| n)
+}
+
+fn apply_selection(
+    lib: &Library,
+    mods_dir: &Path,
+    want: &std::collections::HashSet<i64>,
+) -> Result<(usize, usize)> {
     let dep = Deployer::new(lib, mods_dir);
     let (mut enabled, mut disabled) = (0usize, 0usize);
     let mut failures: Vec<String> = Vec::new();
@@ -126,7 +139,12 @@ mod tests {
         dep.enable(b).unwrap();
         dep.enable(c).unwrap();
         let pid = lib.db.save_preset("p", &[a, b]).unwrap();
+        let preview = lib.db.preview_preset(pid, "p").unwrap();
+        assert_eq!(preview.enable[0].name, "m1");
+        assert_eq!(preview.unchanged[0].name, "m2");
+        assert_eq!(preview.disable[0].name, "m3");
         let (en, dis) = apply_preset(&lib, mdir.path(), pid).unwrap();
+        assert_eq!((en, dis), (preview.enable.len(), preview.disable.len()));
         assert_eq!((en, dis), (1, 1)); // a 启用、c 停用，b 已就位
         assert!(lib.db.get_mod(a).unwrap().enabled);
         assert!(lib.db.get_mod(b).unwrap().enabled);

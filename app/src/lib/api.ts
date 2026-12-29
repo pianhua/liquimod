@@ -1,6 +1,10 @@
+import { isGameId, normalizeGame, supportsRuntime, type GameId } from "./games";
+import { resourceCatalog } from "./mockCatalog";
 import { invoke } from "@tauri-apps/api/core";
 import { readonly, writable } from "svelte/store";
 import { weaponTypeLabel } from "./elements";
+import { mockTagCatalog } from "./mockTags";
+import { mockManagement } from "./management/mock";
 
 export interface ConfigDto {
   active_game: string;
@@ -92,6 +96,7 @@ export interface GameInfoDto {
   id: string;
   display_name: string;
   core_package: string;
+  supports_runtime?: boolean;
   asset_key: string;
   process_names: string[];
 }
@@ -121,6 +126,7 @@ export interface ModVariantDto {
 
 export interface ModDto {
   id: number;
+  target?: RemoveTarget;
   name: string;
   enabled: boolean;
   installed_at: number;
@@ -142,12 +148,53 @@ export interface ModDto {
 /** 全局搜索用的轻量 Mod 索引（含所属角色，不含缩略图与变体）。 */
 export interface ModIndexDto {
   id: number;
+  installed_at?: number;
   name: string;
   character: string;
   category_id: number | null;
   enabled: boolean;
+  is_favorite?: boolean;
   storage_kind: "managed" | "external";
 }
+
+export interface ModTag {
+  id: number;
+  name: string;
+  mod_ids: number[];
+}
+
+export type ModRef = Pick<ModIndexDto, "id" | "name" | "character"> & { installed_at: number };
+export interface RemoveTarget { library_root: string; entry: ModRef; storage_kind: string }
+export type ModGroup = ModTag & { character: string };
+export interface Placement { entry: ModRef; destination: string; stamp: string; category_id: number | null }
+export interface TidyReport {
+  reviewed: number;
+  external: number;
+  suggestions: { change: Placement; keyword: string; blocked: string | null }[];
+  notices: { path: string; reason: string }[];
+  omitted: number;
+}
+export type GroupEdit =
+  | { kind: "save"; original: ModGroup | null; character: string; name: string; members: ModRef[] }
+  | { kind: "delete"; original: ModGroup };
+
+export interface BinItem {
+  token: string;
+  name: string;
+  character: string;
+  deleted_at: number;
+  size_bytes: number;
+  file_count: number;
+  problem: string | null;
+  can_purge: boolean;
+}
+
+export type TagTarget = Pick<ModDto, "id" | "name" | "installed_at">;
+export type TagEdit =
+  | { kind: "create"; name: string }
+  | { kind: "rename"; id: number; before: string; name: string }
+  | { kind: "delete"; id: number; before: string; mod_ids: number[] }
+  | { kind: "assign"; mods: TagTarget[]; add: number[]; remove: number[]; create: string[] };
 
 export interface StorageInfoDto {
   storage_root: string;
@@ -168,7 +215,20 @@ export interface StorageMigrationDto {
   deployment_warning: string | null;
 }
 
+export interface DesktopOptions { close_to_tray: boolean; shortcut: string | null }
+export interface DesktopStatus { active: DesktopOptions; warning: string | null }
+export interface QuickMod extends ModRef {
+  label: string; enabled: boolean; is_favorite: boolean; source_available: boolean;
+}
+export interface QuickIndex extends LibraryIdentity {
+  display_name: string; theme: string; configured: boolean; warn_multiple: boolean;
+  running: boolean; mods: QuickMod[]; tags: ModTag[];
+}
+export type KeyAlias = { section: string; key: string; alias: string };
+export type KeyRow = { entry: ModRef; enabled: boolean; keys: ModKeyBindingDto[] };
+export type KeyReport = { rows: KeyRow[]; checked: number; partial: number; truncated: boolean };
 export interface ModKeyBindingDto {
+  alias?: string | null;
   section: string;
   key: string;
   formatted_key: string;
@@ -213,14 +273,64 @@ export interface PresetDto {
   created_at: number;
 }
 
+export type Plan = Pick<PresetDto, "id" | "name"> & { note: string; mod_ids: number[] };
+export interface PlanEdit {
+  original: Plan | null;
+  name: string;
+  note: string;
+  members: ModRef[];
+  keep_missing: number[];
+}
+export type PlanAction = { kind: "apply"; plan: Plan; members: ModRef[] }
+  | { kind: "disable_all"; backup: string | null };
+
+export interface PresetMod {
+  name: string;
+  character: string;
+  category: string | null;
+}
+
+export interface PresetPreviewDto {
+  enable: PresetMod[];
+  disable: PresetMod[];
+  unchanged: PresetMod[];
+  missing: number;
+}
+
 export interface ApplyResultDto {
   enabled: number;
   disabled: number;
 }
 
 export type InstallResult =
-  | { status: "installed"; mod_id: number; name: string; character: string; warnings: string[] }
+  | { status: "installed"; mod_id: number; name: string; character: string; warnings: string[]; target?: RemoveTarget }
   | { status: "needs_password" };
+
+export interface LibraryIdentity {
+  game: GameId;
+  library_root: string;
+}
+
+export type ImportContext = LibraryIdentity;
+
+export interface ImportCandidate {
+  target: string;
+  keyword: string;
+  source: "name" | "path" | "ini" | "text";
+}
+
+export interface ImportPreview {
+  name: string;
+  folder: boolean;
+  stamp: string;
+  candidates: ImportCandidate[];
+  warnings: string[];
+}
+
+export interface InstallReview {
+  context: ImportContext;
+  stamp: string;
+}
 
 export function isTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -242,7 +352,7 @@ const mockCharacters: CharacterSummary[] = [
   { internal_name: "Others", display_name: "其他", image: null, total: 2, enabled: 0, element: null, rarity: null, is_favorite: false },
 ];
 
-const mockMods: (ModDto & { character?: string })[] = [
+let mockMods: (ModDto & { character?: string })[] = [
   { id: 1, name: "Summer Skin", enabled: true, installed_at: 1755000000, thumb: null, size_bytes: 12345678, file_count: 42, path: "C:/mock/Library/mods/Firefly/Summer Skin", category_id: null, note: null, cover_image: null, active_variant: "Option A", variants: [{ name: "Option A" }, { name: "Option B" }] },
   { id: 2, name: "Battle FX+", enabled: false, installed_at: 1755100000, thumb: null, size_bytes: 12345678, file_count: 42, path: "C:/mock/Library/mods/Firefly/Battle FX+", category_id: null, note: null, cover_image: null },
   { id: 3, name: "HD Textures", enabled: false, installed_at: 1755200000, thumb: null, size_bytes: 12345678, file_count: 42, path: "C:/mock/Library/mods/Firefly/HD Textures", category_id: 1, note: null, cover_image: null },
@@ -295,11 +405,15 @@ function mockModImages(cover?: string | null): ModImageDto[] {
   return images;
 }
 
-const mockPresets: PresetDto[] = [
+let mockPresets: PresetDto[] = [
   { id: 1, name: "日常出战", created_at: 1755000000 },
   { id: 2, name: "截图模式", created_at: 1755100000 },
 ];
+let mockPresetMembers = new Map<number, number[]>([[1, [1]], [2, [2, 3]]]);
+let mockPresetNotes = new Map<number, string>();
 
+let mockDesktop: DesktopOptions = { close_to_tray: false, shortcut: null };
+const mockAliases = new Map<string, string>();
 const mockPasswords: string[] = ["1234"];
 const mockCoreVersions = new Map<string, string>();
 
@@ -360,10 +474,37 @@ const mockGenshinWeapons: WeaponSummary[] = [
 const mockGames: GameInfoDto[] = [
   { id: "hsr", display_name: "崩坏：星穹铁道", core_package: "SRMI", asset_key: "Honkai", process_names: ["StarRail.exe"] },
   { id: "genshin", display_name: "原神", core_package: "GIMI", asset_key: "Genshin", process_names: ["GenshinImpact.exe", "YuanShen.exe"] },
+  { id: "zzz", display_name: "绝区零", core_package: "", asset_key: "zzz", process_names: [], supports_runtime: false },
+  { id: "wuwa", display_name: "鸣潮", core_package: "", asset_key: "wuwa", process_names: [], supports_runtime: false },
 ];
 
+const mockRosters = { hsr: mockCharacters, genshin: mockGenshinCharacters, zzz: resourceCatalog("zzz"), wuwa: resourceCatalog("wuwa") };
+const mockLibraries = new Map<string, {
+  mods: typeof mockMods; categories: CategoryDto[]; plans: PresetDto[]; members: Map<number, number[]>; notes: Map<number, string>;
+}>();
 function activeCharacters(): CharacterSummary[] {
-  return mockConfig.active_game === "genshin" ? mockGenshinCharacters : mockCharacters;
+  return mockRosters[normalizeGame(mockConfig.active_game)];
+}
+
+function mockPresetDiff(id: number, name: string): PresetPreviewDto {
+  const members = mockPresetMembers.get(id);
+  if (!members || !mockPresets.some((p) => p.id === id && p.name === name)) {
+    throw "预设已删除或已变更，请重新打开预设列表";
+  }
+  const wanted = new Set(members);
+  const diff: PresetPreviewDto = { enable: [], disable: [], unchanged: [], missing: 0 };
+  for (const mod of mockMods) {
+    const included = wanted.delete(mod.id);
+    if (!included && !mod.enabled) continue;
+    const key = mod.character ?? (mod.path.includes("/Firefly/") ? "Firefly" : "Others");
+    const character = activeCharacters().find((c) => c.internal_name === key)?.display_name
+      ?? mockGenshinWeapons.find((w) => w.internal_name === key)?.display_name ?? key;
+    const category = mockCategories.find((c) => c.id === mod.category_id)?.name ?? null;
+    const items = !included ? diff.disable : mod.enabled ? diff.unchanged : diff.enable;
+    items.push({ name: mod.name, character, category });
+  }
+  diff.missing = wanted.size;
+  return diff;
 }
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -377,11 +518,20 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         return structuredClone(mockConfig) as T;
       case "switch_game": {
         const game = String(args?.game ?? "");
-        if (game !== "hsr" && game !== "genshin") throw `不支持的游戏：${game}`;
+        if (!isGameId(game)) throw `不支持的游戏：${game}`;
         if (mockConfig.active_game !== game) {
+          mockLibraries.set(mockConfig.active_game, { mods: mockMods, categories: mockCategories, plans: mockPresets,
+            members: mockPresetMembers, notes: mockPresetNotes });
+          const next = mockLibraries.get(game);
           mockConfig.active_game = game;
-          mockCategories = game === "genshin" ? mockGenshinCategories : mockHsrCategories;
-          mockConfig.library_root = game === "genshin" ? "C:/mock/Games/genshin/Library" : "C:/mock/Library";
+          mockCategories = next?.categories ?? (game === "genshin" ? mockGenshinCategories : [
+            { id: 1, name: "装备", ord: 1, kind: "equipment", mod_count: 0 }, ...structuredClone(mockHsrCategories.slice(1, 5)),
+          ]);
+          mockMods = next?.mods ?? [];
+          mockPresets = next?.plans ?? [];
+          mockPresetMembers = next?.members ?? new Map();
+          mockPresetNotes = next?.notes ?? new Map();
+          mockConfig.library_root = game === "hsr" ? "C:/mock/Library" : "C:/mock/Games/" + game + "/Library";
           mockConfig.mods_dir = null;
         }
         return structuredClone(mockConfig) as T;
@@ -474,7 +624,14 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         } as T;
       }
       case "uninstall_mod":
-        return undefined as T;
+      case "list_recycled":
+      case "restore_recycled":
+      case "purge_recycled":
+      case "list_mod_groups":
+      case "edit_mod_group":
+      case "review_library":
+      case "apply_placement":
+        return mockManagement(cmd, args ?? {}, mockConfig, mockMods) as T;
       case "set_mod_enabled": {
         const m = mockMods.find((x) => x.id === Number(args?.id));
         if (!m) throw "Mod 不存在";
@@ -486,20 +643,60 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         if (m) m.active_variant = args?.variant == null ? null : String(args.variant);
         return undefined as T;
       }
+      case "list_plans":
+      case "save_plan": {
+        const edit = args?.edit as PlanEdit | undefined;
+        if (edit) {
+          const id = edit.original?.id ?? Math.max(0, ...mockPresets.map((p) => p.id)) + 1;
+          const p = { id, name: edit.name, created_at: Math.floor(Date.now() / 1000) };
+          const index = mockPresets.findIndex((x) => x.id === id);
+          if (index >= 0) mockPresets.splice(index, 1);
+          mockPresets.unshift(p);
+          mockPresetNotes.set(id, edit.note);
+          mockPresetMembers.set(id, [...edit.members.map((m) => m.id), ...edit.keep_missing].sort((a, b) => a - b));
+        }
+        return structuredClone(mockPresets.map((p) => ({ id: p.id, name: p.name, note: mockPresetNotes.get(p.id) ?? "",
+          mod_ids: mockPresetMembers.get(p.id) ?? [] }))) as T;
+      }
+      case "apply_plan": {
+        const action = args?.action as PlanAction;
+        if (action.kind === "disable_all" && action.backup) await call("save_preset", { name: action.backup });
+        const ids = new Set(action.kind === "apply" ? action.plan.mod_ids : []);
+        let enabled = 0, disabled = 0;
+        for (const m of mockMods) {
+          const next = ids.has(m.id);
+          if (m.enabled !== next) { if (next) enabled++; else disabled++; }
+          m.enabled = next;
+        }
+        return { enabled, disabled } as T;
+      }
       case "list_presets":
         return structuredClone(mockPresets) as T;
+      case "preview_preset":
+        return mockPresetDiff(Number(args?.id), String(args?.name)) as T;
       case "save_preset": {
-        const p = { id: Math.max(0, ...mockPresets.map((x) => x.id)) + 1, name: String(args?.name ?? "预设"), created_at: 1755000000 };
-        const i = mockPresets.findIndex((x) => x.name === p.name);
-        if (i >= 0) mockPresets[i] = { ...p, id: mockPresets[i].id };
+        const name = String(args?.name ?? "").trim();
+        if (!name) throw "预设名不能为空";
+        const i = mockPresets.findIndex((x) => x.name === name);
+        const id = mockPresets[i]?.id ?? Math.max(0, ...mockPresets.map((x) => x.id)) + 1;
+        const p = { id, name, created_at: Math.floor(Date.now() / 1000) };
+        if (i >= 0) mockPresets[i] = p;
         else mockPresets.push(p);
+        mockPresetMembers.set(id, mockMods.filter((m) => m.enabled).map((m) => m.id));
         return structuredClone(p) as T;
       }
-      case "apply_preset":
-        return { enabled: 2, disabled: 1 } as T;
+      case "apply_preset": {
+        const id = Number(args?.id);
+        const diff = mockPresetDiff(id, String(args?.name));
+        const wanted = new Set(mockPresetMembers.get(id));
+        for (const mod of mockMods) mod.enabled = wanted.has(mod.id);
+        return { enabled: diff.enable.length, disabled: diff.disable.length } as T;
+      }
       case "delete_preset": {
         const i = mockPresets.findIndex((x) => x.id === Number(args?.id));
         if (i >= 0) mockPresets.splice(i, 1);
+        mockPresetMembers.delete(Number(args?.id));
+        mockPresetNotes.delete(Number(args?.id));
         return undefined as T;
       }
       case "list_passwords":
@@ -596,13 +793,23 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         return structuredClone(mockMods.filter((m) => m.category_id === Number(args?.categoryId))) as T;
       case "list_all_mods":
         return structuredClone(mockMods) as T;
+      case "list_tags":
+      case "edit_tags": {
+        const context = args?.context as LibraryIdentity;
+        if (context.game !== mockConfig.active_game || context.library_root !== mockConfig.library_root) {
+          throw "游戏或仓库已切换，请重新打开标签";
+        }
+        return mockTagCatalog(context, args?.edit as TagEdit | undefined) as T;
+      }
       case "list_mod_index":
         return structuredClone(mockMods.map((m) => ({
           id: m.id,
+          installed_at: m.installed_at,
           name: m.name,
           character: (m as ModDto & { character?: string }).character ?? (m.path.includes("/Firefly/") ? "Firefly" : "Others"),
           category_id: m.category_id,
           enabled: m.enabled,
+          is_favorite: m.is_favorite ?? false,
           storage_kind: m.storage_kind ?? "managed",
         }))) as T;
       case "list_uncategorized_mods":
@@ -711,9 +918,44 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
           game_exe: "D:/Games/Star Rail/Game/StarRail.exe",
           loader_exe: null,
         } as T;
+      case "get_desktop_status":
+        return { active: mockDesktop, warning: null } as T;
+      case "set_desktop_options":
+        mockDesktop = args?.options as DesktopOptions;
+        return { active: mockDesktop, warning: null } as T;
+      case "open_quick_window":
+        window.open("/quick", "liquimod-quick", "popup,width=398,height=564");
+        return undefined as T;
+      case "show_main_window":
+        window.opener?.focus();
+        return undefined as T;
+      case "quick_index": {
+        const game = mockConfig.active_game as LibraryIdentity["game"];
+        const context = { game, library_root: mockConfig.library_root };
+        const entries = await call<ModIndexDto[]>("list_mod_index");
+        return {
+          ...context, display_name: mockGames.find((x) => x.id === game)?.display_name, theme: mockConfig.theme,
+          configured: supportsRuntime(game), running: false, warn_multiple: mockConfig.warn_multiple_mods, tags: mockTagCatalog(context),
+          mods: entries.map((m) => ({ ...m, source_available: true,
+            label: activeCharacters().find((x) => x.internal_name === m.character)?.display_name ?? m.character })),
+        } as T;
+      }
+      case "quick_preview":
+        return mockMods.find((m) => m.id === (args?.target as ModRef).id)?.thumb as T;
+      case "edit_key_alias":
+        mockAliases.set(mockConfig.active_game + (args?.target as ModRef).id, (args?.item as KeyAlias).alias.trim());
+        return undefined as T;
+      case "scan_library_keys": {
+        const mods = await call<(ModIndexDto & ModRef)[]>("list_mod_index");
+        const rows = await Promise.all(mods.slice(0, 2).map(async (entry) => ({
+          entry, enabled: entry.enabled, keys: await call<ModKeyBindingDto[]>("get_mod_keys", { id: entry.id }),
+        })));
+        return { rows, checked: mods.length, partial: 0, truncated: false } as T;
+      }
       case "get_mod_keys":
         return [
           {
+            alias: mockAliases.get(mockConfig.active_game + String(args?.id)) || null,
             section: "KeySwapHead",
             key: "VK_SHIFT VK_UP",
             formatted_key: "Shift + ↑",
@@ -916,6 +1158,15 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 }
 
 export const api = {
+  desktopStatus: () => call<DesktopStatus>("get_desktop_status"),
+  setDesktopOptions: (options: DesktopOptions) => call<DesktopStatus>("set_desktop_options", { options }),
+  openQuick: () => call<void>("open_quick_window"),
+  showMain: () => call<void>("show_main_window"),
+  quickIndex: () => call<QuickIndex>("quick_index"),
+  quickPreview: (context: LibraryIdentity, target: ModRef) => call<string | null>("quick_preview", { context, target }),
+  scanLibraryKeys: (context: LibraryIdentity) => call<KeyReport>("scan_library_keys", { context }),
+  editKeyAlias: (context: LibraryIdentity, target: ModRef, item: KeyAlias) =>
+    call<void>("edit_key_alias", { context, target, item }),
   getConfig: () => call<ConfigDto>("get_config"),
   listGames: () => call<GameInfoDto[]>("list_games"),
   switchGame: (game: string) => call<ConfigDto>("switch_game", { game }),
@@ -932,20 +1183,43 @@ export const api = {
     call<WeaponSummary[]>("get_weapons", { categoryId: categoryId ?? null }),
   listMods: (character: string, categoryId?: number | null) =>
     call<ModDto[]>("list_mods", { character, categoryId: categoryId ?? null }),
-  setModEnabled: (id: number, enabled: boolean) =>
-    call<void>("set_mod_enabled", { id, enabled }),
+  setModEnabled: (id: number, enabled: boolean, target?: { context: LibraryIdentity; entry: ModRef }) =>
+    call<void>("set_mod_enabled", { id, enabled, ...(target ? { target } : {}) }),
   setModVariant: (id: number, variant: string | null) =>
     call<void>("set_mod_variant", { id, variant }),
-  installMod: (path: string, character?: string | null, password?: string | null) =>
-    call<InstallResult>("install_mod", { path, character: character ?? null, password: password ?? null }),
+  listImportDestinations: (context: ImportContext) =>
+    call<[string, string][]>("list_import_destinations", { context }),
+  // null 表示密码本未命中，需要用户提供密码后再分析。
+  previewInstall: (context: ImportContext, path: string, password: string | null = null) =>
+    call<ImportPreview | null>("preview_install", { context, path, password }),
+  installMod: (path: string, character?: string | null, password?: string | null, review?: InstallReview) =>
+    call<InstallResult>("install_mod", {
+      path, character: character ?? null, password: password ?? null, ...(review && { review }),
+    }),
   connectExternalMod: (path: string, character?: string | null) =>
     call<InstallResult>("connect_external_mod", { path, character: character ?? null }),
-  uninstallMod: (id: number) => call<void>("uninstall_mod", { id }),
+  uninstallMod: (id: number, target?: RemoveTarget) => call<void>("uninstall_mod", { id, ...(target && { target }) }),
+  listRecycled: (context: LibraryIdentity) => call<BinItem[]>("list_recycled", { context }),
+  restoreRecycled: (context: LibraryIdentity, token: string) => call<void>("restore_recycled", { context, token }),
+  purgeRecycled: (context: LibraryIdentity, token: string, name: string) =>
+    call<void>("purge_recycled", { context, token, name }),
+  listGroups: (context: LibraryIdentity) => call<ModGroup[]>("list_mod_groups", { context }),
+  editGroup: (context: LibraryIdentity, edit: GroupEdit) => call<ModGroup[]>("edit_mod_group", { context, edit }),
+  reviewLibrary: (context: LibraryIdentity) => call<TidyReport>("review_library", { context }),
+  applyPlacement: (context: LibraryIdentity, change: Placement) => call<void>("apply_placement", { context, change }),
   listPresets: () => call<PresetDto[]>("list_presets"),
+  listPlans: (context: LibraryIdentity) => call<Plan[]>("list_plans", { context }),
+  savePlan: (context: LibraryIdentity, edit: PlanEdit) => call<Plan[]>("save_plan", { context, edit }),
+  exportPlan: (context: LibraryIdentity, plan: Plan) => call<boolean>("export_plan", { context, plan }),
+  applyPlan: (context: LibraryIdentity, action: PlanAction, enabled: ModRef[]) =>
+    call<ApplyResultDto>("apply_plan", { context, action, enabled }),
+  previewPreset: (id: number, name: string) =>
+    call<PresetPreviewDto>("preview_preset", { id, name }),
   savePreset: (name: string) => call<PresetDto>("save_preset", { name }),
   applyPreset: (id: number, name: string) =>
     call<ApplyResultDto>("apply_preset", { id, name }),
-  deletePreset: (id: number) => call<void>("delete_preset", { id }),
+  deletePreset: (id: number, context?: LibraryIdentity, expected?: Plan) =>
+    call<void>("delete_preset", { id, context, expected }),
   listPasswords: () => call<string[]>("list_passwords"),
   addPassword: (value: string) => call<void>("add_password", { value }),
   removePassword: (value: string) => call<void>("remove_password", { value }),
@@ -967,6 +1241,8 @@ export const api = {
   listCategoryMods: (categoryId: number) => call<ModDto[]>("list_category_mods", { categoryId }),
   listAllMods: () => call<ModDto[]>("list_all_mods"),
   listModIndex: () => call<ModIndexDto[]>("list_mod_index"),
+  listTags: (context: LibraryIdentity) => call<ModTag[]>("list_tags", { context }),
+  editTags: (context: LibraryIdentity, edit: TagEdit) => call<ModTag[]>("edit_tags", { context, edit }),
   listUncategorizedMods: () => call<ModDto[]>("list_uncategorized_mods"),
   readLog: () => call<string>("read_log"),
   chooseGameExe: (path: string) => call<ConfigDto>("choose_game_exe", { path }),
@@ -1166,13 +1442,10 @@ export interface RepairDeploymentResultDto {
 
 export type AssetKind = "character" | "weapon";
 
-function normalizeGame(game: string | null | undefined): "hsr" | "genshin" {
-  return game?.toLowerCase() === "genshin" ? "genshin" : "hsr";
-}
-
 /// 静态立绘 URL（SvelteKit files.assets 指向 assets/ui）。
 /// HSR：/hsr/images/<file>；原神：/genshin/images/{characters,weapons}/<file>。
 export function portraitUrl(image: string, game = "hsr", kind: AssetKind = "character"): string {
+  if (!supportsRuntime(normalizeGame(game))) return "";
   if (normalizeGame(game) === "genshin") {
     const dir = kind === "weapon" ? "weapons" : "characters";
     return `/genshin/images/${dir}/${image}`;
@@ -1195,6 +1468,7 @@ export async function resolveCharacterImage(
   kind: AssetKind = "character",
 ): Promise<string> {
   const normalized = normalizeGame(game);
+  if (!supportsRuntime(normalized)) return "";
   if (!filename) return normalized === "genshin" ? "" : "/hsr/images/Others.png";
   const key = imageCacheKey(filename, normalized, kind);
   if (characterImageCache.has(key)) {

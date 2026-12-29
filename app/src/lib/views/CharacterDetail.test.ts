@@ -227,6 +227,99 @@ describe("CharacterDetail", () => {
     expect(sw.getAttribute("title")).toBe("请先配置 Mods 目录");
   });
 
+  it.each(["list", "gallery"])("%s 定位按当前排序循环，只在明确要求时显示被筛掉的启用项", async (mode) => {
+    localStorage.setItem("liquimod_character_detail_view_mode", mode);
+    const entries = [
+      makeMod({ id: 10, name: "星海 A", enabled: true }),
+      makeMod({ id: 20, name: "月夜", enabled: true }),
+      makeMod({ id: 30, name: "星海 B", enabled: true, is_favorite: true }),
+      makeMod({ id: 40, name: "星海 C" }),
+    ];
+    mockedInvoke.mockImplementation(async (cmd) => cmd === "list_mods" ? entries : []);
+    const { container } = render(CharacterDetail, {
+      props: baseProps({ query: "星海", gameRunning: true, warnMultipleEnabled: false }),
+    });
+    await screen.findByRole("listitem", { name: "星海 C" });
+    await fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+    const bar = screen.getByRole("toolbar", { name: "批量操作栏" });
+    const locate = screen.getByRole("button", { name: "定位已启用 Mod" });
+    for (const name of ["星海 B", "星海 A", "星海 B"]) {
+      await fireEvent.click(locate);
+      expect(screen.getByRole("listitem", { name })).toHaveFocus();
+      expect(locate).toHaveAccessibleName(/下一项，定位下一个已启用 Mod/);
+      expect(screen.getAllByRole("listitem")).toHaveLength(3);
+      expect(bar).toHaveTextContent("已选中 3 项");
+      expect(container.querySelector(".lm-inspector")).toBeNull();
+    }
+    await fireEvent.click(screen.getByRole("button", { name: "筛选外 1 项已启用，清除筛选并定位" }));
+    expect(screen.getByRole("listitem", { name: "月夜" })).toHaveFocus();
+    expect(screen.getAllByRole("listitem")).toHaveLength(4);
+    expect(bar).toHaveTextContent("已选中 3 项");
+    expect(screen.queryByRole("button", { name: /清除筛选并定位/ })).toBeNull();
+    expect(listCount()).toBe(1);
+    expect(mockedInvoke.mock.calls.some(([cmd]) => cmd === "set_mod_enabled")).toBe(false);
+  });
+
+  it("只看未启用时仍可定位启用项，取消筛选后不自动启停", async () => {
+    renderTwoMods();
+    await screen.findByRole("button", { name: "定位已启用 Mod" });
+    await fireEvent.click(screen.getByRole("button", { name: "未启用" }));
+    expect(screen.queryByRole("button", { name: "定位已启用 Mod" })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "筛选外 1 项已启用，清除筛选并定位" }));
+    expect(screen.getByRole("button", { name: "全部" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("listitem", { name: "当前外观" })).toHaveFocus();
+    expect(mockedInvoke.mock.calls.some(([cmd]) => cmd === "set_mod_enabled")).toBe(false);
+  });
+
+  it.each(["list", "gallery"])("%s 启停后焦点跟随可见项，筛选清空后停在恢复操作", async (mode) => {
+    localStorage.setItem("liquimod_character_detail_view_mode", mode);
+    const entries = ["第一项", "第二项", "第三项"].map((name, i) =>
+      makeMod({ name, id: i + 1, enabled: true }));
+    mockedInvoke.mockImplementation(async (cmd, args) => {
+      if (cmd === "list_mods") return entries.map((m) => ({ ...m }));
+      if (cmd === "set_mod_enabled") {
+        const { id, enabled } = args as { id: number; enabled: boolean };
+        entries[id - 1].enabled = enabled;
+      }
+      return [];
+    });
+    render(CharacterDetail, { props: baseProps() });
+    await screen.findByRole("listitem", { name: "第三项" });
+    await fireEvent.click(screen.getByRole("button", { name: "已启用" }));
+    for (const [name, next] of [["第二项", "第三项"], ["第三项", "第一项"], ["第一项", null]]) {
+      const control = screen.getByRole("switch", { name: `启用 ${name}` });
+      control.focus();
+      await fireEvent.click(control);
+      const fallback = next
+        ? screen.getByRole("listitem", { name: next })
+        : await screen.findByRole("button", { name: "清除筛选" });
+      await waitFor(() => expect(fallback).toHaveFocus());
+    }
+  });
+
+  it("启停等待期间用户移到其他按钮，晚到结果不夺回焦点", async () => {
+    const mod = makeMod({ id: 28, name: "特效" });
+    let finish!: () => void;
+    mockedInvoke.mockImplementation(async (cmd) => {
+      if (cmd === "list_mods") return [{ ...mod }];
+      if (cmd === "set_mod_enabled") {
+        await new Promise<void>((resolve) => { finish = resolve; });
+        mod.enabled = true;
+      }
+      return [];
+    });
+    render(CharacterDetail, { props: baseProps() });
+    const control = await screen.findByRole("switch", { name: "启用 特效" });
+    control.focus();
+    await fireEvent.click(control);
+    expect(control).toBeDisabled();
+    const other = screen.getByRole("button", { name: "更多操作" });
+    other.focus();
+    finish();
+    await waitFor(() => expect(control).toBeEnabled());
+    expect(other).toHaveFocus();
+  });
+
   it("支持 query 属性过滤 Mod 列表", async () => {
     mockedInvoke.mockImplementation(async (cmd: string) => {
       if (cmd === "list_mods") {
@@ -352,7 +445,7 @@ describe("CharacterDetail", () => {
     await fireEvent.keyDown(window, { key: "a", ctrlKey: true });
     const bar = within(screen.getByRole("toolbar", { name: "批量操作栏" }));
     await fireEvent.click(bar.getByRole("button", { name: /卸载/ }));
-    expect(screen.getByRole("dialog").textContent?.replace(/\s+/g, " ")).toMatch(/1 个托管 Mod.*物理删除.*1 个外部 Mod.*源文件不会被删除/);
+    expect(screen.getByRole("dialog").textContent?.replace(/\s+/g, " ")).toMatch(/1 个托管 Mod.*回收站.*1 个外部 Mod.*源文件不会被删除/);
     entries = entries.slice(1);
     await rerender({ ...props, libraryRevision: 1 });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -544,6 +637,30 @@ describe("CharacterDetail", () => {
     await fireEvent.click(screen.getAllByRole("switch", { name: "启用 Mod Beta" })[0]);
     await waitFor(() => expect(container.querySelector(".lm-inspector")).toBeNull());
     expect(container.querySelector(".lm-shade")).toBeNull();
+  });
+
+  it("汇总对象替换不重复加载，首轮请求被仓库更新取代后仍能初始化详情", async () => {
+    setViewport(1280);
+    let resolveOld!: (list: ModDto[]) => void;
+    let first = true;
+    mockedInvoke.mockImplementation(async (cmd) => {
+      if (cmd !== "list_mods") return [];
+      if (first) {
+        first = false;
+        return new Promise((resolve) => { resolveOld = resolve; });
+      }
+      return [makeMod({ id: 3, name: "最新的启用项", enabled: true })];
+    });
+    const { rerender, container } = render(CharacterDetail, { props: baseProps({ libraryRevision: 1 }) });
+    await waitFor(() => expect(listCount()).toBe(1));
+    await rerender(baseProps({ character: { ...character, total: 2 }, libraryRevision: 1 }));
+    expect(listCount()).toBe(1);
+    await rerender(baseProps({ libraryRevision: 2 }));
+    await screen.findByRole("listitem", { name: "最新的启用项" });
+    resolveOld([makeMod({ id: 1, name: "过时的条目" })]);
+    await waitFor(() => expect(container.querySelector(".lm-inspector")).toHaveTextContent("最新的启用项"));
+    expect(listCount()).toBe(2);
+    expect(screen.queryByText("过时的条目")).toBeNull();
   });
 
   it("切换角色后忽略旧角色的晚到响应", async () => {

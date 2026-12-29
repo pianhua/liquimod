@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Page from "../../routes/+page.svelte";
@@ -15,6 +16,7 @@ const native = vi.hoisted(() => ({
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({
+  emit: vi.fn(async () => {}),
   listen: async (name: string, handler: (event: { payload: unknown }) => void) => {
     native.events.set(name, handler);
     return () => native.events.delete(name);
@@ -59,6 +61,7 @@ beforeEach(() => {
       } as never;
       case "get_game_status": return { running: false } as never;
       case "list_passwords": return [] as never;
+      case "list_tags": return [] as never;
       case "list_categories": return [
         { id: 1, name: "场景", kind: "scene", ord: 1 },
         { id: 2, name: "道具", kind: null, ord: 2 },
@@ -74,6 +77,14 @@ beforeEach(() => {
       }
       case "list_category_mods": return await categoryMods((args as { categoryId: number }).categoryId) as never;
       case "list_mods": return mods as never;
+      case "list_import_destinations": return [] as never;
+      case "preview_install": {
+        const { path } = args as { path: string };
+        return {
+          stamp: path, name: path.split("/").at(-1), warnings: [], folder: !path.endsWith(".zip"),
+          candidates: path.includes("Unknown") ? [] : [{ target: "Firefly", keyword: "Firefly", source: "ini" }],
+        } as never;
+      }
       case "install_mod":
         mods = [...mods, newMod(2, "刚安装的外观")];
         return { status: "installed", mod_id: 2, character: "Firefly", warnings: [] } as never;
@@ -168,6 +179,41 @@ describe("主窗口整合", () => {
       expect(screen.queryByRole("option", { name: /旧外观/ })).toBeNull();
     } finally {
       read.mockRestore();
+    }
+  });
+
+  it("单项启停和预设应用都会更新搜索索引，每次只重读一次详情", async () => {
+    const read = vi.spyOn(api, "listModIndex").mockResolvedValue([]);
+    const list = vi.spyOn(api, "listPresets").mockResolvedValue([{ id: 9, name: "截图", created_at: 1 }]);
+    const apply = vi.spyOn(api, "applyPreset").mockResolvedValue({ enabled: 0, disabled: 1 });
+    const showSearch = async (expected: number) => {
+      await fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+      const search = await screen.findByRole("combobox", { name: "全局搜索" });
+      expect(read).toHaveBeenCalledTimes(expected);
+      await fireEvent.keyDown(search, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("combobox", { name: "全局搜索" })).toBeNull());
+    };
+    const detailsRead = () => ipc.mock.calls.filter(([cmd]) => cmd === "list_mods").length;
+    try {
+      render(Page);
+      await screen.findByRole("button", { name: /^流萤/ });
+      await click(/^流萤/);
+      const toggle = (await screen.findAllByRole("switch", { name: "启用 原有外观" }))[0];
+      await showSearch(1);
+      await showSearch(1);
+      await fireEvent.click(toggle);
+      await waitFor(() => expect(toggle).toBeEnabled());
+      await showSearch(2);
+      expect(detailsRead()).toBe(2);
+      await click(/^预设$/);
+      await fireEvent.click(await screen.findByRole("button", { name: "截图 应用预设" }));
+      await waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
+      await showSearch(3);
+      expect(detailsRead()).toBe(3);
+    } finally {
+      read.mockRestore();
+      list.mockRestore();
+      apply.mockRestore();
     }
   });
 
@@ -273,6 +319,62 @@ describe("主窗口整合", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("详情更多菜单的多选文件夹也进入导入清单", async () => {
+    render(Page);
+    await screen.findByRole("button", { name: /^流萤/ });
+    await click(/^流萤/);
+    await screen.findByRole("switch", { name: /启用 原有外观/ });
+    vi.mocked(open).mockResolvedValueOnce(["C:/A", "C:/B"]);
+    await click("更多操作");
+    await fireEvent.click(screen.getByRole("menuitem", { name: "导入文件夹" }));
+    await screen.findByRole("dialog", { name: "批量导入" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "导入 2 项" })).toBeEnabled());
+    expect(installJobs).toHaveLength(0);
+    await click("取消");
+    expect(screen.getByRole("button", { name: "更多操作" })).toHaveFocus();
+  });
+
+  it("混合拖放在确认前不写入，当前批次能追加、去重、跳过和取消", async () => {
+    render(Page);
+    await screen.findByRole("button", { name: /^流萤/ });
+    await waitFor(() => expect(native.drop).toBeDefined());
+    const drop = (...paths: string[]) => native.drop?.({ payload: { type: "drop", paths } });
+    drop("C:/test/A.zip", "C:/test/Unknown");
+    await screen.findByText("未匹配");
+    expect(installJobs).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "导入 2 项" })).toBeDisabled();
+    native.drop?.({ payload: { type: "over" } });
+    await screen.findByText("松开以添加到清单");
+    drop("c:/test/a.zip", "C:/test/Folder");
+    await screen.findByText("已忽略 1 个重复来源");
+    await click("跳过待处理项");
+    expect(screen.getByRole("button", { name: "导入 2 项" })).toBeEnabled();
+    await click("取消");
+    expect(screen.queryByRole("dialog", { name: "批量导入" })).toBeNull();
+    expect(ipc.mock.calls.filter(([cmd]) => cmd === "install_mod")).toHaveLength(0);
+  });
+
+  it("多项拖入角色页必须核对，游戏启动时禁止提交，退出后仅安装已确认项", async () => {
+    render(Page);
+    await screen.findByRole("button", { name: /^流萤/ });
+    await click(/^流萤/);
+    await screen.findByRole("switch", { name: /启用 原有外观/ });
+    native.drop?.({ payload: { type: "drop", paths: ["C:/test/A.zip", "C:/test/B.zip"] } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "导入 2 项" })).toBeEnabled());
+    await fireEvent.click(screen.getByRole("checkbox", { name: "导入 B.zip" }));
+    native.events.get("game-status-changed")?.({ payload: { running: true } });
+    await tick();
+    expect(screen.getByRole("button", { name: "导入 1 项" })).toBeDisabled();
+    expect(ipc.mock.calls.filter(([cmd]) => cmd === "install_mod")).toHaveLength(0);
+    native.events.get("game-status-changed")?.({ payload: { running: false } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "导入 1 项" })).toBeEnabled());
+    await click("导入 1 项");
+    await screen.findByText("刚安装的外观");
+    expect(ipc.mock.calls.filter(([cmd]) => cmd === "install_mod")).toEqual([["install_mod", {
+      path: "C:/test/A.zip", character: "Firefly", password: null,
+      review: { context: { game: "hsr", library_root: "C:/test/Library" }, stamp: "C:/test/A.zip" },
+    }]]);
+  });
   it("游戏运行时拦下拖放，退出后安装会刷新当前角色详情", async () => {
     render(Page);
     await screen.findByRole("button", { name: /^流萤/ });
@@ -303,6 +405,76 @@ describe("主窗口整合", () => {
     });
   });
 
+  it("批量标签只提交增量，保存失败保留草稿，游戏运行中不触发部署", async () => {
+    mods.push({ ...newMod(2, "外部外观"), storage_kind: "external", source_available: false });
+    const tags = [{ id: 3, name: "常用", mod_ids: [1] }, { id: 5, name: "旧标签", mod_ids: [1, 2] }];
+    const base = ipc.getMockImplementation()!;
+    let writes = 0;
+    ipc.mockImplementation(async (cmd, args) => {
+      if (cmd === "list_tags") return tags as never;
+      if (cmd === "edit_tags") {
+        if (!writes++) throw "保存失败，请重试";
+        return [tags[0], { id: 6, name: "新标签", mod_ids: [1, 2] }] as never;
+      }
+      return base(cmd, args);
+    });
+    render(Page);
+    await screen.findByRole("button", { name: /^流萤/ });
+    await click(/^流萤/);
+    const checks = await screen.findAllByRole("button", { name: "选择此 Mod" });
+    for (const check of checks) await fireEvent.click(check);
+    native.events.get("game-status-changed")?.({ payload: { running: true } });
+    await click("批量编辑标签");
+    expect(screen.getByRole("checkbox", { name: "常用" })).toBePartiallyChecked();
+    await fireEvent.click(screen.getByRole("checkbox", { name: "旧标签" }));
+    await fireEvent.input(screen.getByLabelText("搜索或新建标签"), { target: { value: " 新标签 " } });
+    await click("新建并选中");
+    expect(writes).toBe(0);
+    await click("保存标签");
+    await screen.findByText("保存失败，请重试");
+    expect(screen.getByRole("checkbox", { name: "新标签" })).toBeChecked();
+    await click("保存标签");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "批量编辑标签" })).toBeNull());
+    expect(writes).toBe(2);
+    expect(ipc).toHaveBeenCalledWith("edit_tags", {
+      context: { game: "hsr", library_root: "C:/test/Library" },
+      edit: {
+        kind: "assign", mods: mods.map(({ id, name, installed_at }) => ({ id, name, installed_at })),
+        add: [], remove: [5], create: ["新标签"],
+      },
+    });
+    expect(ipc.mock.calls.map(([cmd]) => cmd)).not.toEqual(expect.arrayContaining(["set_mod_enabled"]));
+  });
+
+  it("全局 Mod 先组合筛选再分页，支持跨页访问和重新筛选", async () => {
+    const base = ipc.getMockImplementation()!;
+    ipc.mockImplementation(async (cmd, args) => {
+      if (cmd === "list_tags") return [{ id: 1, name: "稀有", mod_ids: [85] }] as never;
+      if (cmd === "list_mod_index") return Array.from({ length: 85 }, (_, i) => ({
+        id: i + 1, name: "外观" + (i + 1), character: "Firefly", category_id: null, enabled: false, storage_kind: "managed",
+      })) as never;
+      return base(cmd, args);
+    });
+    render(Page);
+    await screen.findByRole("button", { name: /^流萤/ });
+    await fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    await click("Mod");
+    const input = screen.getByRole("combobox", { name: "全局搜索" });
+    await screen.findByText("1–60 / 85 项");
+    expect(screen.getAllByRole("option")).toHaveLength(60);
+    await click("下一页搜索结果");
+    expect(screen.getByText("61–85 / 85 项")).toBeVisible();
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("外观61");
+    await fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("外观60");
+    await fireEvent.keyDown(input, { key: "PageDown" });
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("外观61");
+    await click("标签筛选");
+    await fireEvent.click(await screen.findByRole("checkbox", { name: "稀有" }));
+    expect(await screen.findByRole("option", { name: /外观85/ })).toBeVisible();
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "下一页搜索结果" })).toBeNull();
+  });
   it("重命名输入框按 Esc 不离开角色详情，停靠详情按 Esc 先收起再返回", async () => {
     localStorage.setItem("liquimod_character_detail_view_mode", "list");
     Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1280 });

@@ -16,7 +16,6 @@
     IconSword,
     IconWings,
   } from "$lib/components/icons";
-  import OrbitArt from "./OrbitArt.svelte";
   import MenuPopover, { type MenuOption } from "./MenuPopover.svelte";
 
   let {
@@ -29,12 +28,15 @@
     showSettings = false,
     showDiagnostics = false,
     gameRunning = false,
+    resourceOnly = false,
+    onprofiles,
     launchBusy = false,
     launchStage = "",
     workMode = "play",
     onnavigate,
     onopensettings,
     onopendiagnostics,
+    onmanage,
     onnewcategory,
     oncategorymenu,
     ontoggleworkmode,
@@ -51,12 +53,15 @@
     showSettings?: boolean;
     showDiagnostics?: boolean;
     gameRunning?: boolean;
+    resourceOnly?: boolean;
+    onprofiles?: () => void;
     launchBusy?: boolean;
     launchStage?: string;
     workMode?: "play" | "dev";
     onnavigate: (v: View) => void;
     onopensettings?: () => void;
     onopendiagnostics?: () => void;
+    onmanage?: () => void;
     onnewcategory?: () => void;
     oncategorymenu?: (c: CategoryDto, x: number, y: number) => void;
     ontoggleworkmode?: () => void;
@@ -240,17 +245,23 @@
   </div>
 
   <div class="lm-navfoot">
+    {#if onmanage}
+      <button type="button" class="lm-navitem" aria-label="仓库管理" title="仓库管理" onclick={onmanage}>
+        <IconFolder />
+        <span>仓库管理</span>
+      </button>
+    {/if}
     <button
       type="button"
       class="lm-navitem"
       class:lm-active={showDiagnostics && !showSettings}
       aria-current={showDiagnostics && !showSettings ? "page" : undefined}
-      aria-label="诊断中心"
-      title="诊断中心"
+      aria-label={resourceOnly ? "仓库状态" : "诊断中心"}
+      title={resourceOnly ? "仓库状态" : "诊断中心"}
       onclick={() => onopendiagnostics?.()}
     >
       <IconShieldCheck />
-      <span>诊断中心</span>
+      <span>{resourceOnly ? "仓库状态" : "诊断中心"}</span>
     </button>
     <button
       type="button"
@@ -267,9 +278,14 @@
   </div>
 
   <div class="lm-launcher">
-    <OrbitArt id="lm-orbit-nav" />
     <div class="lm-launch-sky" aria-hidden="true"></div>
     <b>{gameName}</b>
+    {#if resourceOnly}
+      <small class="lm-mode">仅管理资源</small>
+      <button type="button" class="lm-outline" aria-label="切换游戏" title="切换游戏" onclick={onprofiles}>
+        <IconLayers /><span>切换游戏</span>
+      </button>
+    {:else}
     <button
       type="button"
       class="lm-mode"
@@ -314,6 +330,7 @@
         <IconChevronDown />
       </button>
     </div>
+    {/if}
   </div>
 </aside>
 

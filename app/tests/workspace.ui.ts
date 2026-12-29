@@ -115,6 +115,85 @@ test("滚动后进入详情再后退，恢复原位置及卡片焦点", async ({
   await expect.poll(() => library.evaluate((el) => el.scrollTop)).toBeCloseTo(top, 0);
 });
 
+test("预览对比整个仓库，Esc 逐层返回，只有点击应用才改变启用状态", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 600 });
+  await button(page, /^黄泉 ·/).click();
+  const list = page.getByRole("region", { name: "Mod 列表" });
+  const current = list.getByRole("switch", { name: "启用 Summer Skin" });
+  const next = list.getByRole("switch", { name: "启用 Battle FX+" });
+  await expect(current).toBeChecked();
+  await expect(next).not.toBeChecked();
+  await button(page, "预设").click();
+  const preview = button(page, "预览预设 截图模式");
+  await preview.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "预览预设 截图模式" });
+  await expect(dialog).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole("listitem")).toHaveCount(3);
+  await expect(dialog).toContainText("HD Textures");
+  const before = await dialog.evaluate((el) => el.clientHeight);
+  await button(page, "将停用 1").click();
+  await expect(dialog.getByRole("listitem")).toHaveText(/将停用\s*Summer Skin\s*流萤/);
+  expect(await dialog.evaluate((el) => el.clientHeight)).toBe(before);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(preview).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(button(page, "预设")).toBeFocused();
+  await expect(current).toBeChecked();
+  await expect(next).not.toBeChecked();
+
+  await button(page, "预设").click();
+  await button(page, "截图模式 应用预设").click();
+  await expect(next).toBeChecked();
+  await expect(current).not.toBeChecked();
+  await button(page, "预设").click();
+  await preview.click();
+  await expect(dialog).toContainText("当前启用状态与预设一致");
+  await expect(button(page, "保持启用 2")).toBeVisible();
+  await button(page, "返回预设").click();
+  await expect(preview).toBeFocused();
+  await expectNoOverflow(page);
+});
+
+test("小窗口按预设名查找，方向键选择预览，返回后保留搜索词和覆盖提醒", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 600 });
+  const trigger = button(page, "预设");
+  await trigger.click();
+  const draft = page.getByRole("textbox", { name: "预设名称" });
+  for (const name of ["FX 01", "FX 02", "FX 03", "FX 04", "远景".repeat(30)]) {
+    await draft.fill(name);
+    await draft.press("Enter");
+    await expect(button(page, `预览预设 ${name}`)).toBeEnabled();
+  }
+  await page.keyboard.press("Escape");
+  await trigger.press("Enter");
+  const search = page.getByRole("searchbox", { name: "按名称搜索预设" });
+  await expect(search).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(search).toBeFocused();
+  await search.fill("fx");
+  await expect(button(page, /^预览预设 /)).toHaveCount(4);
+  await search.press("ArrowDown");
+  await expect(button(page, "预览预设 FX 01")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  const preview = button(page, "预览预设 FX 02");
+  await expect(preview).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "预览预设 FX 02" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(preview).toBeFocused();
+  await expect(search).toHaveValue("fx");
+  await draft.fill("截图模式");
+  await expect(button(page, "覆盖")).toBeInViewport({ ratio: 1 });
+  await search.press("Escape");
+  await expect(search).toHaveValue("");
+  await expect(draft).toHaveValue("截图模式");
+  await expect(button(page, /^预览预设 /)).toHaveCount(7);
+  await expect(page.locator(".lm-preset-pop")).toBeInViewport({ ratio: 1 });
+  await search.press("Escape");
+  await expect(trigger).toBeFocused();
+});
+
 test("预设浮层可点击，新建分类对话框归还焦点并显示通知", async ({ page }) => {
   await button(page, "预设").click();
   const field = page.locator(".lm-preset-input");
@@ -233,6 +312,26 @@ test("全局搜索支持鼠标与 Ctrl K，退出后保留当前页搜索", asyn
   await expect(page.getByRole("heading", { name: "黄泉" })).toBeVisible();
 });
 
+test("快速重开时上一次关闭事件不会打断新的全局搜索", async ({ page }) => {
+  await button(page, "全局搜索 Ctrl K").click();
+  const input = page.getByRole("combobox", { name: "全局搜索" });
+  await expect(input).toBeFocused();
+  await input.evaluate(async (field) => {
+    const dialog = field.closest("dialog")!;
+    const closed = new Promise<void>((resolve) => {
+      dialog.addEventListener("close", () => resolve(), { once: true });
+    });
+    // 同一帧内等 Esc 更新对话框，再在浏览器派发原生 close 之前按 Ctrl+K。
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await Promise.resolve();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, cancelable: true }));
+    await closed;
+  });
+  await expect(input).toBeFocused();
+  await input.press("Escape");
+  await expect(button(page, "全局搜索 Ctrl K")).toBeFocused();
+});
+
 test("从菜单打开搜索时收起旧菜单，方向键和 Esc 只影响当前搜索", async ({ page }) => {
   await page.locator(".lm-cardbody").first().click({ button: "right" });
   await expect(page.getByRole("menu")).toBeVisible();
@@ -286,6 +385,37 @@ test("键盘导航按实时列数移动，末行和输入控件不越界", async
   await page.keyboard.press("ArrowDown");
   await expect(rows.first()).toBeFocused();
   await expect(rows.first()).toHaveClass(/lm-selected/);
+});
+
+test("启用项定位保留筛选和勾选，显式清除后从空结果返回同一 Mod", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 600 });
+  await button(page, /^黄泉 ·/).click();
+  const search = page.getByRole("searchbox");
+  const target = page.getByRole("listitem", { name: "Summer Skin" });
+  await page.getByRole("separator", { name: /调节详情面板宽度/ }).press("End");
+  await search.fill("Summer");
+  await button(page, "定位已启用 Mod").press("Enter");
+  await expect(target).toBeFocused();
+  await expect(search).toHaveValue("Summer");
+  await expectNoOverflow(page);
+
+  await target.locator(".lm-choose").click({ modifiers: ["Control"] });
+  await search.fill("没有匹配项");
+  const reveal = button(page, "筛选外 1 项已启用，清除筛选并定位");
+  await expect(reveal).toBeInViewport({ ratio: 1 });
+  await expectNoOverflow(page);
+  await reveal.click();
+  await expect(search).toHaveValue("");
+  await expect(target).toBeFocused();
+  await expect(target).toBeInViewport({ ratio: 1 });
+
+  await button(page, "卡片网格视图").click();
+  await button(page, "定位已启用 Mod").click();
+  await expect(target).toBeFocused();
+  await expect(target.getByRole("switch")).toBeChecked();
+  await expect(button(page, "关闭详情")).toBeHidden();
+  await expect(page.getByRole("toolbar", { name: "批量操作栏" })).toContainText("已选中 1 项");
+  await expectNoOverflow(page);
 });
 
 test("最小窗口连续多选不会打开抽屉，筛选后提示仍选中的隐藏项", async ({ page }) => {
@@ -359,7 +489,7 @@ test("最窄分栏仍可批量操作，菜单和确认弹窗逐层退出", async
   await remove.click();
   const confirm = page.getByRole("dialog", { name: "批量卸载 Mod" });
   await expect(confirm).toBeInViewport({ ratio: 1 });
-  await expect(confirm).toContainText("物理删除");
+  await expect(confirm).toContainText("回收站");
   await page.keyboard.press("Escape");
   await expect(confirm).toBeHidden();
   await expect(remove).toBeFocused();

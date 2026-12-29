@@ -9,6 +9,7 @@
     IconPower,
     IconPowerOff,
     IconFolderOpen,
+    IconFolderPlus,
     IconTag,
     IconPencil,
     IconTrash,
@@ -207,6 +208,8 @@
                   <IconPowerOff size={14} />
                 {:else if item.icon === "📂" || item.icon === "open"}
                   <IconFolderOpen size={14} />
+                {:else if item.icon === "category"}
+                  <IconFolderPlus size={14} />
                 {:else if item.icon === "🏷️" || item.icon === "tag"}
                   <IconTag size={14} />
                 {:else if item.icon === "✏️" || item.icon === "rename"}

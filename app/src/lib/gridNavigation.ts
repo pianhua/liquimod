@@ -51,3 +51,51 @@ export function cardNavigation(grid: HTMLElement, selector = ".lm-cardbody") {
   grid.addEventListener("keydown", navigate);
   return { destroy: () => grid.removeEventListener("keydown", navigate) };
 }
+
+/**
+ * 禁用提交中的开关、排序移动节点都会让 WebView 把焦点还给 body。
+ * 只恢复发起操作的控件。若当前筛选移除了它，优先使用原来的下一项，再回退到上一项。
+ */
+export function rememberModFocus(container: HTMLElement | null, id: number) {
+  const source = document.activeElement;
+  if (!container || !(source instanceof HTMLElement)) return;
+  const row = source.closest<HTMLElement>(`[data-mod-id="${id}"]`);
+  const inspector = source.closest<HTMLElement>(`[data-inspected-mod="${id}"]`);
+  const inRow = row && container.contains(row);
+  const inDetail = inspector && source.matches('[role="switch"]');
+  if (!inRow && !inDetail) return;
+
+  const neighbors = [row?.nextElementSibling, row?.previousElementSibling];
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  for (const event of ["pointerdown", "wheel", "focusin"]) {
+    window.addEventListener(event, cancel, { capture: true, passive: true, signal: controller.signal });
+  }
+
+  return (active = true) => {
+    if (controller.signal.aborted) return;
+    cancel();
+    if (!active || !container.isConnected) return;
+    if (document.activeElement !== source && document.activeElement !== document.body) return;
+
+    // 详情面板可能已经复用了同一个开关来展示另一个 Mod。
+    const changed = inspector && inspector.dataset.inspectedMod !== String(id);
+    let next: HTMLElement | null = null;
+    if (source.isConnected && !changed && !source.matches(":disabled")) {
+      next = source;
+    } else if (inspector?.isConnected) {
+      next = inspector.querySelector<HTMLElement>(".lm-caption button");
+    } else if (row?.isConnected) {
+      next = row;
+    } else {
+      const neighbor = neighbors.find((el) => el && container.contains(el));
+      next = neighbor instanceof HTMLElement ? neighbor
+        : container.querySelector<HTMLElement>("[data-mod-id], .lm-empty button");
+    }
+    if (!next) return;
+    next.focus({ preventScroll: true });
+    (next.closest<HTMLElement>("[data-mod-id]") ?? next)
+      .scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    if (next === document.activeElement && next.dataset.modId) return Number(next.dataset.modId);
+  };
+}

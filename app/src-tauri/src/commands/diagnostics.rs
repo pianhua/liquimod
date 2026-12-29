@@ -523,6 +523,7 @@ pub async fn get_diagnostics_center(
 pub async fn repair_deployment(
     state: tauri::State<'_, AppState>,
 ) -> Result<RepairDeploymentResultDto, String> {
+    drop(runtime_config(&state)?);
     ensure_game_stopped(state.inner(), "修复 Mod 部署")?;
     let _launch_guard = LaunchExclusiveGuard::acquire(state.inner(), "修复 Mod 部署")?;
     let library = std::sync::Arc::clone(&state.library);
@@ -620,7 +621,7 @@ pub async fn get_local_asset_version(
     state: tauri::State<'_, AppState>,
 ) -> Result<Option<String>, String> {
     let (game_id, asset_root) = {
-        let config = lock_mutex(&state.config, "config")?;
+        let config = runtime_config(&state)?;
         (
             config.active_game.clone(),
             config.data_root().join("GameAssets"),
@@ -637,7 +638,7 @@ pub async fn check_game_assets_update(
     _game: Option<String>,
 ) -> Result<AssetUpdateCheckResultDto, String> {
     let (game_id, asset_root) = {
-        let config = lock_mutex(&state.config, "config")?;
+        let config = runtime_config(&state)?;
         (
             config.active_game.clone(),
             config.data_root().join("GameAssets"),
@@ -667,7 +668,7 @@ pub async fn sync_game_assets(
     _game: Option<String>,
 ) -> Result<liquimod_core::assets_sync::AssetSyncResult, String> {
     let (game_id, asset_root) = {
-        let config = lock_mutex(&state.config, "config")?;
+        let config = runtime_config(&state)?;
         (
             config.active_game.clone(),
             config.data_root().join("GameAssets"),

@@ -54,15 +54,15 @@
   .themes {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: clamp(8px, 2cqw, 16px);
-    padding-block: 14px 6px;
+    gap: var(--lm-gutter);
+    padding-block: 16px 8px;
   }
   button {
     display: grid;
     gap: 0;
     min-width: 0;
     padding: 6px 6px 0;
-    border-radius: 13px;
+    border-radius: var(--lm-card-radius);
     border: 1px solid var(--lm-border);
     background: var(--lm-panel);
     grid-template-columns: 100%;
@@ -123,8 +123,16 @@
     padding: 0 7% 7%;
     gap: 6%;
     align-items: end;
-    background: url("../assets/brand/tideline.svg") center 12% / 95% auto no-repeat;
   }
+  .mini-grid::before, .mini-grid::after {
+    content: "";
+    position: absolute;
+    top: 12%;
+    height: 10%;
+    border-radius: 2px;
+  }
+  .mini-grid::before { left: 7%; width: 22%; background: var(--lm-text); }
+  .mini-grid::after { right: 7%; width: 18%; background: var(--lm-accent); }
   .mini-grid i {
     position: relative;
     overflow: hidden;

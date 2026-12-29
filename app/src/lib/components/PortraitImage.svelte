@@ -33,6 +33,7 @@
 </script>
 
 <script lang="ts">
+  import type { GameId } from "$lib/games";
   import type { Snippet } from "svelte";
   import { getCachedCharacterImage, portraitRevision, portraitUrl, resolveCharacterImage, type AssetKind } from "$lib/api";
 
@@ -44,7 +45,7 @@
     children,
   }: {
     image?: string | null;
-    game: "hsr" | "genshin";
+    game: GameId;
     kind?: AssetKind;
     eager?: boolean;
     children: Snippet;

@@ -1,5 +1,8 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { currentManagement } from "$lib/management/store.svelte";
+  import { currentLibrary } from "$lib/libraryContext";
+  import { currentTags } from "$lib/tagStore.svelte";
   import {
     api,
     type CategoryDto,
@@ -19,6 +22,7 @@
   import { pushEscHandler } from "$lib/esc";
   import {
     IconFolderOpen,
+    IconTag,
     IconTrash,
     IconPencil,
     IconPackage,
@@ -84,6 +88,10 @@
   let lightboxOpen = $state(false);
   let activeImageIndex = $state(0);
   let activeFallbackImage = $state<string | null>(null);
+  const management = currentManagement();
+  const library = currentLibrary();
+  const conflicts = $derived(mod && mod.enabled && management?.conflicts?.revision === library?.revision
+    ? management?.conflicts?.hits.get(mod.id) : undefined);
   let keys = $state<ModKeyBindingDto[]>([]);
   let loadingKeys = $state(false);
   let images = $state<ModImageDto[]>([]);
@@ -142,25 +150,28 @@
   });
   $effect(() => {
     const id = modId;
-    let active = true;
     confirming = false;
     renaming = false;
     coverRequest++;
     lightboxOpen = false;
     activeFallbackImage = null;
-    keys = [];
     images = [];
     galleryError = "";
     untrack(() => {
       noteDraft = mod?.note || "";
     });
 
-    if (id == null) {
-      loadingKeys = false;
-      loadingImages = false;
-      return;
-    }
+    if (id == null) loadingImages = false;
+    else void loadGallery(id);
+    return () => { galleryRequest++; };
+  });
 
+  $effect(() => {
+    const id = modId;
+    void management?.keyRevision;
+    let active = true;
+    keys = [];
+    if (id == null) { loadingKeys = false; return; }
     loadingKeys = true;
     api.getModKeys(id)
       .then((res) => {
@@ -173,12 +184,7 @@
         if (active) loadingKeys = false;
       });
 
-    void loadGallery(id);
-
-    return () => {
-      active = false;
-      galleryRequest++;
-    };
+    return () => { active = false; };
   });
 
   $effect(() => {
@@ -403,10 +409,12 @@
     const c = categories.find((x) => x.id === mod.category_id);
     return c ? c.name : "未分类";
   });
+  const tagStore = currentTags();
 </script>
 
 <div
   class="lm-inspector"
+  data-inspected-mod={mod?.id}
   class:lm-overlay={overlay}
   style={width ? `width: ${width}px` : undefined}
 >
@@ -477,7 +485,7 @@
           </div>
         {/if}
         <div class="flex items-center gap-2 shrink-0">
-          <small class:lm-enabled={mod.enabled}>{mod.enabled ? "已启用" : "未启用"}</small>
+          {#if !library?.resourceOnly}<small class:lm-enabled={mod.enabled}>{mod.enabled ? "已启用" : "未启用"}</small>{/if}
           <Toggle
             checked={mod.enabled}
             disabled={switchDisabled}
@@ -499,7 +507,27 @@
         </div>
       {/if}
 
-      {#if mod.variants && mod.variants.length > 0}
+      {#if tagStore}
+        {@const tags = tagStore.byMod.get(mod.id)}
+        <section class="mod-tags">
+          <h3>
+            <span>标签</span>
+            <button class="lm-plain" type="button" onclick={() => tagStore.openEdit([mod])}>
+              <IconTag size={14} />
+              {tags?.length ? "编辑标签" : "添加标签"}
+            </button>
+          </h3>
+          {#if tags?.length}
+            <div class="tag-list">
+              {#each tags as tag (tag.id)}<span>{tag.name}</span>{/each}
+            </div>
+          {:else if tagStore.error}
+            <small>无法读取标签</small>
+          {/if}
+        </section>
+      {/if}
+
+      {#if !library?.resourceOnly && mod.variants && mod.variants.length > 0}
         <section>
           <h3>
             <span>外观变体</span>
@@ -546,9 +574,19 @@
         <div class="lm-kv lm-kv-path"><span>路径</span><span title={mod.path}>{mod.path}</span></div>
       </section>
 
+      {#if conflicts?.length}
+        <section aria-label="最近一次冲突检查">
+          <h3>最近一次冲突检查</h3>
+          <p class="lm-warning">与其他已启用项重复 · {conflicts.slice(0, 3).join("、")}{conflicts.length > 3 ? " 等 " + conflicts.length + " 组" : ""}</p>
+          <small>在诊断中心复核，启停不受限制。</small>
+        </section>
+      {/if}
       <section>
         <h3>
           <span>切换按键</span>
+          {#if management && modId != null && keys.length}
+            <button type="button" class="manage-keys" onclick={() => modId != null && management.open("keys", [modId])}>按键管理</button>
+          {/if}
           <small>{loadingKeys ? "扫描中…" : keys.length > 0 ? `${keys.length} 组按键` : ""}</small>
         </h3>
         {#if keys.length > 0}
@@ -556,7 +594,9 @@
             {#each keys as k, i (`${k.section}_${k.key}_${i}`)}
               <div class="lm-kv lm-keyrow">
                 <span class="lm-keyinfo">
-                  {#if k.variable}
+                  {#if k.alias}
+                    <b>{k.alias}</b><small>{k.variable ?? k.section}</small>
+                  {:else if k.variable}
                     <b title={`控制变量：${k.variable}`}>{k.variable}</b>
                     {#if k.comment && k.comment !== k.variable}<small>{k.comment}</small>{/if}
                   {:else if k.comment}
@@ -574,7 +614,7 @@
             {/each}
           </div>
         {:else if !loadingKeys}
-          <p class="lm-hint">此 Mod 为静态外观，未配置 INI 动态切换热键。</p>
+          <p class="lm-hint">未读取到可识别的 INI 切换按键。</p>
         {/if}
       </section>
 
@@ -650,7 +690,7 @@
 
     {#if confirming}
       <footer class="lm-confirm">
-        <p>{isExternal ? "确定要断开此外部 Mod 吗？源文件不会被删除。" : "确定要彻底卸载此 Mod 吗？所有相关文件将被物理删除。"}</p>
+        <p>{isExternal ? "确定要断开此外部 Mod 吗？源文件不会被删除。" : "确定要卸载此 Mod 吗？可在「仓库管理 → 回收站」恢复。"}</p>
         <div class="flex items-center gap-2 justify-end">
           <button type="button" class="lm-outline" onclick={() => (confirming = false)}>取消</button>
           <button type="button" class="lm-solid" disabled={busy} onclick={confirmUninstall}>
@@ -670,7 +710,7 @@
         <button
           type="button"
           class="lm-plain lm-danger"
-          title={mutationLocked ? `游戏运行期间暂不支持${isExternal ? "断开连接" : "卸载"}` : (isExternal ? "断开外部连接（不删除源文件）" : "彻底删除此 Mod")}
+          title={mutationLocked ? `游戏运行期间暂不支持${isExternal ? "断开连接" : "卸载"}` : (isExternal ? "断开外部连接（不删除源文件）" : "卸载并移入回收站")}
           aria-label={`卸载 ${mod.name}`}
           disabled={mutationLocked || pending}
           onclick={() => (confirming = true)}
@@ -703,6 +743,15 @@
 {/if}
 
 <style>
+  button.manage-keys { color: var(--lm-accent); font-size: 12px; margin-left: auto; padding: 2px 4px; }
+  button.manage-keys:hover { text-decoration: underline; }
+  .mod-tags h3 { margin: -4px 0; }
+  .mod-tags button { height: 28px; padding-inline: 8px; margin-right: -8px; font-size: 12px; color: var(--lm-accent); }
+  .tag-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .tag-list span {
+    max-width: 100%; padding: 3px 8px; border-radius: 5px; background: var(--lm-hover);
+    font-size: 12px; color: var(--lm-text); overflow-wrap: anywhere;
+  }
   .lm-inspector.lm-overlay {
     max-width: 100%;
   }

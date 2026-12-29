@@ -3,7 +3,11 @@
   import type { CategoryDto, ModDto } from "$lib/api";
   import CategoryMenu from "./CategoryMenu.svelte";
   import ModPreview from "./ModPreview.svelte";
-  import { IconFolderOpen, IconPencil, IconTrash } from "$lib/components/icons";
+  import TagLine from "./TagLine.svelte";
+  import { currentTags } from "$lib/tagStore.svelte";
+  import { IconFolderOpen, IconPencil, IconTag, IconTrash } from "$lib/components/icons";
+
+  const tagStore = currentTags();
 
   let {
     mod,
@@ -96,6 +100,7 @@
 <div
   role="listitem"
   tabindex="0"
+  data-mod-id={mod.id}
   aria-label={mod.name}
   class="lm-modrow lm-modcard"
   onkeydown={onCardKeydown}
@@ -111,7 +116,7 @@
     <div class="lm-modcard-confirm">
       <p>
         {isExternal ? "确认断开" : "确认卸载"} <b>{mod.name}</b>？<br />
-        {isExternal ? "仅移除 LiquiMod 索引与部署，源文件不会被删除" : "文件将被删除"}
+        {isExternal ? "仅移除 LiquiMod 索引与部署，源文件不会被删除" : "文件将移入回收站"}
       </p>
       <div class="lm-modcard-confirm-actions">
         <button type="button" class="lm-outline" onclick={() => (confirming = false)}>取消</button>
@@ -159,6 +164,16 @@
             <span class="lm-badge lm-warning" title="外部源目录当前不可访问">离线</span>
           {/if}
           <span class="lm-badge">{catLabel}</span>
+          {#if tagStore}
+            <button type="button" class="tags" aria-label={"编辑标签 " + mod.name}
+              title="编辑标签" onclick={() => tagStore.openEdit([mod])}>
+              {#if tagStore.byMod.has(mod.id)}
+                <TagLine id={mod.id} compact />
+              {:else}
+                <IconTag size={13} /> 标签
+              {/if}
+            </button>
+          {/if}
         </div>
       {/if}
     </div>
@@ -236,7 +251,7 @@
   .lm-modcard:hover {
     box-shadow: 0 0 0 1px var(--lm-border), 0 4px 16px #0001;
   }
-  .lm-modcard:focus-visible {
+  .lm-modcard:focus {
     outline: 2px solid var(--lm-accent);
     outline-offset: -2px;
   }
@@ -274,6 +289,9 @@
     right: 13px;
     bottom: 20px;
   }
+  .lm-modcard-foot .lm-badge { max-width: 52%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tags { min-width: 0; height: 24px; font-size: 12px; padding: 0 4px; border-radius: 4px; color: var(--lm-sub); }
+  .tags:hover { background: var(--lm-hover); color: var(--lm-accent); }
   .lm-card-actions {
     position: absolute;
     top: 8px;

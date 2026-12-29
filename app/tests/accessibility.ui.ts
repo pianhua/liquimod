@@ -1,29 +1,10 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { audit } from "./audit";
 import axe from "axe-core";
 
 test.afterEach(async ({ page }) => {
   expect(await page.pageErrors()).toEqual([]);
 });
-
-async function audit(page: Page, view: string) {
-  await page.mouse.move(0, 0);
-  const issues = await page.evaluate(async () => {
-    await document.fonts.ready;
-    const runtime = (window as Window & { axe?: typeof axe }).axe;
-    if (!runtime) throw new Error("未加载无障碍检查脚本");
-    const result = await runtime.run(document, {
-      runOnly: {
-        type: "tag",
-        values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"],
-      },
-    });
-    return result.violations.map(({ id, nodes }) => ({
-      id,
-      elements: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })),
-    }));
-  });
-  expect.soft(issues, view).toEqual([]);
-}
 
 for (const theme of ["light", "dark"] as const) {
   test(`自动无障碍检查 · ${theme}`, async ({ page }) => {
@@ -37,12 +18,25 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     await page.addScriptTag({ content: axe.source });
     await audit(page, "角色库");
+    await button("预设").click();
+    await expect(button("预览预设 截图模式")).toBeVisible();
+    await audit(page, "预设菜单");
+    await button("预览预设 截图模式").click();
+    await expect(button("将启用 2")).toBeVisible();
+    await audit(page, "预设差异");
+    await button("返回预设").click();
+    await expect(button("预览预设 截图模式")).toBeFocused();
+    await page.keyboard.press("Escape");
     await button("紧凑视图").click();
     await audit(page, "紧凑视图");
     await firstCard.click();
     const preview = button("预览 preview.png");
     await expect(preview).toBeVisible();
     await audit(page, "Mod 详情");
+    await button("未启用").click();
+    await audit(page, "筛选外的启用项");
+    await button("筛选外 1 项已启用，清除筛选并定位").click();
+    await audit(page, "定位已启用 Mod");
     const list = page.getByRole("region", { name: "Mod 列表" });
     await list.press("Control+a");
     const bar = page.getByRole("toolbar", { name: "批量操作栏" });

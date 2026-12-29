@@ -65,7 +65,6 @@
 
 <style>
   .lm-art {
-    --tint: color-mix(in srgb, var(--lm-tone) 15%, var(--lm-inset));
     position: relative;
     display: flex;
     flex-direction: column;
@@ -77,8 +76,9 @@
     gap: 8px;
     color: var(--lm-sub);
     font-size: 12px;
-    background: radial-gradient(ellipse at 54% 65%, var(--tint), var(--lm-inset));
+    background: var(--lm-inset);
   }
+  .lm-noart { background: color-mix(in srgb, var(--lm-tone) 9%, var(--lm-inset)); }
   .lm-art img {
     display: block;
     width: 100%;
@@ -86,41 +86,20 @@
     min-height: 0;
     object-fit: contain;
   }
-  .lm-noart {
-    background:
-      radial-gradient(ellipse at 50% 100%, var(--lm-sea-glow), transparent 72%),
-      linear-gradient(120deg, var(--tint), var(--lm-inset));
-  }
-  .lm-noart:not(.lm-art-small)::before {
-    content: "";
-    position: absolute;
-    inset: -20% -10%;
-    background: url("../assets/brand/tideline.svg") center 72% / auto 60% no-repeat;
-    opacity: .28;
-  }
   .lm-art-symbol {
-    position: relative;
     display: grid;
     place-items: center;
-    height: 44px;
-    width: 44px;
-    background: color-mix(in srgb, var(--lm-panel) 75%, transparent);
-    color: var(--lm-accent);
-    border: 1px solid var(--lm-border);
-    border-radius: 14px;
-    box-shadow: var(--lm-card-shadow);
+    color: var(--lm-sub);
   }
-  .lm-art-symbol :global(svg) { width: 23px; height: 23px; }
-  .lm-art-label { position: relative; }
+  .lm-art-symbol :global(svg) { width: 24px; height: 24px; }
   .lm-art-small {
-    width: 58px;
+    width: 56px;
     flex: none;
     aspect-ratio: 1;
-    border-radius: 11px;
+    border-radius: var(--lm-r);
   }
-  .lm-art-small .lm-art-symbol { background: none; border: 0; box-shadow: none; }
   .lm-art-small .lm-art-label { display: none; }
-  .lm-info-noart, .lm-zoom { margin-bottom: 16px; border-radius: 12px; }
+  .lm-info-noart, .lm-zoom { margin-bottom: 16px; border-radius: var(--lm-r); }
   .lm-info-noart { aspect-ratio: 2.55; min-height: 88px; }
   .lm-zoom { display: block; position: relative; width: 100%; overflow: hidden; cursor: zoom-in; }
   .lm-zoom > svg {

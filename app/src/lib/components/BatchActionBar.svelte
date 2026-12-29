@@ -1,9 +1,12 @@
 <script lang="ts">
+  import { currentLibrary } from "$lib/libraryContext";
+  const library = currentLibrary();
   import type { CategoryDto } from "$lib/api";
   import {
     IconPower,
     IconPowerOff,
     IconTag,
+    IconFolderPlus,
     IconUser,
     IconTrash,
     IconClose,
@@ -23,6 +26,7 @@
     entityLabel = "角色",
     onEnableAll,
     onDisableAll,
+    onEditTags,
     onMoveCategory,
     onReassignCharacter,
     onRequestUninstall,
@@ -39,6 +43,7 @@
     entityLabel?: string;
     onEnableAll: () => void;
     onDisableAll: () => void;
+    onEditTags?: () => void;
     onMoveCategory: (categoryId: number | null) => void;
     onReassignCharacter: () => void;
     /** 所有入口共用父级确认弹窗，工具栏不直接执行卸载。 */
@@ -81,28 +86,42 @@
       </span>
       <span class="lm-batch-sep" aria-hidden="true"></span>
 
-      <button
-        type="button"
-        class="lm-plain lm-enabled"
-        aria-label="启用"
-        title={enableReason || enableHint}
-        disabled={!!enableReason}
-        onclick={onEnableAll}
-      >
-        <IconPower size={16} />
-        <span>启用</span>
-      </button>
-      <button
-        type="button"
-        class="lm-plain"
-        aria-label="禁用"
-        title={disableReason || "禁用所有选中的 Mod"}
-        disabled={!!disableReason}
-        onclick={onDisableAll}
-      >
-        <IconPowerOff size={16} />
-        <span>禁用</span>
-      </button>
+      {#if !library?.resourceOnly}
+        <button
+          type="button"
+          class="lm-plain lm-enabled"
+          aria-label="启用"
+          title={enableReason || enableHint}
+          disabled={!!enableReason}
+          onclick={onEnableAll}
+        >
+          <IconPower size={16} />
+          <span>启用</span>
+        </button>
+        <button
+          type="button"
+          class="lm-plain"
+          aria-label="禁用"
+          title={disableReason || "禁用所有选中的 Mod"}
+          disabled={!!disableReason}
+          onclick={onDisableAll}
+        >
+          <IconPowerOff size={16} />
+          <span>禁用</span>
+        </button>
+      {/if}
+      {#if onEditTags}
+        <button
+          type="button"
+          class="lm-plain"
+          aria-label="批量编辑标签"
+          title="批量编辑标签"
+          onclick={onEditTags}
+        >
+          <IconTag size={16} />
+          <span>标签</span>
+        </button>
+      {/if}
       <button
         type="button"
         class="lm-plain"
@@ -113,7 +132,7 @@
         aria-expanded={showCategoryMenu}
         onclick={() => (showCategoryMenu = !showCategoryMenu)}
       >
-        <IconTag size={16} />
+        <IconFolderPlus size={16} />
         <span>分类</span>
       </button>
       <button
@@ -165,7 +184,7 @@
   /* 由列表实际宽度决定密度，给最后一行和详情面板留出完整的点击区域。 */
   .lm-batch-wrap {
     flex: none;
-    margin: 6px 12px 14px;
+    margin: 8px 12px 16px;
     container-type: inline-size;
     display: flex;
     justify-content: center;
@@ -176,11 +195,11 @@
     align-items: center;
     justify-content: center;
     gap: 2px;
-    padding: 5px;
+    padding: 4px;
     max-width: 100%;
     background: var(--lm-raise);
     border: 1px solid var(--lm-border);
-    border-radius: 15px;
+    border-radius: var(--lm-card-radius);
     box-shadow: var(--lm-shadow);
     white-space: nowrap;
   }
@@ -199,7 +218,7 @@
   }
   .lm-batch-count small { display: block; color: var(--lm-sub); font-size: 11px; }
   .lm-batch .lm-plain { padding: 0 8px; }
-  @container (max-width: 550px) {
+  @container (max-width: 618px) {
     .lm-batch .lm-plain { width: 34px; padding: 0; }
     .lm-plain span { display: none; }
   }

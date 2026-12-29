@@ -2,6 +2,9 @@
   import { fmtSize } from "$lib/modFormat";
   import type { CategoryDto, CharacterSummary, ModDto } from "$lib/api";
   import ModPreview from "./ModPreview.svelte";
+  import TagLine from "./TagLine.svelte";
+  import { currentTags } from "$lib/tagStore.svelte";
+  const tagStore = currentTags();
   import Toggle from "./Toggle.svelte";
   import { IconStar } from "$lib/components/icons";
 
@@ -124,8 +127,12 @@
           </small>
         {/if}
       </div>
-      <small>
-        {fmtSize(mod.size_bytes)} · {mod.file_count < 0 ? "—" : mod.file_count} 个文件
+      <small class="card-meta">
+        {#if tagStore?.byMod.has(mod.id)}
+          <span>{fmtSize(mod.size_bytes)} · </span><TagLine id={mod.id} compact />
+        {:else}
+          {fmtSize(mod.size_bytes)} · {mod.file_count < 0 ? "—" : mod.file_count} 个文件
+        {/if}
       </small>
     </div>
   </button>
@@ -175,6 +182,7 @@
 </div>
 
 <style>
+  .lm-rowtext > .card-meta { display: flex; align-items: center; gap: 6px; }
   .lm-card-switch {
     display: inline-flex;
   }
@@ -184,12 +192,12 @@
   }
   .lm-cardcheck {
     position: absolute;
-    top: 9px;
-    right: 42px;
+    top: 8px;
+    right: 44px;
     z-index: 2;
-    width: 26px;
-    height: 26px;
-    border-radius: 6px;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--lm-r);
     display: inline-flex;
     align-items: center;
     justify-content: center;

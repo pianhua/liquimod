@@ -1,4 +1,4 @@
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ModStorageKind {
     Managed,
     External,
@@ -21,7 +21,7 @@ impl ModStorageKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ModEntry {
     pub id: i64,
     pub character: String,
@@ -55,6 +55,23 @@ pub struct Preset {
     pub id: i64,
     pub name: String,
     pub created_at: i64,
+}
+
+/// 预览只提供辨认条目所需的信息，不暴露路径或可用于执行部署的 ID。
+#[derive(Debug, PartialEq, serde::Serialize)]
+pub struct PresetMod {
+    pub name: String,
+    pub character: String,
+    pub category: Option<String>,
+}
+
+#[derive(Debug, Default, PartialEq, serde::Serialize)]
+pub struct PresetPreview {
+    pub enable: Vec<PresetMod>,
+    pub disable: Vec<PresetMod>,
+    /// 清单中已启用的条目。不含清单外保持禁用的 Mod。
+    pub unchanged: Vec<PresetMod>,
+    pub missing: i64,
 }
 
 #[derive(Debug, Clone, PartialEq)]

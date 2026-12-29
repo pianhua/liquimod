@@ -1,5 +1,11 @@
+pub mod groups;
+pub mod keys;
+pub mod plans;
+pub(crate) mod recycle;
+pub mod tags;
+
 use crate::error::{LiquiModError, Result};
-use crate::models::{Category, ModEntry, ModStorageKind, Preset};
+use crate::models::{Category, ModEntry, ModStorageKind, Preset, PresetMod, PresetPreview};
 use rusqlite::Connection;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -121,6 +127,10 @@ impl Database {
                PRIMARY KEY (preset_id, mod_id)
              );
              CREATE INDEX IF NOT EXISTS preset_entries_by_mod ON preset_entries(mod_id);
+             CREATE TABLE IF NOT EXISTS preset_notes (
+               preset_id INTEGER PRIMARY KEY REFERENCES presets(id) ON DELETE CASCADE,
+               note TEXT NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS categories (
                id INTEGER PRIMARY KEY,
                name TEXT NOT NULL UNIQUE,
@@ -149,10 +159,24 @@ impl Database {
         }
         conn.execute_batch(
             "PRAGMA foreign_keys = ON;
+             CREATE TABLE IF NOT EXISTS tags (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               name TEXT NOT NULL,
+               name_key TEXT NOT NULL UNIQUE
+             );
+             CREATE TABLE IF NOT EXISTS mod_tags (
+               mod_id INTEGER NOT NULL REFERENCES mods(id) ON DELETE CASCADE,
+               tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+               PRIMARY KEY (mod_id, tag_id)
+             ) WITHOUT ROWID;
+             CREATE INDEX IF NOT EXISTS mod_tags_by_tag ON mod_tags(tag_id, mod_id);
              CREATE INDEX IF NOT EXISTS mods_external_source ON mods(source_path)
              WHERE storage_kind = 'external';",
         )?;
         let db = Self { conn };
+        groups::init(&db.conn)?;
+        keys::init(&db.conn)?;
+        recycle::init(&db.conn)?;
         db.ensure_default_categories_for(categories)?;
         Ok(db)
     }
@@ -178,13 +202,14 @@ impl Database {
         source_path: Option<&str>,
     ) -> Result<i64> {
         // SQLite 默认会复用已删除的最大 rowid。由下一候选编号开始，只跳过
-        // 预设仍引用的连续编号，避免旧快照中孤立的大编号耗尽可用范围。
+        // 预设或回收站仍引用的连续编号，避免旧快照中孤立的大编号耗尽可用范围。
         let mut stmt = self.conn.prepare_cached(
             "WITH RECURSIVE candidate(id) AS (
                SELECT COALESCE(MAX(id), 0) + 1 FROM mods
                UNION ALL
                SELECT id + 1 FROM candidate
                WHERE EXISTS (SELECT 1 FROM preset_entries WHERE mod_id = candidate.id)
+                  OR EXISTS (SELECT 1 FROM recycle_bin WHERE mod_id = candidate.id)
              )
              INSERT INTO mods (id, character, name, rel_path, installed_at, storage_kind, source_path)
              VALUES (
@@ -263,6 +288,15 @@ impl Database {
         }
         self.insert_external_mod(character, name, source_path)
             .map(|id| (id, true))
+    }
+
+    /// 只读取外部路径，避免批量核对来源时逐项装载整个 Mod 列表或访问离线磁盘。
+    pub fn external_paths(&self) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT source_path FROM mods WHERE storage_kind = 'external' AND source_path IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn external_path_taken(&self, source_path: &str) -> Result<bool> {
@@ -561,6 +595,60 @@ impl Database {
             .prepare("SELECT mod_id FROM preset_entries WHERE preset_id = ?1 ORDER BY mod_id")?;
         let rows = stmt.query_map(rusqlite::params![preset_id], |r| r.get(0))?;
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    /// 在同一 SQLite 读快照内比较整个仓库。空清单有效，已删除或被复用的预设不能当作空清单。
+    pub fn preview_preset(&self, preset_id: i64, name: &str) -> Result<PresetPreview> {
+        let tx = self.conn.unchecked_transaction()?;
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM presets WHERE id = ?1 AND name = ?2)",
+            rusqlite::params![preset_id, name],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            return Err(LiquiModError::InvalidName(
+                "预设已删除或已变更，请重新打开预设列表".into(),
+            ));
+        }
+        let missing = tx.query_row(
+            "SELECT COUNT(*) FROM preset_entries e
+             WHERE e.preset_id = ?1 AND NOT EXISTS (SELECT 1 FROM mods m WHERE m.id = e.mod_id)",
+            [preset_id],
+            |row| row.get(0),
+        )?;
+        let mut preview = PresetPreview {
+            missing,
+            ..Default::default()
+        };
+        {
+            let mut stmt = tx.prepare(
+                "SELECT m.name, m.character, c.name, m.enabled, e.mod_id IS NOT NULL
+                 FROM mods m
+                 LEFT JOIN preset_entries e ON e.preset_id = ?1 AND e.mod_id = m.id
+                 LEFT JOIN categories c ON c.id = m.category_id
+                 WHERE m.enabled != 0 OR e.mod_id IS NOT NULL
+                 ORDER BY m.character, m.name, m.id",
+            )?;
+            let mut rows = stmt.query([preset_id])?;
+            while let Some(row) = rows.next()? {
+                let entry = PresetMod {
+                    name: row.get(0)?,
+                    character: row.get(1)?,
+                    category: row.get(2)?,
+                };
+                let enabled: bool = row.get(3)?;
+                let wanted: bool = row.get(4)?;
+                if !wanted {
+                    preview.disable.push(entry);
+                } else if enabled {
+                    preview.unchanged.push(entry);
+                } else {
+                    preview.enable.push(entry);
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(preview)
     }
 
     pub fn delete_preset(&self, preset_id: i64) -> Result<()> {
@@ -937,6 +1025,56 @@ mod tests {
             ModStorageKind::External
         );
         db.verify_integrity().unwrap();
+    }
+
+    #[test]
+    fn preset_preview_is_read_only_across_categories_and_missing_sources() {
+        let db = Database::open_in_memory().unwrap();
+        let keep = db.upsert_mod("Asta", "same", "mods/Asta/same").unwrap();
+        let disable = db.upsert_mod("Kafka", "same", "mods/Kafka/same").unwrap();
+        let enable = db
+            .upsert_external_mod("Kafka", "fx", "Z:/offline/fx")
+            .unwrap();
+        let removed = db.upsert_mod("Asta", "old", "mods/Asta/old").unwrap();
+        db.upsert_mod("Asta", "ignored", "mods/Asta/ignored")
+            .unwrap();
+        let category = db.create_category("特效").unwrap();
+        db.set_mod_category(enable, Some(category)).unwrap();
+        db.set_enabled(keep, true).unwrap();
+        db.set_enabled(disable, true).unwrap();
+        let preset = db
+            .save_preset("拍摄", &[enable, keep, removed, i64::MAX])
+            .unwrap();
+        db.remove_mod(removed).unwrap();
+        db.conn.pragma_update(None, "query_only", true).unwrap();
+        let preview = db.preview_preset(preset, "拍摄").unwrap();
+        assert_eq!(preview.missing, 2);
+        assert_eq!(preview.unchanged.len(), 1);
+        assert_eq!(preview.unchanged[0].character, "Asta");
+        assert_eq!(preview.disable.len(), 1);
+        assert_eq!(preview.disable[0].character, "Kafka");
+        assert_eq!(preview.enable.len(), 1);
+        assert_eq!(preview.enable[0].name, "fx");
+        assert_eq!(preview.enable[0].category.as_deref(), Some("特效"));
+    }
+
+    #[test]
+    fn preset_preview_distinguishes_empty_overwritten_and_stale_presets() {
+        let db = Database::open_in_memory().unwrap();
+        let id = db.upsert_mod("Asta", "x", "mods/Asta/x").unwrap();
+        db.set_enabled(id, true).unwrap();
+        let preset = db.save_preset("日常", &[]).unwrap();
+        let empty = db.preview_preset(preset, "日常").unwrap();
+        assert_eq!(empty.disable.len(), 1);
+        assert!(empty.enable.is_empty() && empty.unchanged.is_empty());
+        db.save_preset("日常", &[id]).unwrap();
+        let updated = db.preview_preset(preset, "日常").unwrap();
+        assert_eq!(updated.unchanged.len(), 1);
+        assert!(updated.disable.is_empty());
+        db.delete_preset(preset).unwrap();
+        assert!(db.preview_preset(preset, "日常").is_err());
+        let other = db.save_preset("夜景", &[]).unwrap();
+        assert!(db.preview_preset(other, "日常").is_err());
     }
 
     #[test]

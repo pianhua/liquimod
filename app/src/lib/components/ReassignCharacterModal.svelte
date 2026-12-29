@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { GameId } from "$lib/games";
   import { onMount } from "svelte";
   import PortraitImage from "./PortraitImage.svelte";
   import { toast, toastError } from "$lib/toast.svelte";
@@ -38,7 +39,7 @@
     mods?: ModDto[];
     currentCharacter: string;
     characters: CharacterSummary[];
-    game?: "hsr" | "genshin";
+    game?: GameId;
     assetKind?: AssetKind;
     entityLabel?: string;
     onClose: () => void;
