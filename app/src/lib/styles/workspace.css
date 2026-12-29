@@ -9,7 +9,10 @@
 }
 .lm-split { overflow: clip; }
 .lm-collection { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.lm-collection .lm-filters, .lm-inspector > .lm-caption { height: 48px; }
+.lm-collection .lm-filters, .lm-inspector > .lm-caption {
+  --lm-caption-height: 48px;
+  height: var(--lm-caption-height);
+}
 .lm-mod-filters { container: mod-filters / inline-size; justify-content: flex-start; gap: 8px; }
 .lm-mod-filters .lm-elements:has(+ .lm-filter-trigger)::after {
   content: ""; flex: none; height: 16px; width: 1px; margin-left: 4px; background: var(--lm-border);
@@ -153,10 +156,10 @@
 }
 .lm-inspector > .lm-caption {
   flex: none;
-  padding-inline: var(--lm-inspector-edge) calc(var(--lm-inspector-edge) + 8px - var(--lm-control-height) / 2);
+  padding-inline: var(--lm-inspector-edge) calc((var(--lm-caption-height) - var(--lm-control-height)) / 2);
 }
 .lm-inspector h2 { font-size: 16px; }
-.lm-inspector > .lm-caption .lm-icon { border-radius: 50%; color: var(--lm-sub); }
+.lm-inspector > .lm-caption .lm-icon { color: var(--lm-sub); }
 .lm-shade { position: absolute; inset: 0; width: 100%; background: var(--lm-veil); z-index: 4; }
 .lm-overlay {
   position: absolute;

@@ -32,21 +32,26 @@
 .lm-option svg { width: 16px; }
 .lm-option.lm-chosen svg:last-child { margin-left: auto; color: var(--lm-accent); }
 .lm-dialog {
+  /* 共用标题行的边距和按钮尺寸，标题再长也不改变右上角的位置。 */
+  --lm-dialog-edge: min(var(--lm-edge), 24px);
+  --lm-dialog-action: 32px;
   width: min(416px, 94vw);
-  padding: 22px 24px;
+  padding: var(--lm-dialog-edge);
   border-radius: var(--lm-sheet-radius);
   margin: auto;
   background: var(--lm-panel);
   overflow-wrap: anywhere;
 }
+@media (max-height: 740px) {
+  .lm-dialog { --lm-dialog-edge: 20px; }
+}
 .lm-dialog:has(.lm-art) { width: min(540px, 95vw); }
 .lm-dialog[open] { animation: lm-present .2s var(--lm-ease); }
 .lm-dialog::backdrop { background: var(--lm-veil); backdrop-filter: var(--lm-backdrop-filter); }
-.lm-dialog header { margin-bottom: 18px; }
+.lm-dialog header { margin-bottom: 16px; }
 .lm-dialog header .lm-icon {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
+  width: var(--lm-dialog-action);
+  height: var(--lm-dialog-action);
   background: var(--lm-tint);
   color: var(--lm-sub);
 }

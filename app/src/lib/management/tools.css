@@ -15,13 +15,13 @@
   margin: 8px 0 8px 8px;
   border-radius: calc(var(--lm-sheet-radius) - 7px);
   background: var(--lm-sidebar);
-  padding: 10px 8px 12px;
+  padding: calc(var(--lm-dialog-edge) - 8px) 8px 12px;
   display: flex;
   flex-direction: column;
   gap: 4px;
   overflow-y: auto;
 }
-.lm-management h2 { line-height: 36px; font-size: 18px; color: var(--lm-ink); }
+.lm-management h2 { line-height: var(--lm-dialog-action); font-size: 18px; color: var(--lm-ink); }
 .lm-management nav h2 { padding: 0 10px; margin-bottom: 12px; font-size: 16px; }
 .lm-management nav .lm-plain { min-height: 36px; justify-content: flex-start; padding-inline: 10px; gap: 10px; }
 .lm-management nav .lm-plain svg { color: var(--lm-accent); }
@@ -32,14 +32,13 @@
   font-weight: 600;
 }
 .lm-management nav small { margin-top: auto; padding: 16px 10px 2px; font-size: 12px; }
-.lm-management .mg-body { min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 18px 24px 20px; }
-.lm-management .mg-body > header { height: 36px; margin: 0; }
+.lm-management .mg-body { min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: var(--lm-dialog-edge) var(--lm-dialog-edge) 20px; }
+.lm-management .mg-body > header { flex: none; margin: 0; }
 .lm-management .mg-hint { margin-top: -10px; line-height: 20px; margin-bottom: 3px; }
 .lm-management .mg-toolbar, .lm-management .mg-actions, .lm-management .mg-foot { display: flex; align-items: center; gap: 8px; }
 .lm-management .mg-toolbar { gap: 12px; }
 .lm-management .mg-toolbar > .lm-primary, .lm-management .mg-foot > button { border-radius: var(--lm-pill); padding-inline: 16px; }
 .lm-management .mg-toolbar > .lm-field { margin: 0; flex: 1 1 0; min-width: 0; height: var(--lm-control-height); padding-inline: 12px; }
-.lm-management .mg-toolbar > .lm-icon { border-radius: 50%; }
 .lm-management .mg-toolbar > small { font-size: 12px; white-space: nowrap; }
 .lm-management .mg-actions { gap: 6px; }
 .lm-management .mg-actions button { height: 32px; }
@@ -67,5 +66,4 @@
 .lm-management .mg-confirm .lm-field { width: 100%; }
 @media (max-width: 960px) {
   .lm-management[open] { grid-template-columns: 148px 1fr; }
-  .lm-management .mg-body { padding-inline: 18px; }
 }

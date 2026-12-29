@@ -174,16 +174,17 @@
 
 <style>
   .lm-preset-dialog {
+    --mark-size: 42px;
     width: min(584px, 94vw);
     max-height: 92vh;
-    padding: 22px 24px 18px;
+    padding-top: calc(var(--lm-dialog-edge) - (var(--mark-size) - var(--lm-dialog-action)) / 2);
   }
   header { display: flex; align-items: center; gap: 12px; }
   .lm-preset-mark {
     display: grid;
     place-items: center;
-    width: 42px;
-    height: 42px;
+    width: var(--mark-size);
+    height: var(--mark-size);
     flex: none;
     color: var(--lm-accent);
     background: var(--lm-selected);
@@ -191,6 +192,7 @@
   }
   .lm-preset-mark :global(svg) { width: 21px; height: 21px; }
   .lm-preview-title { flex: 1; min-width: 0; }
+  .lm-preview-title small { display: block; line-height: 18px; }
   .lm-preview-title small, .lm-preset-dialog footer small { font-size: 12px; }
   .lm-preview-title h2, .lm-impact-name, li small {
     min-width: 0;

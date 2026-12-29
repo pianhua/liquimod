@@ -184,29 +184,21 @@
   aria-labelledby="reassign-modal-title"
   oncancel={(event) => { event.preventDefault(); onClose(); }}
 >
-  <header>
-    <div class="min-w-0">
+  <div class="reassign-intro">
+    <header>
       <h2 id="reassign-modal-title">重新分配{entityLabel}</h2>
+      <button type="button" class="lm-icon" onclick={onClose} title="关闭 (Esc)" aria-label="关闭">
+        <IconClose />
+      </button>
+    </header>
+    <p class="reassign-desc">
       {#if isBatch}
-        <p class="reassign-desc">
-          将批量迁移 {batchCount} 项（主对象「{mod.name}」）从当前{entityLabel}【{currentCharacter}】迁移至新{entityLabel}
-        </p>
+        将批量迁移 {batchCount} 项（主对象「{mod.name}」）从当前{entityLabel}【{currentCharacter}】迁移至新{entityLabel}
       {:else}
-        <p class="reassign-desc">
-          将「{mod.name}」从当前{entityLabel}【{currentCharacter}】迁移至新{entityLabel}
-        </p>
+        将「{mod.name}」从当前{entityLabel}【{currentCharacter}】迁移至新{entityLabel}
       {/if}
-    </div>
-    <button
-      type="button"
-      class="lm-icon"
-      onclick={onClose}
-      title="关闭 (Esc)"
-      aria-label="关闭"
-    >
-      <IconClose size={14} />
-    </button>
-  </header>
+    </p>
+  </div>
 
   <div class="reassign-search">
     <IconSearch class="reassign-searchicon" size={15} />
@@ -316,10 +308,8 @@
     gap: 14px;
     overflow: hidden;
   }
-  .reassign-panel header {
-    flex: none;
-    margin-bottom: 0;
-  }
+  .reassign-intro { flex: none; }
+  .reassign-panel header { margin-bottom: 0; }
   .reassign-desc {
     margin-top: 4px;
     font-size: 12px;

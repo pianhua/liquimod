@@ -40,13 +40,17 @@
   function place() {
     if (!el || !anchor) return;
     const r = anchor.getBoundingClientRect();
-    const above = r.top - 14;
-    const below = window.innerHeight - r.bottom - 14;
+    // 标题区可能有多行名称和数量，按整行确定纵向边界，横向仍贴齐触发按钮。
+    const row = anchor.closest(".lm-actions")?.getBoundingClientRect();
+    const start = row?.top ?? r.top - 6;
+    const end = row?.bottom ?? r.bottom + 6;
+    const above = start - 8;
+    const below = window.innerHeight - end - 8;
     el.style.maxHeight = `min(70vh, ${Math.max(above, below)}px)`;
     const w = el.offsetWidth;
     const h = el.offsetHeight;
     const left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8));
-    const top = Math.max(8, h <= below ? r.bottom + 6 : r.top - h - 6);
+    const top = Math.max(8, h <= below ? end : start - h);
     pos = { left, top };
     ready = true;
   }
