@@ -81,7 +81,7 @@
     };
   });
 
-  function watchImage(node: HTMLImageElement) {
+  function watchImage(node: HTMLElement) {
     if (eager || nearby) return;
     return observe(node, () => (nearby = true));
   }
@@ -98,6 +98,13 @@
   {#key source}
     <img use:watchImage src={source} alt="" draggable="false" decoding="async" loading={eager ? "eager" : "lazy"} onerror={handleError} />
   {/key}
+{:else if image && !builtIn && !eager && !nearby}
+  <!-- 仅有本地图鉴的游戏没有可观察的静态图片，先用占位内容触发可见范围检测。 -->
+  <span class="portrait-placeholder" use:watchImage>{@render children()}</span>
 {:else}
   {@render children()}
 {/if}
+
+<style>
+  .portrait-placeholder { display: grid; place-items: center; width: 100%; height: 100%; }
+</style>
