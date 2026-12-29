@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ToolEmpty from "./ToolEmpty.svelte";
   import { onDestroy } from "svelte";
   import { api, type LibraryIdentity, type TidyReport } from "$lib/api";
   import type { ManagementStore } from "./store.svelte";
@@ -96,7 +97,8 @@
 {/if}
 <div class="mg-scroll">
   {#if !report}
-    <p class="mg-empty">{pending ? "正在检查托管目录，关闭窗口不会移动文件" : "点击「分析仓库」查看疑似错放的 Mod 和散落文件"}</p>
+    {#if pending}<p class="mg-empty" role="status">正在检查托管目录，关闭窗口不会移动文件</p>
+    {:else}<ToolEmpty section="tidy" title="检查角色归属" hint="点击「分析仓库」查看疑似错放的 Mod 和散落文件" />{/if}
   {:else if notices}
     {#each report.notices as item}
       <div class="mg-row notice">
@@ -144,7 +146,6 @@
   .mg-toolbar > button { margin-left: auto; }
   .row { display: grid; grid-template-columns: 16px 1fr 20% 20%; align-items: center; gap: 6px 12px; }
   .mg-head span:first-child { grid-column: 2; }
-  .row input { accent-color: var(--lm-accent); width: 15px; height: 15px; }
   .row .mg-warn { grid-column: 2 / -1; }
   .notice { display: grid; grid-template-columns: 1fr 42%; gap: 16px; }
 </style>

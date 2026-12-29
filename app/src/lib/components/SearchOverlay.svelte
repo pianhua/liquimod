@@ -354,12 +354,11 @@
       {/if}
     </div>
     <footer class="lm-cmdk-foot">
-      <div class="lm-cmdk-scopes" role="group" aria-label="搜索范围">
+      <div class="lm-cmdk-scopes lm-segment" role="group" aria-label="搜索范围">
         {#each scopes as s (s.id)}
           <button
             type="button"
             class="lm-cmdk-scope"
-            class:lm-chosen={scope === s.id}
             aria-pressed={scope === s.id}
             onclick={() => {
               scope = s.id;
@@ -386,17 +385,18 @@
     max-width: none;
     margin: auto;
     padding: 0;
-    border: 1px solid var(--lm-border);
-    border-radius: 14px;
-    background: var(--lm-raise);
+    border: 1px solid var(--lm-line);
+    border-radius: var(--lm-sheet-radius);
+    background: var(--lm-floating);
+    backdrop-filter: var(--lm-glass-filter);
     color: var(--lm-ink);
     box-shadow: var(--lm-shadow);
     overflow: hidden;
-    font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    font: inherit;
   }
   .lm-cmdk::backdrop {
     background: var(--lm-veil);
-    backdrop-filter: blur(4px);
+    backdrop-filter: var(--lm-backdrop-filter);
   }
   .lm-cmdk-box {
     display: flex;
@@ -409,13 +409,13 @@
     align-items: center;
     gap: 10px;
     flex: none;
-    padding: 14px 16px;
+    padding: 16px 20px;
     border-bottom: 1px solid var(--lm-line);
     color: var(--lm-sub);
   }
   .lm-cmdk-head :global(svg) {
-    width: 17px;
-    height: 17px;
+    width: 21px;
+    height: 21px;
     color: var(--lm-sub);
   }
   .lm-cmdk-head input {
@@ -428,7 +428,8 @@
     background: transparent;
     color: var(--lm-ink);
     font: inherit;
-    font-size: 15px;
+    font-size: 18px;
+    caret-color: var(--lm-accent);
   }
   .lm-cmdk-head input::placeholder {
     color: var(--lm-quiet);
@@ -438,8 +439,9 @@
     white-space: nowrap;
     color: var(--lm-sub);
     border: 1px solid var(--lm-line);
-    border-radius: 4px;
-    padding: 0 5px;
+    border-radius: 6px;
+    padding: 1px 5px;
+    background: var(--lm-tint);
   }
   .lm-cmdk-statusline {
     display: flex;
@@ -447,7 +449,7 @@
     justify-content: space-between;
     gap: 10px;
     flex: none;
-    padding: 8px 16px 4px;
+    padding: 10px 20px 4px;
     font-size: 12px;
     color: var(--lm-sub);
   }
@@ -458,13 +460,13 @@
     flex: none;
     font-variant-numeric: tabular-nums;
   }
-  .turn { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 5px; cursor: pointer; }
+  .turn { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; cursor: pointer; }
   .turn:disabled { opacity: .45; cursor: default; }
   .turn:enabled:hover { background: var(--lm-hover); }
   .turn.previous :global(svg) { transform: rotate(180deg); }
   .turn + .turn { margin-left: -6px; }
   .mod-filters { height: 36px; display: flex; align-items: center; gap: 16px; }
-  .mod-filters :global(.lm-elements) { gap: 16px; }
+  .mod-filters :global(.lm-elements) { gap: 4px; }
   .summary { padding: 0 16px; }
   .lm-cmdk-status.lm-warn {
     color: var(--lm-warn);
@@ -486,17 +488,18 @@
     flex: 1;
     min-height: 150px;
     overflow-y: auto;
-    padding: 4px 8px 8px;
+    padding: 4px 10px 10px;
+    overscroll-behavior: contain;
   }
   .lm-cmdk-row {
     display: flex;
     align-items: center;
     gap: 10px;
     width: 100%;
-    min-height: 46px;
-    padding: 8px 10px;
+    min-height: 50px;
+    padding: 6px 10px;
     border: 0;
-    border-radius: 8px;
+    border-radius: 12px;
     background: transparent;
     color: var(--lm-text);
     font: inherit;
@@ -506,7 +509,7 @@
   }
   .lm-cmdk-row.lm-active {
     background: var(--lm-selected);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lm-accent) 26%, transparent);
+    box-shadow: inset 0 0 0 1px var(--lm-selected);
     color: var(--lm-ink);
   }
   .lm-cmdk-icon {
@@ -516,8 +519,8 @@
     height: 34px;
     overflow: hidden;
     flex: none;
-    border-radius: 8px;
-    background: var(--lm-panel);
+    border-radius: var(--lm-r);
+    background: var(--lm-tint);
     color: var(--lm-sub);
   }
   .lm-cmdk-row.lm-active .lm-cmdk-icon {
@@ -534,7 +537,7 @@
   }
   .lm-cmdk-text b {
     color: inherit;
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
@@ -581,32 +584,14 @@
     flex-wrap: wrap;
     gap: 8px 12px;
     flex: none;
-    padding: 8px 12px;
+    padding: 10px 16px;
     border-top: 1px solid var(--lm-line);
   }
-  .lm-cmdk-scopes {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-  }
-  .lm-cmdk-scope {
-    height: 26px;
-    padding: 0 8px;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--lm-sub);
-    font: inherit;
+  .lm-cmdk-scopes { height: 32px; }
+  .lm-cmdk-scopes .lm-cmdk-scope {
+    padding-inline: 9px;
     font-size: 12px;
     cursor: pointer;
-  }
-  .lm-cmdk-scope:hover {
-    color: var(--lm-ink);
-  }
-  .lm-cmdk-scope.lm-chosen {
-    background: var(--lm-control);
-    color: var(--lm-ink);
-    font-weight: 600;
   }
   .lm-cmdk-hints {
     display: flex;

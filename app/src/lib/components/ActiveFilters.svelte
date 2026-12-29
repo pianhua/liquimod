@@ -67,7 +67,7 @@
   .match { color: var(--lm-sub); margin-right: 2px; white-space: nowrap; }
   .chips button {
     background: var(--lm-selected); color: var(--lm-accent); height: 26px; max-width: 142px;
-    border-radius: 6px; gap: 5px; padding: 0 6px 0 9px;
+    border-radius: var(--lm-pill); gap: 5px; padding: 0 8px 0 10px;
   }
   .chips .chip { min-width: 52px; }
   .chips .more { flex: none; padding-inline: 8px; font-variant-numeric: tabular-nums; }

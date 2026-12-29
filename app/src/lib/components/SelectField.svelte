@@ -61,10 +61,11 @@
       width: anchor-size(width);
       max-height: min(240px, 45vh);
       margin-block: 6px;
-      padding: 5px;
+      padding: 6px;
       border: 1px solid var(--lm-border);
-      border-radius: 12px;
-      background: var(--lm-raise);
+      border-radius: var(--lm-popover-radius);
+      background: var(--lm-floating);
+      backdrop-filter: var(--lm-glass-filter);
       box-shadow: var(--lm-shadow);
       color: var(--lm-text);
       overflow-y: auto;
@@ -79,7 +80,7 @@
       align-items: center;
       min-height: 34px;
       padding: 6px 30px 6px 10px;
-      border-radius: 7px;
+      border-radius: var(--lm-r);
       color: var(--lm-text);
       background: transparent;
       font-size: 13px;

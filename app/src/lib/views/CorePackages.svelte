@@ -187,7 +187,7 @@
       {/if}
       {#if status}
         <details>
-          <summary aria-label={`${pkg} 组件详情`}>组件详情</summary>
+          <summary class="lm-disclosure" aria-label={`${pkg} 组件详情`}>组件详情</summary>
           <p class="component-path">{status.package_dir}</p>
           {#if status.missing_files.length}<p>缺少文件：{status.missing_files.join("、")}</p>{/if}
         </details>
@@ -206,14 +206,14 @@
 
 <style>
   .component-section header, .component-line, .component-actions { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:8px 12px; }
-  .component-section header { border-bottom:1px solid var(--lm-line); padding-bottom:10px; }
+  .component-section header { border-bottom: 1px solid var(--lm-line); padding-block: 14px; }
   h3 { font-size:16px; font-weight:630; }
   h4 { font-size:14px; font-weight:650; }
-  .component-row { border-bottom:1px solid var(--lm-line); padding-block:13px; }
+  .component-row { border-bottom: 1px solid var(--lm-line); padding-block: 16px; }
+  .component-row:last-child { border-bottom: 0; }
   .component-note, details { margin-top:6px; color:var(--lm-sub); font-size:12px; overflow-wrap:anywhere; }
   .component-path { overflow-wrap:anywhere; font:12px/1.55 Consolas,monospace; }
   .component-message { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding-top:10px; }
   .component-message p { overflow-wrap:anywhere; }
-  details summary { cursor:pointer; }
-  progress { width:100%; height:7px; accent-color:var(--lm-accent); }
+  details summary { width: fit-content; color: var(--lm-accent); }
 </style>

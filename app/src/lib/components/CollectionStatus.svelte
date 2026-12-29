@@ -73,6 +73,9 @@
   }
   .placeholder i, .placeholder span { display: block; background: var(--lm-hover); border-radius: 9px; }
   .placeholder i { aspect-ratio: 1; }
+  .lm-grid:not(.lm-grid-compact) .placeholder { padding: 0; border: 0; background: none; }
+  .lm-grid:not(.lm-grid-compact) i { border-radius: var(--lm-card-radius); }
+  .lm-grid:not(.lm-grid-compact) span { margin: 14px 4px; }
   .lm-gallery i { aspect-ratio: 16 / 9; }
   .placeholder span { width: 53%; margin-block: 12px 4px; height: 12px; }
   :is(.lm-grid-compact, .rows) .placeholder { display: flex; align-items: center; gap: 12px; }

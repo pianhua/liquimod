@@ -437,7 +437,7 @@
     color: var(--lm-sub);
   }
   .lm-preset-search > :global(svg) { position: absolute; left: 10px; pointer-events: none; }
-  .lm-preset-search input { height: 32px; padding: 0 36px 0 32px; font-size: 12px; }
+  .lm-preset-search input { height: 32px; padding: 0 36px 0 32px; border-radius: var(--lm-pill); font-size: 13px; }
   .lm-preset-search button { position: absolute; right: 2px; width: 28px; height: 28px; }
   .lm-preset-search kbd { position: absolute; right: 10px; pointer-events: none; }
   .lm-preset-many { height: 208px; }
@@ -481,7 +481,7 @@
     color: var(--lm-sub);
   }
   .lm-preset-preview {
-    border-radius: 7px;
+    border-radius: var(--lm-pill);
     height: 30px;
     padding: 0 10px;
     font-size: 12px;

@@ -44,17 +44,17 @@
   } from "$lib/components/icons";
 
   type TabId = "游戏配置" | "运行组件" | "诊断与维护" | "Mod 与存储" | "通用偏好" | "连接与数据" | "关于";
-  const allGroups: { label: string; items: { id: TabId; icon: typeof IconSliders }[] }[] = [
+  const allGroups: { label: string; items: { id: TabId; icon: typeof IconSliders; tint: string }[] }[] = [
     { label: "当前游戏", items: [
-      { id: "游戏配置", icon: IconGamepad },
-      { id: "运行组件", icon: IconPackage },
-      { id: "诊断与维护", icon: IconWrench },
+      { id: "游戏配置", icon: IconGamepad, tint: "#007d71" },
+      { id: "运行组件", icon: IconPackage, tint: "#6158c8" },
+      { id: "诊断与维护", icon: IconWrench, tint: "#626774" },
     ] },
-    { label: "Mod 管理", items: [{ id: "Mod 与存储", icon: IconFolder }] },
+    { label: "Mod 管理", items: [{ id: "Mod 与存储", icon: IconFolder, tint: "#2477d4" }] },
     { label: "应用", items: [
-      { id: "通用偏好", icon: IconSliders },
-      { id: "连接与数据", icon: IconRefresh },
-      { id: "关于", icon: IconSparkles },
+      { id: "通用偏好", icon: IconSliders, tint: "#616875" },
+      { id: "连接与数据", icon: IconRefresh, tint: "#168356" },
+      { id: "关于", icon: IconSparkles, tint: "#b2661f" },
     ] },
   ];
 
@@ -921,7 +921,9 @@
               if (next !== null) { e.preventDefault(); chooseTab(tabs[next].id, true); }
             }}
           >
-            <TabIcon size={17} duotone={false} />
+            <i class="settings-icon" style:--icon-color={tab.tint} aria-hidden="true">
+              <TabIcon size={16} duotone={false} />
+            </i>
             <span>{tab.id}</span>
           </button>
         {/each}
@@ -1078,7 +1080,8 @@
               <div><button type="button" class="lm-outline" onclick={() => chooseTab("运行组件", true)}>查看组件 <IconChevronRight size={14} /></button></div>
             </div>
           </section>
-          <details class="settings-advanced"><summary>高级启动选项</summary>
+          <details class="settings-advanced">
+            <summary class="lm-disclosure">高级启动选项</summary>
             <div class="lm-setting">
               <div>
                 <b>初始化延迟</b>
@@ -1091,6 +1094,7 @@
                   min="0"
                   max="3000"
                   step="100"
+                  style:--fill={delayDraft / 30 + "%"}
                   bind:value={delayDraft}
                   onchange={saveDelay}
                 />
@@ -1494,7 +1498,7 @@
           </section>
         {/if}
         <section class="settings-group"><h3>全局网络配置</h3>
-          <div class="lm-setting">
+          <div class="lm-setting network">
             <div>
               <b>GitHub 镜像与加速通道（可选）</b>
               <p>国内环境若无法直连 GitHub，可配置镜像前缀（如 https://ghproxy.net/）；Personal Access Token 仅用于避免限流。</p>
@@ -1622,29 +1626,31 @@
 {/if}
 
 <style>
-  .lm-subnav {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+  .settings-nav-group { margin-bottom: 16px; }
+  .settings-nav-group > p { font-size: 12px; font-weight: 600; color: var(--lm-sub); margin: 0 0 6px 8px; line-height: 28px; }
+  .settings-nav .lm-navitem { height: 38px; margin-bottom: 2px; gap: 10px; padding-inline: 8px; }
+  .settings-nav .lm-active { background: var(--lm-selected); box-shadow: none; }
+  .settings-icon {
+    width: 22px;
+    height: 22px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border-radius: 6px;
+    background: linear-gradient(color-mix(in srgb, var(--icon-color), white 14%), var(--icon-color));
+    box-shadow: inset 0 0 0 1px #0000000a, 0 1px 2px #0001;
   }
-  .lm-subnav .lm-navitem {
-    margin-bottom: 0;
-  }
-  .settings-nav-group { margin-bottom: 12px; }
-  .settings-nav .lm-navitem span { display: inline; }
-  .settings-nav-group > p { font-size: 12px; color: var(--lm-sub); margin: 0 0 8px 12px; }
-  #settings-pane { scrollbar-gutter: stable both-edges; }
+  .settings-icon :global(svg) { color: white; width: 15px; height: 15px; stroke-width: 1.9; }
+  #settings-pane { padding-inline: var(--lm-edge) calc(var(--settings-edge) - var(--lm-scrollbar)); }
   .settings-sheet {
-    max-width: 960px;
-    margin-inline: auto;
-    padding: 20px var(--lm-scroll-edge) 48px;
+    padding-bottom: 48px;
     container-type: inline-size;
   }
-  .settings-page-head { margin-bottom: 16px; font-size: 20px; line-height: 28px; }
+  .settings-page-head { margin-bottom: 14px; font-size: 21px; line-height: 28px; }
   .settings-hero {
     padding: 20px 32% 20px 20px;
     background: var(--lm-panel) url("../assets/brand/controller.svg") right 4% center / min(24%, 160px) auto no-repeat;
-    border: 1px solid var(--lm-line);
+    box-shadow: var(--lm-card-shadow);
     border-radius: var(--lm-card-radius);
     overflow-wrap: anywhere;
   }
@@ -1652,8 +1658,9 @@
   .settings-state { display: flex; align-items: center; gap: 8px; color: var(--lm-accent); font-size: 12px; }
   .settings-hero-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
   .settings-hero-actions:empty { display: none; }
-  .settings-group { margin-top: 24px; }
-  .settings-group > h3 { font-size: 16px; line-height: 24px; padding-bottom: 8px; border-bottom: 1px solid var(--lm-border); }
+  .settings-group { margin-top: 16px; }
+  .settings-group > h3 { font-size: 16px; line-height: 24px; padding-top: 16px; }
+  .settings-group > :last-child { border-bottom: 0; }
   .settings-group > .lm-setting > div:only-child { display: block; max-width: 100%; }
   @container (max-width: 580px) {
     .settings-hero { padding: 16px 32% 16px 16px; }
@@ -1666,9 +1673,10 @@
     .settings-group > .lm-setting > div:last-child { max-width: 100%; }
   }
   .settings-notice { margin: 8px 0; color: var(--lm-sub); overflow-wrap: anywhere; }
-  .settings-group progress { width: 100%; height: 7px; accent-color: var(--lm-accent); }
-  .settings-advanced { padding: 12px 0; color: var(--lm-sub); font-size: 12px; }
-  .settings-advanced summary { cursor: pointer; }
+  .settings-advanced { margin-top: 12px; font-size: 13px; }
+  .settings-advanced summary { min-height: 50px; font-weight: 500; }
+  .settings-advanced[open] summary { border-bottom: 1px solid var(--lm-line); }
+  .settings-advanced .lm-setting { border: 0; }
   .password-visibility { margin: 8px 0; }
   .lm-row-actions {
     flex-wrap: wrap;
@@ -1686,7 +1694,7 @@
     text-align: left;
     border: 1px solid var(--lm-border);
     border-radius: var(--lm-r);
-    background: var(--lm-panel);
+    background: var(--lm-tint);
   }
   .lm-game-trigger:hover:enabled,
   .lm-game-trigger[aria-expanded="true"] {
@@ -1762,15 +1770,40 @@
     width: clamp(90px, 12vw, 170px);
     accent-color: var(--lm-accent);
   }
+  @media (forced-colors: none) {
+    .lm-delay input[type="range"] {
+      appearance: none;
+      height: 26px;
+      border-radius: var(--lm-pill);
+      cursor: pointer;
+    }
+    .lm-delay input::-webkit-slider-runnable-track {
+      height: 5px;
+      border-radius: var(--lm-pill);
+      background: linear-gradient(to right, var(--lm-accent) var(--fill), var(--lm-border) var(--fill));
+    }
+    .lm-delay input::-webkit-slider-thumb {
+      appearance: none;
+      width: 19px;
+      height: 19px;
+      margin-top: -7px;
+      background: white;
+      border-radius: 50%;
+      box-shadow: 0 0 0 1px #0001, 0 1px 5px #0003;
+    }
+    .lm-delay input:focus-visible { outline-offset: 3px; }
+  }
   .lm-inline-fields {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
-    margin-top: 8px;
+    margin-top: 12px;
   }
-  .lm-inline-fields .lm-field {
-    background: var(--lm-canvas);
-    font-size: 12px;
+  .network { flex-direction: column; align-items: stretch; gap: 12px; }
+  .network > div:last-child { align-self: flex-end; }
+  @container (max-width: 630px) {
+    .lm-inline-fields { grid-template-columns: 1fr; }
+    .settings-group .lm-setting.network { align-items: stretch; }
   }
   .lm-log {
     margin: 0 0 18px;

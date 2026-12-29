@@ -1,8 +1,10 @@
 <script lang="ts">
+  import ToolEmpty from "$lib/management/ToolEmpty.svelte";
   import { onDestroy, tick } from "svelte";
   import type { OnlineStore } from "./store.svelte";
   import TransferRow from "./TransferRow.svelte";
   import { IconLink } from "$lib/components/icons";
+  import FilterSearch from "$lib/components/FilterSearch.svelte";
 
   let { online, blocked, onpreview }: {
     online: OnlineStore;
@@ -101,12 +103,12 @@
   </div>
 {:else if catalog}
   <div class="mg-toolbar heading">
-    <div role="group" aria-label="资源视图" class="modes">
+    <div role="group" aria-label="资源视图" class="lm-segment">
       <button type="button" aria-pressed={!onlyJobs} onclick={() => onlyJobs = false}>目录 {catalog.items.length}</button>
       <button type="button" aria-pressed={onlyJobs} onclick={() => onlyJobs = true}>下载队列 {queue.jobs.length}</button>
     </div>
     {#if !onlyJobs}
-      <input class="lm-field" type="search" bind:this={search} bind:value={online.query} aria-label="搜索资源" placeholder="搜索标题、作者或文件名" />
+      <FilterSearch label="搜索资源" placeholder="搜索标题、作者或文件名" bind:input={search} bind:value={online.query} />
     {:else}
       <small role="status">进行中 {queue.count} · 已校验 {done}</small>
     {/if}
@@ -117,7 +119,7 @@
         <TransferRow file={item.file} title={item.title} description={item.description} author={item.author}
           {queue} disabled={online.reading || rechecking} preview={(path) => onpreview([path])} {blocked} />
       {:else}
-        <p class="mg-empty">{onlyJobs ? "还没有下载任务" : terms.length ? "没有匹配的资源" : "这个目录暂时没有资源"}</p>
+        <ToolEmpty section="online" title={onlyJobs ? "还没有下载任务" : terms.length ? "没有匹配的资源" : "这个目录暂时没有资源"} />
       {/each}
     {/key}
   </div>
@@ -141,7 +143,7 @@
       <li>校验通过后，进入批量导入预览并确认角色。</li>
     </ol>
     <details>
-      <summary>目录格式要求</summary>
+      <summary class="lm-disclosure">目录格式要求</summary>
       <p>使用 UTF-8 JSON 文件，格式为 liquimod.catalog，版本为 1。目录包含 game、title、items，最多 500 项，文件不超过 1 MB。</p>
       <p>每项提供 title、filename、url、bytes、sha256，可选 author 与 description。请勿在地址中包含账户凭据。</p>
     </details>
@@ -153,21 +155,15 @@
   .location input:read-only { color: var(--lm-sub); }
   .previous .mg-toolbar { margin-top: 18px; justify-content: space-between; }
   .previous button { flex-shrink: 0; }
-  .modes {
-    display: flex; gap: 2px; padding: 3px; background: var(--lm-canvas);
-    border: 1px solid var(--lm-line); border-radius: var(--lm-r);
-  }
-  .modes button { height: 26px; padding: 0 12px; color: var(--lm-sub); border-radius: 5px; }
-  .modes button[aria-pressed=true] { color: var(--lm-accent); background: var(--lm-selected); font-weight: 600; }
-  .modes button:hover { color: var(--lm-ink); }
   .heading small { margin-left: auto; }
   .footer small { font-size: 12px; }
   .footer small + small { white-space: nowrap; flex-shrink: 0; }
-  .start { padding: 26px 4px; color: var(--lm-sub); line-height: 22px; }
+  .start { padding: 20px 0 12px; color: var(--lm-sub); line-height: 22px; }
+  .start h3 :global(svg) { color: var(--lm-accent); }
   .start h3 { display: flex; align-items: center; gap: 8px; color: var(--lm-ink); font-size: 15px; }
   .start p { margin-top: 8px; }
-  ol { padding-left: 20px; margin: 18px 0 22px; list-style: decimal; }
+  ol { padding: 12px 20px 16px 36px; margin: 16px 0 12px; border-radius: var(--lm-card-radius); background: var(--lm-canvas); list-style: decimal; }
   li { padding-left: 4px; margin-top: 6px; }
-  li::marker { color: var(--lm-sub); font-variant-numeric: tabular-nums; }
-  summary { cursor: pointer; color: var(--lm-accent); width: fit-content; }
+  li::marker { color: var(--lm-accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+  summary { color: var(--lm-accent); width: fit-content; }
 </style>

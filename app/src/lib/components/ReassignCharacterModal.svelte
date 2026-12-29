@@ -344,8 +344,8 @@
   }
   .reassign-search .lm-field {
     margin-top: 0;
-    padding-left: 32px;
-    background: var(--lm-canvas);
+    padding-left: 36px;
+    border-radius: var(--lm-pill);
   }
   .reassign-list {
     flex: 1;

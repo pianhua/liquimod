@@ -1,8 +1,10 @@
 <script lang="ts">
+  import ToolEmpty from "./ToolEmpty.svelte";
   import { supportsRuntime } from "$lib/games";
   import { onMount, tick } from "svelte";
   import { api, isTauri, type LibraryIdentity, type ModIndexDto, type Plan } from "$lib/api";
   import { IconPencil, IconTrash, IconUpload } from "$lib/components/icons";
+  import FilterSearch from "$lib/components/FilterSearch.svelte";
   import { asRef, type ManagementStore } from "./store.svelte";
   import { downloadPlan, maxPlanSize, parsePlan, resolvePlan, type Resolved } from "./plans";
   import ModPicker from "./ModPicker.svelte";
@@ -172,7 +174,7 @@
 
 {#if mode === "list"}
   <div class="mg-toolbar">
-    <input type="search" class="lm-field" bind:value={query} aria-label="搜索预设和备注" placeholder="搜索预设和备注" />
+    <FilterSearch label="搜索预设和备注" bind:value={query} />
     <input type="file" hidden accept="application/json,.json" aria-label="选择预设文件" bind:this={upload} onchange={readFile} />
     <button type="button" class="lm-outline" disabled={locked} onclick={() => upload?.click()}><IconUpload size={15}/>导入清单</button>
     <button type="button" class="lm-primary" disabled={locked} onclick={() => start(null)} bind:this={add}>新建预设</button>
@@ -194,7 +196,9 @@
         </div>
       </div>
     {:else}
-      <p class="mg-empty">{loading ? "正在读取预设…" : query ? "没有匹配的预设" : "暂无预设"}</p>
+      {#if loading}<p class="mg-empty" role="status">正在读取预设…</p>
+      {:else}<ToolEmpty section="plans" title={query ? "没有匹配的预设" : "暂无预设"}
+        hint={query ? undefined : "新建预设或导入已有的 JSON 清单"} />{/if}
     {/each}
   </div>
   <div class="mg-foot">
@@ -264,5 +268,4 @@
   .plan > small:nth-child(2) { width: 25%; }
   .mg-toolbar > strong { margin-right: auto; }
   :global(.lm-management) label.retain { display: flex; align-items: center; gap: 8px; margin: 0; }
-  .retain input { accent-color: var(--lm-accent); width: 15px; height: 15px; }
 </style>

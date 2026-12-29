@@ -1,7 +1,9 @@
 <script lang="ts">
+  import ToolEmpty from "./ToolEmpty.svelte";
   import { onMount, tick } from "svelte";
   import { api, type KeyReport, type LibraryIdentity } from "$lib/api";
   import { IconRefresh } from "$lib/components/icons";
+  import FilterSearch from "$lib/components/FilterSearch.svelte";
   import type { ManagementStore } from "./store.svelte";
   import { keyHits, type KeyHit } from "./keys";
 
@@ -99,15 +101,8 @@
 </script>
 
 <div class="mg-toolbar">
-  <input type="search" aria-label="检索按键" class="lm-field" placeholder="搜索角色、Mod、按键或别名"
-    bind:value={search} oninput={reset} disabled={!!editing}
-    onkeydown={(e) => {
-      if (e.key === "Escape" && !e.isComposing && search) {
-        e.preventDefault();
-        search = "";
-        reset();
-      }
-    }} />
+  <FilterSearch label="检索按键" placeholder="搜索角色、Mod、按键或别名"
+    bind:value={search} oninput={reset} disabled={!!editing} />
   <div class="lm-segment" role="group" aria-label="按键筛选">
     {#each filters as f}
       <button type="button" class:lm-selected={filter === f.name} aria-pressed={filter === f.name}
@@ -144,7 +139,7 @@
           onclick={(e) => edit(hit, e.currentTarget)}>详情</button>
       </div>
     {:else}
-      <p class="mg-empty">{search || filter !== "全部" ? "没有匹配的按键" : "未读到可识别的按键"}</p>
+      <ToolEmpty section="keys" title={search || filter !== "全部" ? "没有匹配的按键" : "未读到可识别的按键"} />
     {/each}
     {#if result.length > limit}<button type="button" class="lm-plain mg-more" onclick={() => limit += 80}>显示更多</button>{/if}
   {/if}
@@ -173,7 +168,6 @@
   .grid-line > :last-child { padding: 0; text-align: center; }
   .caps { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
   .caps kbd { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .lm-segment button[aria-pressed=true] { color: var(--lm-accent); background: var(--lm-panel); }
   form { padding: 0 2px 3px; max-height: 46%; overflow: auto; overflow-wrap: anywhere; }
   form .mg-toolbar { margin-top: 8px; }
   .mg-foot > small:last-child { margin-right: 0; }

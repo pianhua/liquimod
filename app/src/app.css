@@ -11,11 +11,16 @@
   --lm-gutter: 16px;
   --lm-scrollbar: 8px;
   --lm-scroll-edge: calc(var(--lm-edge) - var(--lm-scrollbar));
-  --lm-r: 8px;
-  --lm-card-radius: 12px;
+  --lm-r: 10px;
+  --lm-card-radius: 16px;
+  --lm-popover-radius: 16px;
+  --lm-sheet-radius: 22px;
+  --lm-pill: 999px;
+  --lm-glass-filter: saturate(1.28) blur(20px);
+  --lm-backdrop-filter: blur(5px);
   --lm-control-height: 36px;
   --lm-heading-height: 88px;
-  --lm-ease: cubic-bezier(.2, .78, .26, 1);
+  --lm-ease: cubic-bezier(.22, .8, .28, 1);
 }
 @media (min-width: 1400px) {
   :root { --lm-edge: 32px; }
@@ -31,65 +36,85 @@
 :root,
 .lm-theme-sample[data-theme="dark"] {
   color-scheme: dark;
-  --lm-shell: #171d25;
-  --lm-canvas: #10151c;
-  --lm-panel: #1d2530;
-  --lm-raise: #242e3a;
-  --lm-inset: #111820;
-  --lm-search-bg: #ffffff08;
-  --lm-hover: #d5e6ff12;
-  --lm-line: #d7e5fa17;
-  --lm-border: #d2e3fc2b;
-  --lm-control: #26313e;
-  --lm-control-border: #758699;
-  --lm-ink: #f1f5fb;
-  --lm-text: #d0d8e3;
-  --lm-sub: #a7b4c5;
-  --lm-quiet: #95a4b7;
-  --lm-accent: #60ddc5;
-  --lm-on: #062e29;
-  --lm-selected: #38dab81f;
-  --lm-launch: #116b61;
+  --lm-shell: #25262a;
+  --lm-canvas: #191a1d;
+  --lm-panel: #26272b;
+  --lm-raise: #323338;
+  --lm-inset: #17181b;
+  --lm-search-bg: #ffffff11;
+  --lm-hover: #f4f5ff13;
+  --lm-line: #f2f3ff19;
+  --lm-border: #f2f3ff29;
+  --lm-control: #38393e;
+  --lm-control-border: #808289;
+  --lm-ink: #f6f6f8;
+  --lm-text: #dedee3;
+  --lm-sub: #b9bbc3;
+  --lm-quiet: #a6a8b1;
+  --lm-accent: #61e2cd;
+  --lm-on: #062723;
+  --lm-selected: #37d2bf24;
+  --lm-launch: #03766a;
+  --lm-switch-on: #009685;
+  --lm-sidebar: linear-gradient(158deg, #2b3235, #27282df5 44%, #28292df5);
+  --lm-nav-selected: #ffffff1c;
+  --lm-sheen: #ffffff15;
+  --lm-tint: #ffffff0f;
+  --lm-floating: #303136f2;
   --lm-heart: #ff91a7;
   --lm-warn: #ffc275;
   --lm-bad: #ff909b;
   --lm-info: #89ccff;
-  --lm-shadow: 0 18px 50px #030b1790, 0 3px 10px #02071352;
-  --lm-button-shadow: inset 0 0 0 1px #ffffff0d;
-  --lm-card-shadow: 0 1px 3px #0002;
-  --lm-veil: #030915a1;
+  --lm-shadow: 0 18px 54px #0006, 0 4px 14px #0003, inset 0 1px var(--lm-sheen);
+  --lm-button-shadow: inset 0 1px var(--lm-sheen), 0 1px 3px #0003;
+  --lm-card-shadow: inset 0 0 0 1px #ffffff0c, 0 2px 6px #0002;
+  --lm-veil: #05060a80;
 }
 
 html[data-theme="light"],
 .lm-theme-sample[data-theme="light"] {
   color-scheme: light;
-  --lm-shell: #ffffff;
-  --lm-canvas: #f5f7fa;
+  --lm-shell: #eff1f5;
+  --lm-canvas: #fafafc;
   --lm-panel: #ffffff;
-  --lm-raise: #fdfefe;
-  --lm-inset: #edf0f5;
-  --lm-search-bg: #f4f6f9;
-  --lm-hover: #1f45610d;
-  --lm-line: #243b551c;
-  --lm-border: #203c5e28;
+  --lm-raise: #ffffff;
+  --lm-inset: #f2f2f6;
+  --lm-search-bg: #2023330d;
+  --lm-hover: #2326340e;
+  --lm-line: #22233118;
+  --lm-border: #22233126;
   --lm-control: #ffffff;
-  --lm-control-border: #7a8b9e;
-  --lm-ink: #152537;
-  --lm-text: #354960;
-  --lm-sub: #53667e;
-  --lm-quiet: #5e7087;
-  --lm-accent: #057364;
+  --lm-control-border: #84868f;
+  --lm-ink: #1c1c20;
+  --lm-text: #37383e;
+  --lm-sub: #60616b;
+  --lm-quiet: #686974;
+  --lm-accent: #006e64;
   --lm-on: #fff;
-  --lm-selected: #00977d19;
-  --lm-launch: #086c60;
+  --lm-selected: #008c7c18;
+  --lm-launch: #00796c;
+  --lm-switch-on: var(--lm-launch);
+  --lm-sidebar: linear-gradient(158deg, #ebf3f3, #eeeef3 45%, #eceef2);
+  --lm-nav-selected: #ffffffdf;
+  --lm-sheen: #ffffffb3;
+  --lm-tint: #2223310d;
+  --lm-floating: #fffffff0;
   --lm-heart: #c52753;
   --lm-warn: #925508;
   --lm-bad: #bc3043;
   --lm-info: #1c679a;
-  --lm-shadow: 0 14px 44px #12243920, 0 2px 7px #12243910;
-  --lm-button-shadow: 0 1px 2px #12243914;
-  --lm-card-shadow: 0 1px 3px #15345c0d;
-  --lm-veil: #13283e55;
+  --lm-shadow: 0 18px 48px #15182921, 0 3px 12px #1518290e, inset 0 1px var(--lm-sheen);
+  --lm-button-shadow: inset 0 1px var(--lm-sheen), 0 1px 3px #15182915;
+  --lm-card-shadow: inset 0 0 0 1px #1414270d, 0 2px 6px #14142708;
+  --lm-veil: #181a263d;
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  html[data-theme], :root {
+    --lm-floating: var(--lm-raise);
+    --lm-glass-filter: none;
+    --lm-backdrop-filter: none;
+  }
 }
 
 /* 放进 Tailwind 的 base 层：utilities 层的工具类应当能覆盖这里的按钮与图标默认值 */
@@ -103,7 +128,7 @@ html[data-theme="light"],
 
   body {
     overflow: hidden;
-    font: 14px/1.5 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
     font-variant-numeric: tabular-nums;
     color: var(--lm-ink);
   }
@@ -117,11 +142,11 @@ html[data-theme="light"],
     border-radius: 0;
   }
 
-  :where(.lm-app) h1 { font-size: 24px; line-height: 32px; font-weight: 600; }
+  :where(.lm-app) h1 { font-size: 27px; line-height: 34px; font-weight: 650; letter-spacing: -.025em; }
 
   :where(.lm-app, .lm-dialog, .lm-popover, .lm-install, .lm-tooltip, .lm-filter-controls) {
     & :is(h1, h2, h3, p, hr) { margin: 0; }
-    & h2 { font-size: 18px; line-height: 24px; font-weight: 600; }
+    & h2 { font-size: 18px; line-height: 24px; font-weight: 650; letter-spacing: -.015em; }
     & h3 { font-size: 14px; font-weight: 600; }
     & :is(b, strong) { font-weight: 600; }
     & :is(small, .lm-meta, p) { font-size: 13px; color: var(--lm-sub); }
@@ -152,12 +177,12 @@ html[data-theme="light"],
     & button:active:not(:disabled) { filter: brightness(0.92); }
     & ::placeholder { color: var(--lm-quiet); }
     & kbd {
-      font: 11.5px/1.4 "Segoe UI", sans-serif;
+      font: 12px/1.4 "Segoe UI", sans-serif;
       white-space: nowrap;
       color: var(--lm-sub);
       border: 1px solid var(--lm-line);
       padding: 0 5px;
-      border-radius: 4px;
+      border-radius: 5px;
     }
   }
 }
@@ -173,7 +198,7 @@ input[type="search"]::-webkit-search-decoration {
 
 ::-webkit-scrollbar { width: var(--lm-scrollbar); height: var(--lm-scrollbar); }
 ::-webkit-scrollbar-thumb {
-  background: var(--lm-border);
+  background: color-mix(in srgb, var(--lm-sub) 40%, transparent);
   background-clip: padding-box;
   border-radius: 8px;
   border: 2px solid transparent;

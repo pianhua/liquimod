@@ -55,14 +55,14 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--lm-gutter);
-    padding-block: 16px 8px;
+    padding-block: 12px 8px;
   }
   button {
     display: grid;
     gap: 0;
     min-width: 0;
     padding: 6px 6px 0;
-    border-radius: var(--lm-card-radius);
+    border-radius: 14px;
     border: 1px solid var(--lm-border);
     background: var(--lm-panel);
     grid-template-columns: 100%;
@@ -71,7 +71,7 @@
   button[aria-disabled=false]:hover { border-color: var(--lm-sub); }
   button[aria-pressed=true] {
     color: var(--lm-accent);
-    background: var(--lm-selected);
+    background: var(--lm-panel);
     border-color: var(--lm-accent);
     box-shadow: inset 0 0 0 1px var(--lm-accent);
   }
@@ -88,7 +88,7 @@
     position: relative;
     overflow: hidden;
     border: 1px solid var(--lm-line);
-    border-radius: 8px;
+    border-radius: 9px;
     height: clamp(72px, 13cqw, 108px);
   }
   .lm-theme-sample {
@@ -105,8 +105,9 @@
     flex-direction: column;
     gap: 9%;
     padding: 10% 12%;
-    background: var(--lm-shell);
-    border-right: 1px solid var(--lm-line);
+    background: var(--lm-sidebar);
+    margin: 4px 0 4px 4px;
+    border-radius: 6px;
   }
   .rail::before, .rail::after, .rail i {
     content: "";
@@ -129,7 +130,7 @@
     position: absolute;
     top: 12%;
     height: 10%;
-    border-radius: 2px;
+    border-radius: var(--lm-pill);
   }
   .mini-grid::before { left: 7%; width: 22%; background: var(--lm-text); }
   .mini-grid::after { right: 7%; width: 18%; background: var(--lm-accent); }

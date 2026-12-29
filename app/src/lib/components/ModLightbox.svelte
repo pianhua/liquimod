@@ -149,16 +149,16 @@
     </div>
     <div class="actions">
       {#if current && !current.is_cover && !external}
-        <button type="button" class="apply" disabled={busy || !available} onclick={changeCover}>
+        <button type="button" class="lm-primary" disabled={busy || !available} onclick={changeCover}>
           <IconStar />设为封面
         </button>
       {:else if mod.cover_image && !external}
-        <button type="button" class="reset" disabled={busy} onclick={changeCover}><IconRefresh />恢复默认</button>
+        <button type="button" class="lm-outline" disabled={busy} onclick={changeCover}><IconRefresh />恢复默认</button>
       {/if}
-      <button type="button" aria-label="打开 Mod 目录" title="打开 Mod 目录" disabled={external && mod.source_available === false} onclick={onopen}>
+      <button type="button" class="lm-icon" aria-label="打开 Mod 目录" title="打开 Mod 目录" disabled={external && mod.source_available === false} onclick={onopen}>
         <IconFolderOpen />
       </button>
-      <button type="button" bind:this={closeButton} aria-label="关闭图片预览" title="关闭 (Esc)" onclick={onclose}>
+      <button type="button" class="lm-icon" bind:this={closeButton} aria-label="关闭图片预览" title="关闭 (Esc)" onclick={onclose}>
         <IconClose />
       </button>
     </div>
@@ -220,31 +220,29 @@
 
 <style>
   .lm-lightbox {
-    --mint: #69e5ce;
-    color-scheme: dark;
     width: 100vw;
     height: 100vh;
     max-width: none;
     max-height: none;
     overflow: hidden;
     user-select: none;
-    background: #070f1a;
-    color: #f4f7fc;
+    background: var(--lm-canvas);
+    color: var(--lm-ink);
     border: none;
     margin: 0;
     padding: 0;
   }
   .lm-lightbox[open] { display: flex; flex-direction: column; animation: appear .2s ease-out; }
-  .lm-lightbox::backdrop { background: #070f1a; }
+  .lm-lightbox::backdrop { background: var(--lm-canvas); }
   @keyframes appear { from { opacity: 0; } }
   header {
     display: grid;
     grid-template-columns: 1fr auto 1fr;
     align-items: center;
     gap: 16px;
-    padding: 15px 24px;
-    background: #101a28;
-    border-bottom: 1px solid #ffffff12;
+    padding: 14px var(--lm-edge);
+    background: var(--lm-panel);
+    border-bottom: 1px solid var(--lm-line);
   }
   .info { min-width: 0; }
   strong {
@@ -255,38 +253,32 @@
     text-overflow: ellipsis;
   }
   .info > div, .scale, .actions, .strip { display: flex; align-items: center; gap: 8px; }
-  .info > div { color: #afbed2; font-size: 12px; margin-top: 3px; flex-wrap: wrap; gap: 4px 13px; }
-  .cover { color: var(--mint); }
-  .scale { border-radius: 11px; padding: 3px; gap: 2px; background: #07111b; }
+  .info > div { color: var(--lm-sub); font-size: 12px; margin-top: 3px; flex-wrap: wrap; gap: 4px 13px; }
+  .cover { color: var(--lm-accent); }
+  .scale { border-radius: var(--lm-pill); padding: 3px; gap: 2px; background: var(--lm-tint); }
   .actions { justify-content: flex-end; }
   .lm-lightbox button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
-    font-size: 13px;
-    width: auto;
-    min-width: 34px;
-    height: 34px;
-    border-radius: 9px;
-    background: #ffffff0d;
-    color: #f4f7fc;
-    border: 1px solid #ffffff0e;
+    border-radius: var(--lm-pill);
     cursor: pointer;
-    transition: background-color .15s, opacity .15s;
   }
-  .lm-lightbox button:hover:enabled { background: #ffffff20; }
-  .lm-lightbox button:disabled { cursor: default; opacity: .45; }
-  .lm-lightbox button:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+  .lm-lightbox button:disabled { cursor: default; opacity: .5; }
+  .lm-lightbox button:focus-visible { outline: 2px solid var(--lm-accent); outline-offset: 2px; }
   .lm-lightbox :global(svg) { width: 17px; height: 17px; }
-  .actions :is(.apply, .reset) { padding-inline: 12px; }
-  .actions .apply { background: var(--mint); color: #07302b; font-weight: 600; }
-  .actions .apply:hover:enabled { background: #98f4da; }
-  .scale button { font-size: 20px; background: none; border: 0; height: 30px; }
+  .actions .lm-icon { width: 34px; height: 34px; background: var(--lm-tint); color: var(--lm-text); }
+  .actions .lm-icon:enabled:hover { background: var(--lm-border); }
+  .scale button { font-size: 20px; color: var(--lm-text); width: 34px; height: 30px; }
+  .scale button:enabled:hover { background: var(--lm-control); box-shadow: var(--lm-button-shadow); }
   .scale .percent { min-width: 62px; font-size: 13px; font-weight: 600; }
   .viewer { flex: 1; min-height: 0; position: relative; overflow: hidden; display: grid; place-items: center; }
   .blur, .stage { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .blur { object-fit: cover; opacity: .2; filter: blur(48px); pointer-events: none; }
+  .blur { object-fit: cover; opacity: .14; filter: blur(48px); pointer-events: none; }
+  @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+    .blur { display: none; }
+  }
   .stage { display: flex; align-items: center; justify-content: center; cursor: zoom-in; touch-action: none; }
   .stage.zoomed { cursor: grab; }
   .stage.dragging { cursor: grabbing; }
@@ -296,7 +288,7 @@
     object-fit: contain;
     pointer-events: none;
     transition: transform .16s var(--lm-ease);
-    box-shadow: 0 12px 48px #0004;
+    box-shadow: var(--lm-shadow);
   }
   .stage.dragging img { transition: none; }
   .viewer button {
@@ -304,16 +296,18 @@
     width: 44px;
     height: 44px;
     border-radius: 50%;
-    background: #0b1520cf;
+    background: var(--lm-floating);
+    color: var(--lm-ink);
+    box-shadow: var(--lm-button-shadow);
   }
-  .viewer button:hover:enabled { background: #152635; }
+  .viewer button:hover:enabled { background: var(--lm-raise); }
   .previous { left: 18px; transform: rotate(180deg); }
   .next { right: 18px; }
   .strip { align-self: center; max-width: 96%; overflow-x: auto; padding: 14px; gap: 12px; }
-  .strip button { position: relative; width: 52px; height: 52px; flex: none; opacity: .64; }
+  .strip button { position: relative; width: 52px; height: 52px; flex: none; border-radius: var(--lm-r); opacity: .66; }
   .strip button:hover:enabled { opacity: 1; }
-  .strip [aria-pressed=true] { opacity: 1; box-shadow: 0 0 0 2px var(--mint); }
-  .strip button:focus-visible { outline-color: white; outline-offset: 4px; }
+  .strip [aria-pressed=true] { opacity: 1; box-shadow: 0 0 0 2px var(--lm-canvas), 0 0 0 4px var(--lm-accent); }
+  .strip button:focus-visible { outline-color: var(--lm-ink); outline-offset: 6px; }
   .strip img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
   .strip span { position: absolute; right: 2px; top: 2px; color: #ffcf78; filter: drop-shadow(0 1px 2px #111); }
   .strip :global(svg) { width: 13px; height: 13px; }

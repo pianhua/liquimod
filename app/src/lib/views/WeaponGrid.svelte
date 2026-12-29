@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import {
     filterWeapons,
     sortWeapons,
@@ -22,6 +23,7 @@
     title = "武器图鉴",
     emptyTitle = undefined,
     emptyDescription = undefined,
+    notice,
     gameRunning = false,
     onimport,
     onapplied,
@@ -37,6 +39,7 @@
     title?: string;
     emptyTitle?: string;
     emptyDescription?: string;
+    notice?: Snippet;
     gameRunning?: boolean;
     onimport?: (e: MouseEvent) => void;
     onapplied?: () => void;
@@ -83,6 +86,7 @@
   selected={selectedType}
   {ownedOnly}
   onfilter={setFilters}
+  {notice}
   {gameRunning}
   {onimport}
   {onapplied}

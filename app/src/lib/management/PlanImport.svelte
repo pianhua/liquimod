@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FilterSearch from "$lib/components/FilterSearch.svelte";
   import type { ModIndexDto } from "$lib/api";
   import { matchMod } from "./groups";
   import type { Resolved } from "./plans";
@@ -38,7 +39,7 @@
   {@const item = matches[reviewing]}
   <div class="mg-toolbar">
     <span class="mg-cut">替换「{item.source.name}」</span>
-    <input type="search" class="lm-field" aria-label="搜索替换目标" placeholder="搜索本库 Mod" bind:value={term} />
+    <FilterSearch label="搜索替换目标" placeholder="搜索本库 Mod" bind:value={term} />
   </div>
   <div class="mg-scroll">
     {#each available.slice(0, limit) as m (m.id)}

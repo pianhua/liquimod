@@ -2,7 +2,8 @@
   import { supportsRuntime } from "$lib/games";
   import { onMount, tick } from "svelte";
   import { api, type LibraryIdentity, type ModIndexDto } from "$lib/api";
-  import { IconClose, IconTrash, IconLayers, IconGrid, IconBroom, IconBookmark, IconKeyboard, IconLink } from "$lib/components/icons";
+  import { IconClose } from "$lib/components/icons";
+  import ToolIcon from "./ToolIcon.svelte";
   import { tools, type ManagementStore, type Section } from "./store.svelte";
   import Catalog from "$lib/online/Catalog.svelte";
   import Keys from "./Keys.svelte";
@@ -84,13 +85,7 @@
     {#each tools as tool}
       <button type="button" class="lm-plain" aria-current={tool.id === store.section ? "page" : undefined}
         disabled={store.busy} onclick={() => switchTo(tool.id)}>
-        {#if tool.id === "bin"}<IconTrash size={16} />
-        {:else if tool.id === "online"}<IconLink size={16}/>
-        {:else if tool.id === "outfits"}<IconGrid size={16}/>
-        {:else if tool.id === "tidy"}<IconBroom size={16}/>
-        {:else if tool.id === "keys"}<IconKeyboard size={16}/>
-        {:else if tool.id === "plans"}<IconBookmark size={16}/>
-        {:else}<IconLayers size={16}/>{/if}
+        <ToolIcon section={tool.id} />
         {tool.label}
       </button>
     {/each}

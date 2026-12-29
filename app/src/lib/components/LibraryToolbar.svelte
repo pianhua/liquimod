@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { currentLibrary } from "$lib/libraryContext";
   const library = currentLibrary();
   import type { CharacterSortOption } from "$lib/api";
@@ -18,6 +19,7 @@
     selected,
     ownedOnly,
     onfilter,
+    notice,
     gameRunning,
     onimport,
     onapplied,
@@ -32,6 +34,7 @@
     selected: string;
     ownedOnly: boolean;
     onfilter: (filter: string, owned: boolean) => void;
+    notice?: Snippet;
     gameRunning: boolean;
     onimport?: (e: MouseEvent) => void;
     onapplied?: () => void;
@@ -99,6 +102,7 @@
     </button>
   {/snippet}
 </PageHeading>
+{@render notice?.()}
 
 <div class="lm-filters lm-library-filters">
   <div class="lm-elements" role="group" aria-label={filterLabel}>

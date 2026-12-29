@@ -105,6 +105,11 @@ test("搜索、全部或任一、喜爱、来源和状态相交，键盘与隐�
   const panel = await filter(page);
   const input = panel.getByLabel("搜索标签", { exact: true });
   const initialFooter = (await panel.locator(".panel-foot").boundingBox())?.y;
+  await input.fill("不存在的标签");
+  await expect(panel.getByText("未找到匹配的标签")).toBeVisible();
+  await input.press("Escape");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("");
   await input.fill("特效");
   expect((await panel.locator(".panel-foot").boundingBox())?.y).toBe(initialFooter);
   await input.press("Enter");

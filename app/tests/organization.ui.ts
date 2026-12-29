@@ -106,8 +106,9 @@ for (const theme of ["dark", "light"] as const) {
     await audit(page, "预设管理");
     await button(d, "新建预设").click();
     await audit(page, "编辑预设");
-    const top = await d.evaluate((node) => Array.from(
-      node.querySelectorAll(".mg-toolbar:nth-of-type(2) > :is(input,button)"), (el) => el.getBoundingClientRect().top));
+    const picker = d.locator(".mg-toolbar").filter({ has: page.getByRole("searchbox", { name: "搜索可选 Mod" }) });
+    const top = await picker.locator("input, button").evaluateAll((items) =>
+      items.map((el) => el.getBoundingClientRect().top));
     expect(top.length).toBe(3);
     expect(Math.max(...top) - Math.min(...top)).toBeLessThanOrEqual(1);
     expect(await d.locator(".mg-scroll,.mg-body,.mg-toolbar,.mg-foot").evaluateAll((els) =>

@@ -1,7 +1,9 @@
 <script lang="ts">
+  import ToolEmpty from "./ToolEmpty.svelte";
   import { onMount, tick } from "svelte";
   import { api, type BinItem, type LibraryIdentity } from "$lib/api";
   import { IconTrash, IconRefresh } from "$lib/components/icons";
+  import FilterSearch from "$lib/components/FilterSearch.svelte";
   import type { ManagementStore } from "./store.svelte";
 
   let { store, scope, gameRunning, names, onchanged }: {
@@ -99,7 +101,7 @@
   </div>
 {:else}
   <div class="mg-toolbar">
-    <input class="lm-field" type="search" placeholder="搜索名称或角色" aria-label="搜索回收站" bind:this={search} bind:value={filter} />
+    <FilterSearch label="搜索回收站" placeholder="搜索名称或角色" bind:input={search} bind:value={filter} />
     <small>{matching.length} / {list.length} 项 · 共 {size(total)}</small>
     <button class="lm-icon" type="button" aria-label="刷新回收站" title="刷新" disabled={pending || store.busy}
       onclick={() => { status = ""; void load(); }}><IconRefresh size={16}/></button>
@@ -123,7 +125,8 @@
         {#if row.problem}<p class="mg-warn">{row.problem}</p>{/if}
       </div>
     {:else}
-      <p class="mg-empty">{pending ? "正在读取…" : filter ? "没有匹配的记录" : "回收站为空"}</p>
+      {#if pending}<p class="mg-empty" role="status">正在读取…</p>
+      {:else}<ToolEmpty section="bin" title={filter ? "没有匹配的记录" : "回收站为空"} />{/if}
     {/each}
   </div>
 {/if}

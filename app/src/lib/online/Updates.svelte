@@ -44,7 +44,7 @@
     {/if}
     {#if release.notes}
       <details>
-        <summary>更新内容</summary>
+        <summary class="lm-disclosure">更新内容</summary>
         <div role="region" aria-label="版本说明">{release.notes}</div>
       </details>
     {/if}
@@ -61,7 +61,7 @@
   .version strong { font-size: 15px; color: var(--lm-ink); }
   .updates small { color: var(--lm-sub); font-size: 12px; }
   details { margin-top: 8px; }
-  summary { width: fit-content; cursor: pointer; color: var(--lm-accent); }
+  summary { width: fit-content; color: var(--lm-accent); }
   details > div {
     padding: 8px 14px; margin-top: 8px; border-left: 2px solid var(--lm-border);
     white-space: pre-wrap; overflow-wrap: anywhere;

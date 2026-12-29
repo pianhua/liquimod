@@ -66,10 +66,11 @@
     color: var(--lm-ink);
     font-size: 13px;
     overflow-wrap: anywhere;
-    background: var(--lm-raise);
+    background: var(--lm-floating);
+    backdrop-filter: var(--lm-glass-filter);
     box-shadow: var(--lm-shadow);
-    border-radius: 12px;
-    border: 1px solid color-mix(in srgb, var(--tone) 26%, var(--lm-border));
+    border-radius: var(--lm-popover-radius);
+    border: 1px solid var(--lm-line);
     animation: toast-enter .2s var(--lm-ease);
   }
   .lm-toast :global(svg) { width: 18px; height: 18px; flex: none; color: var(--tone); }

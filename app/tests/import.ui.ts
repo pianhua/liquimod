@@ -88,6 +88,24 @@ test("连接外部目录的归属下拉框在小窗口内滚动，选中不提�
   expect(await page.evaluate(() => Reflect.get(window, "connected"))).toEqual(["C:/QA/External", "Firefly"]);
 });
 
+test("导入复选框支持键盘、部分选中和系统高对比度", async ({ page }) => {
+  const dialog = await openFiles(page, 6);
+  const all = dialog.getByRole("checkbox", { name: "全选当前列表" });
+  const first = dialog.locator(".entry").first().getByRole("checkbox");
+  await expect(all).toBeChecked();
+  await first.press("Space");
+  await expect(first).not.toBeChecked();
+  await expect(all).toBeChecked({ indeterminate: true });
+  await expect(all).toHaveCSS("appearance", "none");
+  await page.emulateMedia({ forcedColors: "active" });
+  await expect(all).toHaveCSS("appearance", "auto");
+  await expect(all).toBeChecked({ indeterminate: true });
+  await all.press("Space");
+  await expect(first).toBeChecked();
+  await expect(all).toBeChecked();
+  await expect(all).toBeFocused();
+});
+
 for (const [width, height, colorScheme] of [[900, 600, "light"], [1440, 900, "dark"]] as const) {
   test("导入清单滚动、列对齐与键盘目标选择 · " + colorScheme, async ({ page }) => {
     await page.setViewportSize({ width, height });
