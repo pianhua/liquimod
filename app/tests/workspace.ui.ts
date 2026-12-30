@@ -289,6 +289,10 @@ test("切换到原神后能筛选武器并从搜索空态返回", async ({ page 
   await expect(button(page, /^千夜浮梦/)).toBeVisible();
   await expectNoOverflow(page);
   await button(page, /^千夜浮梦/).click();
+  const artwork = page.locator(".lm-weapon-detail .lm-heading .lm-avatar img");
+  await expect(artwork).toHaveCSS("object-fit", "contain");
+  await expect(artwork).toHaveCSS("transform", "none");
+  expect(await artwork.evaluate((el) => parseFloat(getComputedStyle(el).paddingTop))).toBeGreaterThan(0);
   await expect(button(page, "配置目录")).toBeVisible();
   await expect(page.getByText("尚未配置 3Dmigoto Mods 目录")).toHaveCount(1);
 });

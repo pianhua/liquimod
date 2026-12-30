@@ -37,21 +37,6 @@
 </article>
 
 <style>
-  .lm-weapon :global(.lm-portrait) {
-    background: radial-gradient(
-      circle at 50% 42%,
-      color-mix(in srgb, var(--lm-accent) 16%, var(--lm-panel)),
-      var(--lm-panel) 78%
-    );
-  }
-  .lm-weapon :global(.lm-portrait img) {
-    object-fit: contain;
-    transform: none;
-    padding: 12px;
-  }
-  :global(.lm-grid-compact) .lm-weapon :global(.lm-portrait img) {
-    padding: 3px;
-  }
   .lm-weaponbadge {
     position: absolute;
     left: 8px;

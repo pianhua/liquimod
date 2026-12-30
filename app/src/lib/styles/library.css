@@ -71,6 +71,19 @@
   transform: translateY(var(--lm-y)) scale(var(--lm-zoom));
   transition: scale .45s var(--lm-ease);
 }
+/* 武器需要保留两端，图鉴和详情共用底色与取景方式。 */
+.lm-weapon .lm-portrait, .lm-weapon-detail .lm-heading .lm-avatar {
+  background: radial-gradient(circle at 50% 42%,
+    color-mix(in srgb, var(--lm-accent) 16%, var(--lm-panel)), var(--lm-panel) 78%);
+}
+.lm-weapon .lm-portrait img, .lm-weapon-detail .lm-heading .lm-avatar img {
+  object-fit: contain;
+  object-position: center;
+  transform: none;
+  padding: 12px;
+}
+.lm-grid-compact .lm-weapon .lm-portrait img { padding: 3px; }
+.lm-weapon-detail .lm-heading .lm-avatar img { padding: 4px; }
 .lm-noportrait {
   position: absolute;
   inset: 0;
