@@ -244,7 +244,7 @@
     position: relative;
     overflow: hidden;
     min-width: 0;
-    background: var(--lm-panel);
+    background: var(--lm-surface, var(--lm-panel));
     border-radius: var(--lm-card-radius);
     box-shadow: var(--lm-card-shadow);
     transition: box-shadow 0.18s;

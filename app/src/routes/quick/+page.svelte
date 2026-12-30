@@ -4,7 +4,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { api, isTauri, type QuickIndex, type QuickMod } from "$lib/api";
   import { supportsRuntime } from "$lib/games";
-  import { applyTheme } from "$lib/theme";
+  import { applyTheme, cachedTheme, type ThemePreferences } from "$lib/theme";
   import { IconClose, IconGrip, IconMonitor, IconPackage, IconRefresh, IconSearch, IconStar } from "$lib/components/icons";
   import { quickRows, filtered, views, type Filter } from "$lib/desktop/rows";
 
@@ -20,6 +20,7 @@
   let search: HTMLInputElement;
   let list: HTMLDivElement;
   let serial = 0;
+  let themeRevision = 0;
   const rows = $derived(quickRows(index));
   const visible = $derived(filtered(rows, view, query));
   const selected = $derived(visible.find((r) => r.mod.id === chosen) ?? visible[0]);
@@ -30,6 +31,7 @@
 
   async function load() {
     const current = ++serial;
+    const themeAtRequest = themeRevision;
     try {
       const data = await api.quickIndex();
       if (current !== serial) return;
@@ -39,7 +41,7 @@
         reset();
       }
       index = data;
-      applyTheme(data.theme);
+      if (themeAtRequest === themeRevision) applyTheme(data.theme, data.appearance);
       error = "";
     } catch (e) {
       if (current === serial) {
@@ -115,26 +117,46 @@
     }
   }
 
+  function syncTheme(prefs: ThemePreferences) {
+    themeRevision++;
+    applyTheme(prefs.theme, prefs.appearance);
+  }
+
   onMount(() => {
     void load();
     const initialFocus = requestAnimationFrame(() => {
       if (document.activeElement === document.body) search.focus();
     });
-    if (!isTauri()) return () => cancelAnimationFrame(initialFocus);
+    if (!isTauri()) {
+      const sync = (event: StorageEvent) => {
+        if (event.key !== "liquimod_theme" && event.key !== "liquimod_appearance") return;
+        syncTheme(cachedTheme());
+      };
+      window.addEventListener("storage", sync);
+      return () => {
+        window.removeEventListener("storage", sync);
+        cancelAnimationFrame(initialFocus);
+      };
+    }
     let cancelled = false;
     let timer: number;
     const cleanup: (() => void)[] = [];
-    function subscribe(event: string) {
-      void listen(event, () => {
+    function subscribe<T>(event: string, handler: (data: T) => void) {
+      void listen<T>(event, ({ payload }) => {
         if (cancelled) return;
+        handler(payload);
+      }).then((off) => { if (cancelled) off(); else cleanup.push(off); })
+        .catch((e) => { error = String(e); });
+    }
+    subscribe("quick-theme-changed", syncTheme);
+    for (const event of ["quick-invalidated", "quick-focused", "game-status-changed", "game-switched"]) {
+      subscribe(event, () => {
         if (event === "quick-focused") { search.focus(); search.select(); }
         if (event === "game-switched") { index = undefined; serial++; }
         clearTimeout(timer);
         timer = window.setTimeout(load, 60);
-      }).then((off) => { if (cancelled) off(); else cleanup.push(off); })
-        .catch((e) => { error = String(e); });
+      });
     }
-    ["quick-invalidated", "quick-focused", "game-status-changed", "game-switched"].forEach(subscribe);
     return () => { cancelled = true; serial++; cancelAnimationFrame(initialFocus); clearTimeout(timer); cleanup.forEach((off) => off()); };
   });
 </script>

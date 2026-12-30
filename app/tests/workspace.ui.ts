@@ -361,6 +361,8 @@ test("键盘导航按实时列数移动，末行和输入控件不越界", async
   const cards = page.locator(".lm-cardbody");
   for (const layout of ["卡片视图", "紧凑视图"]) {
     if (layout === "紧凑视图") await button(page, layout).click();
+    // 视图过渡会在旧画面捕获后更新布局，按生效后的列数验证导航。
+    await expect(button(page, layout)).toHaveAttribute("aria-pressed", "true");
     const columns = await grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
     await cards.first().press("ArrowDown");
     await expect(cards.nth(columns)).toBeFocused();

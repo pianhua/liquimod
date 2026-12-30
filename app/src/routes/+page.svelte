@@ -23,7 +23,11 @@
     clearCharacterImageCache,
   } from "$lib/api";
   import { toast, toastError } from "$lib/toast.svelte";
-  import { applyTheme, type ThemeChoice } from "$lib/theme";
+  import {
+    applyTheme, rememberTheme, resolveAppearance,
+    type Appearance, type ThemeChoice, type ThemePreferences,
+  } from "$lib/theme";
+  import { changeAppearance } from "$lib/glassMotion";
   import { isExternalOffline, viewKey, type EnabledFilter, type ModSort, type View } from "$lib/view";
   import { dispatchEscape, notifyPopoverOpened } from "$lib/esc";
   import { provideLibrary } from "$lib/libraryContext";
@@ -121,7 +125,6 @@
     if (!isTauri() || !config) return;
     void libraryIdentity;
     void indexRevision;
-    void config.theme;
     void config.warn_multiple_mods;
     void config.mods_dir;
     void tagStore.tags;
@@ -273,7 +276,7 @@
         detail: "界面主题、常用快捷键、风险提示与解压密码",
         meta: "设置",
         icon: "settings",
-        keywords: "托盘 常驻 小窗快捷键 键盘 快捷方式 外观 preferences shortcuts keyboard",
+        keywords: "托盘 常驻 小窗快捷键 键盘 快捷方式 外观 视觉风格 液态玻璃 经典 实验性 glass preferences shortcuts keyboard",
         run: () => openSettings("通用偏好"),
       },
       {
@@ -431,8 +434,10 @@
       const themeAtRequest = themeRevision;
       const cfg = await api.getConfig();
       if (!isCurrent()) return;
-      config = themeAtRequest !== themeRevision && config ? { ...cfg, theme: config.theme } : cfg;
-      displayTheme(config.theme);
+      config = themeAtRequest !== themeRevision && config
+        ? { ...cfg, theme: config.theme, appearance: config.appearance }
+        : cfg;
+      displayTheme(config);
       const statusVersion = gameStatusVersion;
       const gameStatus = await api.getGameStatus().catch(() => null);
       if (!isCurrent()) return;
@@ -1057,22 +1062,31 @@
     }
   }
 
-  function displayTheme(theme: string) {
-    applyTheme(theme);
-    try {
-      localStorage.setItem("liquimod_theme", theme);
-    } catch {}
+  function displayTheme({ theme, appearance }: ThemePreferences) {
+    applyTheme(theme, appearance);
+    rememberTheme(theme, appearance);
   }
 
-  async function pickTheme(next: ThemeChoice) {
-    if (themePending || config?.theme === next) return;
+  function pickTheme(next: ThemeChoice) {
+    if (config?.theme !== next) return saveTheme(() => api.setTheme(next));
+  }
+
+  function pickAppearance(next: Appearance) {
+    if (resolveAppearance(config?.appearance) !== next) return saveTheme(() => api.setAppearance(next));
+  }
+
+  async function saveTheme(save: () => Promise<ConfigDto>) {
+    if (themePending) return;
     themePending = true;
     try {
-      const saved = await api.setTheme(next);
+      const saved = await save();
       themeRevision++;
-      // 仅应用本次改动，避免覆盖并发刷新带回的游戏或仓库信息。
-      config = config ? { ...config, theme: saved.theme } : saved;
-      displayTheme(saved.theme);
+      // 原位更新这两个字段，保留并发刷新得到的游戏配置，避免触发小窗重读 Mod 索引。
+      const prefs: ThemePreferences = { theme: saved.theme, appearance: saved.appearance };
+      if (config) Object.assign(config, prefs);
+      else config = saved;
+      if (isTauri()) void emit("quick-theme-changed", prefs).catch(console.error);
+      await changeAppearance(() => displayTheme(prefs));
     } catch (e) {
       toastError(String(e));
     } finally {
@@ -1753,6 +1767,7 @@
         onback={() => void closeSettings()}
         onchanged={refreshLibrary}
         onpicktheme={pickTheme}
+        onpickappearance={pickAppearance}
         {themePending}
         ongamechanged={resetGameScopedState}
         openTab={settingsTabRequest}

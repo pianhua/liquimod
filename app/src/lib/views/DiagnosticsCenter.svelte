@@ -595,7 +595,7 @@
   }
   .diag-overview, .diag-panel {
     border-radius: var(--lm-card-radius);
-    background: var(--lm-panel);
+    background: var(--lm-surface, var(--lm-panel));
     box-shadow: var(--lm-card-shadow);
     padding: 18px 20px;
   }

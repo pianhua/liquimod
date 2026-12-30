@@ -1,0 +1,79 @@
+/* 动效只落在图像、底片和玻璃反光上，保留命中区与定位基准。 */
+:root[data-appearance="glass"]::view-transition { pointer-events: none; }
+/* 两帧交叠时不再让每个控件各自插值，以免文字在中途失去对比度。 */
+:root[data-appearance="glass"]:active-view-transition *, :root[data-appearance="glass"]:active-view-transition *::before, :root[data-appearance="glass"]:active-view-transition *::after {
+  transition: none !important;
+}
+:root[data-appearance="glass"]::view-transition-old(root), :root[data-appearance="glass"]::view-transition-new(root) {
+  animation-duration: .26s;
+  animation-timing-function: var(--lm-ease);
+}
+:root[data-appearance="glass"]:active-view-transition-type(library) .lm-library { view-transition-name: lm-library; }
+:root[data-appearance="glass"]:active-view-transition-type(library)::view-transition-old(root) { display: none; }
+:root[data-appearance="glass"]:active-view-transition-type(library)::view-transition-new(root) { animation: none; }
+:root[data-appearance="glass"]::view-transition-group(lm-library) { overflow: clip; }
+:root[data-appearance="glass"]::view-transition-old(lm-library) { animation: lm-leave .13s ease-in both; }
+:root[data-appearance="glass"]::view-transition-new(lm-library) { animation: lm-arrive .25s .05s var(--lm-ease) both; }
+@keyframes lm-leave { to { opacity: 0; transform: translateY(-6px); } }
+@keyframes lm-arrive { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  :root[data-appearance="glass"]::view-transition-group(*), :root[data-appearance="glass"]::view-transition-old(*), :root[data-appearance="glass"]::view-transition-new(*) { animation: none; }
+}
+
+@keyframes lm-swell { from { opacity: 0; transform: scale(1.09); } }
+@keyframes lm-appear { from { opacity: .42; } }
+@keyframes lm-develop { from { opacity: .55; scale: 1.06; } }
+@keyframes lm-glass-slide { from { transform: translateX(36px); opacity: .3; } }
+@keyframes lm-glass-present { from { opacity: 0; transform: translateY(8px) scale(.955); } }
+@keyframes lm-glass-toast { from { opacity: 0; transform: translateY(10px) scale(.96); } }
+
+:where(:root[data-appearance="glass"]) {
+  .lm-detail .lm-heading .lm-avatar { position: relative; z-index: 2; pointer-events: none; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .lm-grid, .lm-gallery, .lm-listing, .lm-empty, .lm-settings, .lm-inspector:not(.lm-overlay) {
+      animation: lm-appear .26s var(--lm-ease);
+    }
+
+    .lm-grid:not(.lm-grid-compact) .lm-character:nth-child(-n+12) .lm-portrait img {
+      animation: lm-develop .52s var(--lm-ease);
+    }
+
+    /* 按下时只压低阴影和图形，边缘与启动按钮的分界处始终属于原先的控件。 */
+    :is(.lm-primary, .lm-outline, .lm-pair button):enabled:active {
+      box-shadow: inset 0 2px 5px #07172630, 0 1px var(--lm-sheen);
+      transition-duration: 85ms;
+    }
+    :is(.lm-primary, .lm-outline, .lm-pair button) > svg { transition: scale .28s var(--lm-spring); }
+    :is(.lm-primary, .lm-outline, .lm-pair button):enabled:active > svg {
+      scale: .88;
+      transition-duration: 85ms;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .lm-history, .lm-utilities, .lm-primary { position: relative; }
+    :is(.lm-history, .lm-utilities, .lm-primary, .lm-pair, .lm-collection-tools .lm-plain, .lm-portrait)::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      border-radius: inherit;
+      background-image: radial-gradient(105px 76px at var(--lm-point, -120px -120px), #ffffff29, transparent);
+    }
+    /* 控件反光只沿轮廓走，避免指针经过文字时降低对比度。 */
+    :is(.lm-history, .lm-utilities, .lm-primary, .lm-pair, .lm-collection-tools .lm-plain)::after {
+      padding: 1.5px;
+      background-image: radial-gradient(64px 44px at var(--lm-point, -120px -120px), #ffffffce, transparent);
+      mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      mask-composite: exclude;
+    }
+  }
+
+  @media (forced-colors: active) {
+    *, *::before, *::after {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+}

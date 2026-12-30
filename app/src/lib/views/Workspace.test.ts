@@ -1,10 +1,12 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { invoke } from "@tauri-apps/api/core";
+import { emit } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Page from "../../routes/+page.svelte";
-import { api, type ModDto, type ModIndexDto } from "$lib/api";
+import QuickWindow from "../../routes/quick/+page.svelte";
+import { api, type ConfigDto, type ModDto, type ModIndexDto, type QuickIndex } from "$lib/api";
 import { installJobs } from "$lib/install.svelte";
 import { toasts } from "$lib/toast.svelte";
 
@@ -116,6 +118,8 @@ describe("主窗口整合", () => {
     try {
       await fireEvent.click(theme.getByRole("button", { name: "亮色" }));
       await fireEvent.click(theme.getByRole("button", { name: "跟随系统" }));
+      await click(/液态玻璃/);
+      expect(ipc).not.toHaveBeenCalledWith("set_theme", { appearance: "glass" });
       await click("切换明暗主题");
       expect(write).toHaveBeenCalledTimes(1);
       reject("主题保存失败");
@@ -130,6 +134,80 @@ describe("主窗口整合", () => {
       expect(readCount()).toBe(before);
     } finally {
       write.mockRestore();
+    }
+  });
+
+  it("实验性风格保存失败不改变主题，成功时单独同步小窗，旧刷新不会回滚风格", async () => {
+    localStorage.setItem("liquimod_appearance", "glass");
+    render(Page);
+    await screen.findByRole("button", { name: /^流萤/ });
+    await click("设置");
+    await fireEvent.click(screen.getByRole("tab", { name: "通用偏好" }));
+    const group = screen.getByRole("group", { name: "视觉风格" });
+    const root = document.documentElement;
+    const initial = await api.getConfig();
+    expect(root.dataset.appearance).toBe("classic");
+    expect(localStorage.getItem("liquimod_appearance")).toBe("classic");
+    const write = vi.spyOn(api, "setAppearance")
+      .mockRejectedValueOnce("外观保存失败")
+      .mockResolvedValue({ ...initial, appearance: "glass" });
+    const read = vi.spyOn(api, "getConfig");
+    try {
+      await click(/液态玻璃/);
+      await waitFor(() => expect(group).toHaveAttribute("aria-busy", "false"));
+      expect(root.dataset.appearance).toBe("classic");
+      expect(localStorage.getItem("liquimod_appearance")).toBe("classic");
+      expect(toasts).toContainEqual(expect.objectContaining({ kind: "warn", message: "外观保存失败" }));
+
+      let finish!: (config: ConfigDto) => void;
+      read.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+      native.events.get("library-changed")?.({ payload: { added: 0, removed: 0 } });
+      await tick();
+      expect(read).toHaveBeenCalledOnce();
+      vi.mocked(emit).mockClear();
+      await click(/液态玻璃/);
+      await waitFor(() => expect(root.dataset.appearance).toBe("glass"));
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(write).toHaveBeenCalledWith("glass");
+      expect(emit).toHaveBeenCalledWith("quick-theme-changed", { theme: "dark", appearance: "glass" });
+      finish(initial);
+      await tick();
+      expect(root.dataset.appearance).toBe("glass");
+      expect(root.dataset.themeChoice).toBe("dark");
+      expect(localStorage.getItem("liquimod_appearance")).toBe("glass");
+      expect(within(group).getByRole("button", { name: /液态玻璃/ })).toHaveAttribute("aria-pressed", "true");
+    } finally {
+      write.mockRestore();
+      read.mockRestore();
+    }
+  });
+
+  it("桌面小窗直接接收风格与明暗，进行中的旧索引不能覆盖它们", async () => {
+    let finish!: (index: QuickIndex) => void;
+    const read = vi.spyOn(api, "quickIndex")
+      .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    try {
+      render(QuickWindow);
+      await waitFor(() => expect(read).toHaveBeenCalledOnce());
+      native.events.get("quick-theme-changed")?.({ payload: { theme: "light", appearance: "glass" } });
+      finish({
+        game: "hsr", library_root: "C:/test/Library", display_name: "星穹铁道",
+        theme: "dark", appearance: "classic", configured: true, warn_multiple: true,
+        running: false, mods: [], tags: [],
+      });
+      await tick();
+      expect(document.documentElement.dataset.appearance).toBe("glass");
+      expect(document.documentElement.dataset.theme).toBe("light");
+      const input = screen.getByRole("searchbox");
+      await fireEvent.input(input, { target: { value: "流萤" } });
+      native.events.get("quick-theme-changed")?.({ payload: { theme: "dark", appearance: "classic" } });
+      await tick();
+      expect(document.documentElement.dataset.appearance).toBe("classic");
+      expect(document.documentElement.dataset.theme).toBe("dark");
+      expect(input).toHaveValue("流萤");
+      expect(read).toHaveBeenCalledOnce();
+    } finally {
+      read.mockRestore();
     }
   });
 

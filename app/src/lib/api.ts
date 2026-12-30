@@ -1,12 +1,13 @@
 import { assetKeys, builtInGames, gameCores, isGameId, normalizeGame, supportsRuntime, type GameId } from "./games";
 import { resourceCatalog } from "./mockCatalog";
+import { cachedTheme, type Appearance, type ThemePreferences } from "./theme";
 import { invoke } from "@tauri-apps/api/core";
 import { readonly, writable } from "svelte/store";
 import { weaponTypeLabel } from "./elements";
 import { mockTagCatalog } from "./mockTags";
 import { mockManagement } from "./management/mock";
 
-export interface ConfigDto {
+export interface ConfigDto extends ThemePreferences {
   active_game: string;
   storage_root: string;
   library_root: string;
@@ -15,7 +16,6 @@ export interface ConfigDto {
   mod_sources: string[];
   auto_enable: boolean;
   warn_multiple_mods: boolean;
-  theme: string;
   character_category_name: string;
   game_exe: string | null;
   loader_exe: string | null;
@@ -220,8 +220,8 @@ export interface DesktopStatus { active: DesktopOptions; warning: string | null 
 export interface QuickMod extends ModRef {
   label: string; enabled: boolean; is_favorite: boolean; source_available: boolean;
 }
-export interface QuickIndex extends LibraryIdentity {
-  display_name: string; theme: string; configured: boolean; warn_multiple: boolean;
+export interface QuickIndex extends LibraryIdentity, ThemePreferences {
+  display_name: string; configured: boolean; warn_multiple: boolean;
   running: boolean; mods: QuickMod[]; tags: ModTag[];
 }
 export type KeyAlias = { section: string; key: string; alias: string };
@@ -431,7 +431,7 @@ const mockConfig: ConfigDto = {
   mod_sources: [],
   auto_enable: false,
   warn_multiple_mods: true,
-  theme: "auto",
+  ...cachedTheme(),
   character_category_name: "角色",
   game_exe: null,
   loader_exe: null,
@@ -739,7 +739,10 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         mockConfig.warn_multiple_mods = Boolean(args?.enabled);
         return structuredClone(mockConfig) as T;
       case "set_theme":
-        mockConfig.theme = String(args?.theme ?? "auto");
+        if (args?.theme !== undefined) mockConfig.theme = String(args.theme);
+        if (args?.appearance === "glass" || args?.appearance === "classic") {
+          mockConfig.appearance = args.appearance;
+        }
         return structuredClone(mockConfig) as T;
       case "set_character_category_name": {
         const n = String(args?.name ?? "").trim();
@@ -922,7 +925,8 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
           mods_dir: `${String(args?.path ?? "")}/Mods`,
           auto_enable: false,
           warn_multiple_mods: true,
-          theme: "auto",
+          theme: mockConfig.theme,
+          appearance: mockConfig.appearance,
           character_category_name: "角色",
           game_exe: "D:/Games/Star Rail/Game/StarRail.exe",
           loader_exe: null,
@@ -943,7 +947,7 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
         const context = { game, library_root: mockConfig.library_root };
         const entries = await call<ModIndexDto[]>("list_mod_index");
         return {
-          ...context, display_name: mockGames.find((x) => x.id === game)?.display_name, theme: mockConfig.theme,
+          ...context, display_name: mockGames.find((x) => x.id === game)?.display_name, ...cachedTheme(),
           configured: supportsRuntime(game), running: false, warn_multiple: mockConfig.warn_multiple_mods, tags: mockTagCatalog(context),
           mods: entries.map((m) => ({ ...m, source_available: true,
             label: activeCharacters().find((x) => x.internal_name === m.character)?.display_name ?? m.character })),
@@ -1250,6 +1254,7 @@ export const api = {
   setWarnMultipleMods: (enabled: boolean) =>
     call<ConfigDto>("set_warn_multiple_mods", { enabled }),
   setTheme: (theme: string) => call<ConfigDto>("set_theme", { theme }),
+  setAppearance: (appearance: Appearance) => call<ConfigDto>("set_theme", { appearance }),
   setCharacterCategoryName: (name: string) => call<ConfigDto>("set_character_category_name", { name }),
   listCategories: () => call<CategoryDto[]>("list_categories"),
   createCategory: (name: string) => call<number>("create_category", { name }),

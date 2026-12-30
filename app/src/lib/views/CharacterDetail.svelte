@@ -1358,24 +1358,26 @@
           <circle cx="18.5" cy="12" r="1.6" />
         </svg>
       </button>
-      <PresetMenu onapplied={handlePresetApplied} applyDisabled={gameRunning} />
-      <button
-        type="button"
-        class="lm-plain lm-sort"
-        aria-haspopup="menu"
-        aria-expanded={sortMenuOpen}
-        aria-label={`排序 · ${sortLabel}`}
-        title="排序"
-        onclick={openSortMenu}
-      >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="m7 4-3 3h6L7 4ZM7 7v13M17 20l3-3h-6l3 3ZM17 17V4" />
-        </svg>
-        <span>{sortLabel}</span>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="m6 9 6 6 6-6" />
-        </svg>
-      </button>
+      <div class="lm-collection-tools">
+        <PresetMenu onapplied={handlePresetApplied} applyDisabled={gameRunning} />
+        <button
+          type="button"
+          class="lm-plain lm-sort"
+          aria-haspopup="menu"
+          aria-expanded={sortMenuOpen}
+          aria-label={`排序 · ${sortLabel}`}
+          title="排序"
+          onclick={openSortMenu}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m7 4-3 3h6L7 4ZM7 7v13M17 20l3-3h-6l3 3ZM17 17V4" />
+          </svg>
+          <span>{sortLabel}</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </button>
+      </div>
       <span class="lm-vline" aria-hidden="true"></span>
       <button
         type="button"

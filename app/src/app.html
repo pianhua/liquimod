@@ -10,9 +10,12 @@
       (function () {
         try {
           var t = localStorage.getItem("liquimod_theme");
+          document.documentElement.dataset.appearance =
+            localStorage.getItem("liquimod_appearance") === "glass" ? "glass" : "classic";
           var isDark = t === "dark" || (t !== "light" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
           document.documentElement.dataset.theme = isDark ? "dark" : "light";
         } catch (e) {
+          document.documentElement.dataset.appearance = "classic";
           document.documentElement.dataset.theme = "dark";
         }
       })();

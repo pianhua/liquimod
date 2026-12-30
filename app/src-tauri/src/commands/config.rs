@@ -699,17 +699,44 @@ pub fn set_warn_multiple_mods(
 }
 
 #[tauri::command]
-pub fn set_theme(state: tauri::State<AppState>, theme: String) -> Result<ConfigDto, String> {
-    if !["auto", "light", "dark"].contains(&theme.as_str()) {
-        return Err("主题只能是 auto / light / dark".to_string());
+pub async fn set_theme(
+    state: tauri::State<'_, AppState>,
+    theme: Option<String>,
+    appearance: Option<Appearance>,
+) -> Result<ConfigDto, String> {
+    let config = state.config.clone();
+    let path = state.config_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut current = lock_mutex(&config, "config")?;
+        save_theme(&mut current, &path, theme, appearance)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn save_theme(
+    current: &mut Config,
+    path: &Path,
+    theme: Option<String>,
+    appearance: Option<Appearance>,
+) -> Result<ConfigDto, String> {
+    if theme.is_none() && appearance.is_none() {
+        return Err("请选择明暗模式或视觉风格".into());
     }
-    let mut config = lock_mutex(&state.config, "config")?;
-    config.theme = theme.clone();
-    config
-        .save_to(&state.config_path)
+    let mut next = current.clone();
+    if let Some(theme) = theme {
+        if !matches!(theme.as_str(), "auto" | "light" | "dark") {
+            return Err("主题只能是 auto / light / dark".into());
+        }
+        next.theme = theme;
+    }
+    if let Some(appearance) = appearance {
+        next.appearance = appearance;
+    }
+    next.save_to(path)
         .map_err(|e| format!("配置保存失败：{e}"))?;
-    tracing::info!("theme = {theme}");
-    Ok(config_dto(&config))
+    *current = next;
+    Ok(config_dto(current))
 }
 
 #[tauri::command]
@@ -1284,6 +1311,56 @@ pub fn import_3dmigoto_dir(
 
     crate::start_watcher(&app, state.inner());
     Ok(dto)
+}
+
+#[cfg(test)]
+mod theme_tests {
+    use super::*;
+
+    #[test]
+    fn style_and_mode_persist_independently_across_games() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let mut cfg = Config::load_from(&path);
+        assert_eq!(cfg.appearance, Appearance::Classic);
+        let dto = save_theme(&mut cfg, &path, None, Some(Appearance::Glass)).unwrap();
+        assert_eq!(dto.theme, "auto");
+        assert_eq!(dto.appearance, Appearance::Glass);
+        let mut cfg = Config::load_from(&path);
+        cfg.switch_active_game("genshin", dir.path()).unwrap();
+        let dto = save_theme(&mut cfg, &path, Some("dark".into()), None).unwrap();
+        assert_eq!(dto.appearance, Appearance::Glass);
+        let mut cfg = Config::load_from(&path);
+        assert_eq!(cfg.theme, "dark");
+        assert_eq!(cfg.appearance, Appearance::Glass);
+        save_theme(&mut cfg, &path, None, Some(Appearance::Classic)).unwrap();
+        let cfg = Config::load_from(&path);
+        assert_eq!(cfg.theme, "dark");
+        assert_eq!(cfg.appearance, Appearance::Classic);
+        assert_eq!(cfg.active_game, "genshin");
+    }
+
+    #[test]
+    fn rejected_or_failed_update_leaves_live_and_saved_preferences_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let mut cfg = Config::load_from(&path);
+        cfg.save_to(&path).unwrap();
+        let original = cfg.clone();
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(save_theme(&mut cfg, &path, None, None).is_err());
+        assert!(save_theme(&mut cfg, &path, Some("glass".into()), None).is_err());
+        let invalid = path.join("config.json");
+        assert!(save_theme(
+            &mut cfg,
+            &invalid,
+            Some("dark".into()),
+            Some(Appearance::Glass)
+        )
+        .is_err());
+        assert_eq!(original, cfg);
+        assert_eq!(bytes, std::fs::read(&path).unwrap());
+    }
 }
 
 #[cfg(test)]

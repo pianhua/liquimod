@@ -1,9 +1,15 @@
 <script lang="ts">
   import "../app.css";
   import { onMount } from "svelte";
+  import { glassMotion } from "$lib/glassMotion";
+  import { appearance } from "$lib/theme";
   import Toast from "$lib/components/Toast.svelte";
   import TooltipRoot from "$lib/components/TooltipRoot.svelte";
   let { children } = $props();
+
+  $effect(() => {
+    if ($appearance === "glass") return glassMotion();
+  });
 
   onMount(() => {
     function handleContextMenu(e: MouseEvent) {

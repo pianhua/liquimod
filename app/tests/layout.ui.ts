@@ -2,9 +2,10 @@ import { expect, test, type Locator } from "@playwright/test";
 
 test.use({ contextOptions: { reducedMotion: "reduce" } });
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page }, { project }) => {
   await page.goto("/");
   expect(await page.evaluate(() => "__TAURI_INTERNALS__" in window)).toBe(false);
+  await expect(page.locator("html")).toHaveAttribute("data-appearance", project.name);
   await expect(page.locator(".lm-character").first()).toBeVisible();
 });
 
@@ -77,13 +78,13 @@ test("标题栏在宽度切换点留出拖动空间，最小窗口默认分类�
   aligned(title.centerY, (await bounds(page.locator(".lm-heading h1"))).centerY, "进入详情时标题不跳动");
 });
 
-test("标题栏与导入区分隔线共用一列，进入详情后导入按钮仍靠齐右边线", async ({ page }) => {
+test("标题栏与导入区分隔线共用一列，进入详情后导入按钮仍靠齐右边线", async ({ page }, { project }) => {
   const windowLine = page.getByRole("banner").locator(".lm-vline");
   const actions = page.locator(".lm-actions");
   const actionLine = actions.locator(".lm-vline");
   const importButton = actions.getByRole("button", { name: "导入 Mod" });
   const sizes = [
-    [900, 600], [900, 800], [1060, 740], [1061, 741], [1080, 800], [1081, 800],
+    [900, 600], [900, 800], [1023, 800], [1024, 800], [1060, 740], [1061, 741], [1080, 800], [1081, 800],
     [1200, 800], [1200, 700], [1399, 800], [1400, 800], [1440, 700],
   ];
   const gridEdges = new Map<number, number>();
@@ -101,11 +102,17 @@ test("标题栏与导入区分隔线共用一列，进入详情后导入按钮�
       const lower = await bounds(actionLine);
       expect(lower.centerX, context + " 分隔线横坐标").toBe(upper.centerX);
       expect([lower.width, lower.height]).toEqual([upper.width, upper.height]);
+      if (project.name === "glass") {
+        const utilities = await bounds(page.locator(".lm-utilities"));
+        const tools = await bounds(actions.locator(".lm-collection-tools"));
+        aligned(utilities.x, tools.x, context + " 两排工具组左边缘");
+        aligned(utilities.right, tools.right, context + " 两排工具组右边缘");
+      }
     }
   }
 });
 
-test("最小窗口下详情操作保留完整排序名称，键盘顺序与视觉顺序一致", async ({ page }) => {
+test("最小窗口下详情操作保留完整排序名称，键盘顺序与视觉顺序一致", async ({ page }, { project }) => {
   await page.setViewportSize({ width: 900, height: 600 });
   await page.getByRole("button", { name: /^黄泉 ·/ }).click();
   const actions = page.locator(".lm-actions");
@@ -124,6 +131,10 @@ test("最小窗口下详情操作保留完整排序名称，键盘顺序与视�
   await sort.click();
   await page.getByRole("menuitemradio", { name: "启用状态置顶" }).click();
   await expect(sort.getByText("启用状态置顶")).toBeVisible();
+  if (project.name === "glass") {
+    aligned((await bounds(page.locator(".lm-utilities"))).x,
+      (await bounds(actions.locator(".lm-collection-tools"))).x, "最长排序与标题栏工具组对齐");
+  }
   const buttons = await Promise.all([more, preset, sort, add].map(bounds));
   for (let i = 1; i < buttons.length; i++) expect(buttons[i].x).toBeGreaterThan(buttons[i - 1].right);
   await add.click();

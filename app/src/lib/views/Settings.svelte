@@ -15,7 +15,7 @@
     type GameInfoDto,
     type ModDto,
   } from "$lib/api";
-  import type { ThemeChoice } from "$lib/theme";
+  import { resolveAppearance, type Appearance, type ThemeChoice } from "$lib/theme";
   import ThemePicker from "$lib/components/ThemePicker.svelte";
   import ShortcutReference from "$lib/components/ShortcutReference.svelte";
   import { toast, toastError } from "$lib/toast.svelte";
@@ -43,6 +43,7 @@
     IconWrench,
   } from "$lib/components/icons";
 
+  const appearances: Appearance[] = ["classic", "glass"];
   type TabId = "游戏配置" | "运行组件" | "诊断与维护" | "Mod 与存储" | "通用偏好" | "连接与数据" | "关于";
   const allGroups: { label: string; items: { id: TabId; icon: typeof IconSliders; tint: string }[] }[] = [
     { label: "当前游戏", items: [
@@ -68,6 +69,7 @@
     onworkmode,
     ongamechanged,
     onpicktheme,
+    onpickappearance,
     themePending = false,
     gameRunning = false,
   }: {
@@ -83,6 +85,7 @@
     /** 可选：切换游戏成功后通知父级重置会话内视图状态。 */
     ongamechanged?: () => void;
     onpicktheme?: (theme: ThemeChoice) => void;
+    onpickappearance?: (appearance: Appearance) => void;
     themePending?: boolean;
     /** 游戏运行中：工作模式行与游戏切换禁用。 */
     gameRunning?: boolean;
@@ -1396,7 +1399,27 @@
           </section>
         {/if}
       {:else if activeTab === "通用偏好"}
-        <section class="settings-group"><h3>界面主题</h3>
+        <section class="settings-group">
+          <div class="theme-heading">
+            <h3>界面主题</h3>
+            <div class="lm-segment" role="group" aria-label="视觉风格" aria-busy={themePending}>
+              {#each appearances as style}
+                {@const active = resolveAppearance(config?.appearance) === style}
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  aria-disabled={themePending || !onpickappearance}
+                  onclick={() => !themePending && !active && onpickappearance?.(style)}
+                >
+                  {#if style === "glass"}
+                    液态玻璃 <span class="experiment">实验性</span>
+                  {:else}
+                    经典
+                  {/if}
+                </button>
+              {/each}
+            </div>
+          </div>
           <ThemePicker value={config?.theme ?? "auto"} busy={themePending} onpick={onpicktheme} />
 
           <div class="lm-setting">
@@ -1651,7 +1674,7 @@
   .settings-page-head { margin-bottom: 14px; font-size: 21px; line-height: 28px; }
   .settings-hero {
     padding: 20px 32% 20px 20px;
-    background: var(--lm-panel) url("../assets/brand/controller.svg") right 4% center / min(24%, 160px) auto no-repeat;
+    background: var(--lm-surface, var(--lm-panel)) url("../assets/brand/controller.svg") right 4% center / min(24%, 160px) auto no-repeat;
     box-shadow: var(--lm-card-shadow);
     border-radius: var(--lm-card-radius);
     overflow-wrap: anywhere;
@@ -1661,7 +1684,27 @@
   .settings-hero-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
   .settings-hero-actions:empty { display: none; }
   .settings-group { margin-top: 16px; }
-  .settings-group > h3 { font-size: 16px; line-height: 24px; padding-top: 16px; }
+  .settings-group > h3, .theme-heading h3 { font-size: 16px; line-height: 24px; }
+  .settings-group > h3 { padding-top: 16px; }
+  .theme-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 12px;
+  }
+  .theme-heading .lm-segment { height: 36px; }
+  .theme-heading button { gap: 6px; padding-inline: 14px; }
+  .experiment {
+    color: var(--lm-accent);
+    background: color-mix(in srgb, var(--lm-accent) 10%, transparent);
+    font-size: 11px;
+    font-weight: 600;
+    border-radius: var(--lm-pill);
+    padding: 1px 6px;
+    line-height: 16px;
+  }
   .settings-group > :last-child { border-bottom: 0; }
   .settings-group > .lm-setting > div:only-child { display: block; max-width: 100%; }
   @container (max-width: 580px) {
@@ -1670,7 +1713,7 @@
     .lm-setting .lm-game-trigger { width: 188px; }
   }
   @container (max-width: 460px) {
-    .settings-hero { padding: 16px; background: var(--lm-panel); }
+    .settings-hero { padding: 16px; background: var(--lm-surface, var(--lm-panel)); }
     .settings-group > .lm-setting { align-items: flex-start; flex-direction: column; }
     .settings-group > .lm-setting > div:last-child { max-width: 100%; }
   }

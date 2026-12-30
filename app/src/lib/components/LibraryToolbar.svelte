@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { changeAppearance } from "$lib/glassMotion";
   import { currentLibrary } from "$lib/libraryContext";
   const library = currentLibrary();
   import type { CharacterSortOption } from "$lib/api";
@@ -51,6 +52,15 @@
   const enabledTotal = $derived(rows.reduce((n, row) => n + row.enabled, 0));
   const sortLabel = $derived(sortOptions.find((o) => o.value === sort)?.label ?? "默认排序");
 
+  let layoutRequest = 0;
+  function setCompact(next: boolean) {
+    const request = ++layoutRequest;
+    if (next === compact) return;
+    void changeAppearance(() => {
+      if (request === layoutRequest) compact = next;
+    }, "library");
+  }
+
   let sortAnchor = $state<HTMLButtonElement>();
   let sortOpen = $state(false);
   const sortMenu = $derived.by((): MenuOption[] =>
@@ -71,21 +81,23 @@
     {/if}
   {/snippet}
   {#snippet actions()}
-    <PresetMenu onapplied={onapplied ?? (() => {})} applyDisabled={gameRunning} />
-    <button
-      bind:this={sortAnchor}
-      type="button"
-      class="lm-plain lm-sort"
-      aria-haspopup="menu"
-      aria-expanded={sortOpen}
-      aria-label={`排序 · ${sortLabel}`}
-      title={"排序 · " + sortLabel}
-      onclick={() => (sortOpen = !sortOpen)}
-    >
-      <IconSort />
-      <span>{sortLabel}</span>
-      <IconChevronDown />
-    </button>
+    <div class="lm-collection-tools">
+      <PresetMenu onapplied={onapplied ?? (() => {})} applyDisabled={gameRunning} />
+      <button
+        bind:this={sortAnchor}
+        type="button"
+        class="lm-plain lm-sort"
+        aria-haspopup="menu"
+        aria-expanded={sortOpen}
+        aria-label={`排序 · ${sortLabel}`}
+        title={"排序 · " + sortLabel}
+        onclick={() => (sortOpen = !sortOpen)}
+      >
+        <IconSort />
+        <span>{sortLabel}</span>
+        <IconChevronDown />
+      </button>
+    </div>
     <span class="lm-vline" aria-hidden="true"></span>
     <button
       type="button"
@@ -138,10 +150,10 @@
     仅看有 Mod
   </button>
   <div class="lm-segment" role="group" aria-label="图鉴布局">
-    <button type="button" class="lm-icon" aria-label="卡片视图" title="卡片视图" aria-pressed={!compact} onclick={() => (compact = false)}>
+    <button type="button" class="lm-icon" aria-label="卡片视图" title="卡片视图" aria-pressed={!compact} onclick={() => setCompact(false)}>
       <IconGrid />
     </button>
-    <button type="button" class="lm-icon" aria-label="紧凑视图" title="紧凑视图" aria-pressed={compact} onclick={() => (compact = true)}>
+    <button type="button" class="lm-icon" aria-label="紧凑视图" title="紧凑视图" aria-pressed={compact} onclick={() => setCompact(true)}>
       <IconList />
     </button>
   </div>
