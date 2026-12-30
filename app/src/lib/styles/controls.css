@@ -225,6 +225,7 @@ progress { width: 100%; height: 6px; accent-color: var(--lm-accent); }
   padding-inline: 0;
 }
 .lm-actions > .lm-icon { border-radius: 50%; }
+.lm-collection-tools { display: contents; }
 .lm-actions .lm-segment { margin-right: 4px; }
 .lm-return { margin-left: calc(8px - var(--lm-control-height) / 2); }
 .lm-avatar {

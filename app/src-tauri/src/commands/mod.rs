@@ -11,7 +11,7 @@ mod plans;
 mod quick;
 mod tags;
 
-use crate::config::Config;
+use crate::config::{Appearance, Config};
 use crate::state::{lock_mutex, AppState};
 use base64::Engine;
 use liquimod_core::archive::install::{
@@ -111,6 +111,7 @@ pub struct ConfigDto {
     pub auto_enable: bool,
     pub warn_multiple_mods: bool,
     pub theme: String,
+    pub appearance: Appearance,
     pub character_category_name: String,
     pub game_exe: Option<String>,
     pub loader_exe: Option<String>,
@@ -397,6 +398,7 @@ pub fn config_dto(c: &Config) -> ConfigDto {
         auto_enable: c.auto_enable,
         warn_multiple_mods: c.warn_multiple_mods,
         theme: c.theme.clone(),
+        appearance: c.appearance,
         character_category_name: c.character_category_name.clone(),
         game_exe: c.game_exe.as_ref().map(|p| p.display().to_string()),
         loader_exe: c.loader_exe.as_ref().map(|p| p.display().to_string()),
@@ -1140,6 +1142,7 @@ mod tests {
             auto_enable: false,
             warn_multiple_mods: true,
             theme: "auto".into(),
+            appearance: Appearance::Classic,
             character_category_name: "角色".into(),
             game_exe: None,
             loader_exe: None,
@@ -1364,6 +1367,7 @@ mod tests {
             auto_enable: false,
             warn_multiple_mods: true,
             theme: "auto".into(),
+            appearance: Appearance::Classic,
             character_category_name: "角色".into(),
             game_exe: None,
             loader_exe: None,
@@ -1750,6 +1754,7 @@ mod tests {
             auto_enable: false,
             warn_multiple_mods: true,
             theme: "auto".into(),
+            appearance: Appearance::Classic,
             character_category_name: "角色".into(),
             game_exe: None,
             loader_exe: None,

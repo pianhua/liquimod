@@ -4,6 +4,8 @@
 @import "./lib/styles/library.css";
 @import "./lib/styles/workspace.css";
 @import "./lib/styles/overlays.css";
+@import "./lib/styles/glass.css";
+@import "./lib/styles/glassMotion.css";
 
 /* 页面边距和列间距按窗口分档，列宽分配剩余空间。滚动区与固定工具栏共用左右边界。 */
 :root {

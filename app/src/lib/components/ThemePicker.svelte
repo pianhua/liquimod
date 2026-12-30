@@ -96,7 +96,7 @@
     inset: 0;
     display: grid;
     grid-template-columns: 24% 1fr;
-    background: var(--lm-canvas);
+    background: var(--lm-wallpaper, var(--lm-canvas));
     pointer-events: none;
   }
   .lm-theme-sample + .lm-theme-sample { clip-path: polygon(58% 0, 100% 0, 100% 100%, 42% 100%); }

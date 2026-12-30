@@ -6,6 +6,22 @@ use std::path::{Path, PathBuf};
 static SAVE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static TEMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Appearance {
+    #[default]
+    Classic,
+    Glass,
+}
+
+// 旧版及未知风格只回退外观，保留路径和其他偏好。IPC 参数仍按枚举严格校验。
+fn deserialize_appearance<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Appearance, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
 fn default_theme() -> String {
     "auto".into()
 }
@@ -101,6 +117,8 @@ pub struct Config {
     pub warn_multiple_mods: bool,
     #[serde(default = "default_theme")]
     pub theme: String,
+    #[serde(default, deserialize_with = "deserialize_appearance")]
+    pub appearance: Appearance,
     #[serde(default = "default_character_category_name")]
     pub character_category_name: String,
     #[serde(default)]
@@ -408,6 +426,7 @@ impl Config {
             auto_enable: false,
             warn_multiple_mods: default_warn_multiple_mods(),
             theme: default_theme(),
+            appearance: Appearance::default(),
             character_category_name: default_character_category_name(),
             game_exe: None,
             loader_exe: None,
@@ -761,6 +780,7 @@ mod tests {
             auto_enable: true,
             warn_multiple_mods: true,
             theme: "auto".into(),
+            appearance: Appearance::Classic,
             character_category_name: "角色".into(),
             game_exe: None,
             loader_exe: None,
@@ -837,14 +857,32 @@ mod tests {
         std::fs::write(&path, r#"{"library_root":"C:/L","mods_dir":null}"#).unwrap();
         let c = Config::load_from(&path);
         assert_eq!(c.theme, "auto");
+        assert_eq!(c.appearance, Appearance::Classic);
         assert_eq!(c.character_category_name, "角色");
         let mut c = c;
         c.theme = "light".into();
+        c.appearance = Appearance::Glass;
         c.character_category_name = "机体".into();
         c.save_to(&path).unwrap();
         let c2 = Config::load_from(&path);
         assert_eq!(c2.theme, "light");
+        assert_eq!(c2.appearance, Appearance::Glass);
         assert_eq!(c2.character_category_name, "机体");
+    }
+
+    #[test]
+    fn invalid_appearance_resets_only_the_style() {
+        for value in [r#""unknown""#, "null", "{}", "42"] {
+            let json = format!(
+                r#"{{"library_root":"C:/L","theme":"dark","appearance":{value},"auto_enable":true}}"#
+            );
+            let cfg: Config = serde_json::from_str(&json).unwrap();
+            assert_eq!(cfg.appearance, Appearance::Classic);
+            assert_eq!(cfg.theme, "dark");
+            assert!(cfg.auto_enable);
+            assert_eq!(cfg.library_root, Path::new("C:/L"));
+            assert!(serde_json::from_str::<Appearance>(value).is_err());
+        }
     }
 
     #[test]
