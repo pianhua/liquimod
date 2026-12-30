@@ -217,7 +217,12 @@
       tabindex="-1"
       onclick={closeAndFocus}
     ></button>
-    <div class="lm-popover lm-preset-pop" class:lm-preset-wide={searchable} class:lm-preset-pop-block={block}>
+    <div
+      class="lm-popover lm-preset-pop"
+      class:lm-preset-wide={searchable}
+      class:lm-preset-pop-block={block}
+      style:--lm-menu-origin={block ? "center bottom" : `calc(100% - ${(trigger?.offsetWidth ?? 0) / 2}px) top`}
+    >
       <div class="lm-preset-head">
         {#if management && (!searchable || loadError)}
           {@render managePlans()}

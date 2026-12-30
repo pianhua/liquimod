@@ -15,7 +15,7 @@ npm run test:ui
 常规场景在 `classic` 和 `glass` 两个项目中各跑一遍。单独验证一种风格时，在构建后执行 `npx playwright test --project=glass` 或 `npx playwright test --project=classic`。
 
 - `appearance.ui.ts` 从默认的经典风格开始，验证风格与明暗独立保存、重载、小窗联动和切回经典后的清理。
-- `motion.ui.ts` 在实验性液态玻璃下验证选择动画、指针反馈、布局切换及减少动态与透明度偏好。
+- `motion.ui.ts` 在液态玻璃下验证选择动画、指针反光、收藏反馈、头像往返、菜单展开方向和布局切换。覆盖快速中断、减少动态与透明度偏好。
 - `workspace.ui.ts` 验证 900 × 600 至 1920 像素宽窗口下的布局、输入、焦点、弹窗、拖拽、滚动、主题和图片预览。
 - `tags.ui.ts` 验证标签编辑、批量增减、组合筛选、跨视图搜索、窄分栏与亮暗主题下的无障碍表现。
 - `accessibility.ui.ts` 在亮暗两套主题下对主要界面运行 axe-core。自动检查能定位部分无障碍问题，读屏顺序、真实对比感受和操作便利性仍需人工评估。

@@ -1,6 +1,6 @@
-import { tick } from "svelte";
+import { cancelPortrait } from "./portraitMotion";
+import { motionEnabled, reducedMotion } from "./theme";
 
-const reducedMotion = "(prefers-reduced-motion: reduce), (forced-colors: active)";
 const selection = [
   ".lm-navitem.lm-active", ".lm-el[aria-pressed=true]",
   ".lm-segment > button[aria-pressed=true]", ".lm-management nav [aria-current=page]",
@@ -10,10 +10,36 @@ const surfaces = ".lm-portrait, .lm-history, .lm-utilities, .lm-primary:enabled,
 // 只移动按钮的底片。直接读同一批 DOM 更新中取消选中的按钮，键盘与指针共用一条路径。
 function followSelection() {
   const moving = new Map<Element, Animation>();
+  function track(key: Element, animation: Animation) {
+    moving.get(key)?.cancel();
+    moving.set(key, animation);
+    animation.onfinish = animation.oncancel = () => {
+      if (moving.get(key) === animation) moving.delete(key);
+    };
+  }
+
   const observer = new MutationObserver((records) => {
     for (const { target, oldValue } of records) {
+      if (!(target instanceof HTMLButtonElement) || !target.isConnected) continue;
+      // 只响应这次写入成功后的状态变化，载入已收藏卡片或请求失败时不重播。
+      if (target.classList.contains("lm-favorite")) {
+        if (oldValue === "false" && target.matches('[aria-pressed="true"][aria-busy="true"]')) {
+          const icon = target.querySelector("svg");
+          if (icon) track(icon, icon.animate([
+            { scale: ".72" }, { scale: "1.24", offset: .38 }, { scale: ".96", offset: .72 }, { scale: "1" },
+          ], { id: "lm-heart", duration: 360, easing: "ease-out" }));
+          track(target, target.animate([
+            { transform: "scale(.45)", opacity: 0 },
+            { transform: "scale(.8)", opacity: .84, offset: .3 },
+            { transform: "scale(1.24)", opacity: 0 },
+          ], { id: "lm-heart-ring", pseudoElement: "::after", duration: 340, easing: "ease-out" }));
+        } else {
+          moving.get(target)?.cancel();
+        }
+        continue;
+      }
       if (oldValue !== "true" && oldValue !== "page") continue;
-      if (!(target instanceof HTMLButtonElement) || !target.isConnected || target.matches(selection)) continue;
+      if (target.matches(selection)) continue;
       const group = target.closest(".lm-nav, .lm-subnav, .lm-elements, .lm-segment, .lm-management nav");
       const next = group?.querySelector(selection);
       if (!group || !next) continue;
@@ -24,7 +50,6 @@ function followSelection() {
       // 快速切换时从底片的当前位置接续，跨越长列表时只在目标附近出现。
       const previous = moving.get(group);
       const offset = previous ? new DOMMatrixReadOnly(getComputedStyle(target, "::before").transform) : null;
-      previous?.cancel();
       let x = from.x + from.width / 2 - to.x - to.width / 2 + (offset?.e ?? 0);
       let y = from.y + from.height / 2 - to.y - to.height / 2 + (offset?.f ?? 0);
       const distance = Math.hypot(x, y);
@@ -49,10 +74,7 @@ function followSelection() {
         duration: 320,
         easing: "cubic-bezier(.24,.82,.26,1)",
       });
-      moving.set(group, animation);
-      animation.onfinish = animation.oncancel = () => {
-        if (moving.get(group) === animation) moving.delete(group);
-      };
+      track(group, animation);
     }
   });
   observer.observe(document.body, {
@@ -75,17 +97,21 @@ function followLight() {
   let y = 0;
 
   function clear() {
+    if (!lit && !frame) return;
     cancelAnimationFrame(frame);
     frame = 0;
     lit?.style.removeProperty("--lm-point");
+    lit?.removeAttribute("data-lm-lit");
     lit = null;
   }
 
   function paint() {
     frame = 0;
     if (!lit?.isConnected) return clear();
-    const { left, top } = lit.getBoundingClientRect();
+    const { left, top, right, bottom } = lit.getBoundingClientRect();
+    if (x < left || x >= right || y < top || y >= bottom) return clear();
     lit.style.setProperty("--lm-point", `${x - left}px ${y - top}px`);
+    if (!lit.hasAttribute("data-lm-lit")) lit.setAttribute("data-lm-lit", "");
   }
 
   function move(event: PointerEvent) {
@@ -102,49 +128,28 @@ function followLight() {
 
   document.addEventListener("pointermove", move, { passive: true });
   document.addEventListener("pointerleave", clear);
+  document.addEventListener("pointercancel", clear);
+  document.addEventListener("visibilitychange", clear);
+  document.addEventListener("keydown", clear, true);
   document.addEventListener("scroll", clear, true);
   window.addEventListener("blur", clear);
+  window.addEventListener("resize", clear);
   return () => {
     clear();
     document.removeEventListener("pointermove", move);
     document.removeEventListener("pointerleave", clear);
+    document.removeEventListener("pointercancel", clear);
+    document.removeEventListener("visibilitychange", clear);
+    document.removeEventListener("keydown", clear, true);
     document.removeEventListener("scroll", clear, true);
     window.removeEventListener("blur", clear);
+    window.removeEventListener("resize", clear);
   };
-}
-
-export function motionEnabled() {
-  return document.documentElement.dataset.appearance === "glass"
-    && typeof matchMedia === "function" && !matchMedia(reducedMotion).matches;
-}
-
-function cancelPortrait() {
-  document.querySelector(".lm-detail .lm-heading .lm-avatar")
-    ?.getAnimations?.().find((animation) => animation.id === "lm-portrait")?.cancel();
-}
-
-// 先执行原来的导航，下一次 DOM 更新后只对已挂载的头像做动画，不等图片或 IPC。
-export async function animatePortrait(origin: DOMRect) {
-  await tick();
-  if (!origin.width || !motionEnabled()) return;
-  const avatar = document.querySelector(".lm-detail .lm-heading .lm-avatar");
-  const dest = avatar?.getBoundingClientRect();
-  if (!avatar?.animate || !dest?.width) return;
-  const x = origin.x + origin.width / 2 - dest.x - dest.width / 2;
-  const y = origin.y + origin.height / 2 - dest.y - dest.height / 2;
-  avatar.animate([
-    {
-      transform: `translate(${x}px, ${y}px) scale(${origin.width / dest.width})`,
-      borderRadius: "10%",
-      boxShadow: "0 3px 8px #04153335",
-    },
-    { transform: "none" },
-  ], { id: "lm-portrait", duration: 360, easing: "cubic-bezier(.22,.87,.25,1)" });
 }
 
 // 只在主动切换时做快照。布局切换只为可见滚动区域做一组快照，不逐张截图。
 export async function changeAppearance(apply: () => void, scope: "theme" | "library" = "theme") {
-  if (!motionEnabled() || !document.startViewTransition || document.hidden
+  if (!motionEnabled() || !document.startViewTransition
       || (scope === "library" && !CSS.supports("selector(:active-view-transition-type(library))"))) {
     apply();
     return;

@@ -1,5 +1,11 @@
 const movementKeys = ["ArrowDown", "ArrowUp", "Home", "End"];
 
+/** 将按钮中心投影到菜单靠近它的边上，沿窗口边缘避让时也使用最终位置。 */
+export function menuOrigin(trigger: DOMRect, left: number, width: number, above: boolean) {
+  const x = Math.max(0, Math.min(width, trigger.left + trigger.width / 2 - left));
+  return `${x}px ${above ? "100%" : "0%"}`;
+}
+
 /** 只遍历本级菜单，跳过分隔线、禁用项和嵌套子菜单。 */
 export function focusMenuItem(menu: HTMLElement | null, key = "Home"): boolean {
   if (!menu || !movementKeys.includes(key)) return false;

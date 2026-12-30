@@ -28,6 +28,7 @@
     type Appearance, type ThemeChoice, type ThemePreferences,
   } from "$lib/theme";
   import { changeAppearance } from "$lib/glassMotion";
+  import { preparePortraitReturn } from "$lib/portraitMotion";
   import { isExternalOffline, viewKey, type EnabledFilter, type ModSort, type View } from "$lib/view";
   import { dispatchEscape, notifyPopoverOpened } from "$lib/esc";
   import { provideLibrary } from "$lib/libraryContext";
@@ -387,6 +388,10 @@
 
   async function applySnapshot(s: Snapshot) {
     const navigation = ++navigationVersion;
+    const returning = !s.panel && !showSettings && !showDiagnostics &&
+      ((view.kind === "character" && s.focusId === "char:" + view.name) ||
+        (view.kind === "weapon" && s.focusId === "weapon:" + view.name))
+      ? preparePortraitReturn() : undefined;
     showSettings = s.panel === "settings";
     showDiagnostics = s.panel === "diagnostics";
     scrollMem.set(viewKey(s.view), s.scroll);
@@ -398,9 +403,9 @@
     if (navigation !== navigationVersion) return;
     applyScroll(s.scroll);
     if (s.focusId) {
-      document
-        .querySelector<HTMLElement>(`[data-nav-id="${CSS.escape(s.focusId)}"]`)
-        ?.focus({ preventScroll: true });
+      const trigger = document.querySelector<HTMLElement>(`[data-nav-id="${CSS.escape(s.focusId)}"]`);
+      trigger?.focus({ preventScroll: true });
+      if (trigger) returning?.(trigger);
     }
   }
 

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick, type Snippet } from "svelte";
   import { pushEscHandler, registerPopover, notifyPopoverOpened } from "$lib/esc";
-  import { focusMenuItem } from "$lib/menuNavigation";
+  import { focusMenuItem, menuOrigin } from "$lib/menuNavigation";
 
   export interface MenuOption {
     id: string;
@@ -29,7 +29,7 @@
   } = $props();
 
   let el = $state<HTMLDivElement | null>(null);
-  let pos = $state({ left: 8, top: 8 });
+  let pos = $state({ left: 8, top: 8, origin: "center top" });
   let ready = $state(false);
 
   function close(restoreFocus = false) {
@@ -51,7 +51,7 @@
     const h = el.offsetHeight;
     const left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8));
     const top = Math.max(8, h <= below ? end : start - h);
-    pos = { left, top };
+    pos = { left, top, origin: menuOrigin(r, left, w, h > below) };
     ready = true;
   }
 
@@ -120,6 +120,7 @@
   aria-label={label}
   tabindex="-1"
   style="left: {pos.left}px; top: {pos.top}px; visibility: {ready ? 'visible' : 'hidden'}"
+  style:--lm-menu-origin={pos.origin}
   oncontextmenu={(e) => e.preventDefault()}
 >
   {#each options as o (o.id)}

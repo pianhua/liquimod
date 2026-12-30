@@ -89,6 +89,7 @@ test("指针反光只跟随一个表面，滚动和系统动态偏好变更会�
 test("进入详情时头像从原立绘出发，减少动态后立即落位", async ({ page }) => {
   const delta = await page.locator(".lm-cardbody").first().evaluate(async (button) => {
     if (!(button instanceof HTMLButtonElement)) throw new Error("卡片必须是可访问按钮");
+    await button.querySelector("img")!.decode();
     const source = button.querySelector(".lm-portrait")!.getBoundingClientRect();
     button.click();
     await new Promise(requestAnimationFrame);
@@ -105,6 +106,126 @@ test("进入详情时头像从原立绘出发，减少动态后立即落位", as
   await expect(avatar).toHaveCSS("transform", "none");
   await expect(avatar).toHaveCSS("pointer-events", "none");
   await expect(page.getByRole("heading", { name: "黄泉" })).toBeVisible();
+});
+
+test("指针离开后反光原地渐隐，滚动或按键不会把它留在新内容上", async ({ page }) => {
+  const portrait = page.locator(".lm-portrait").first();
+  await portrait.hover({ position: { x: 84, y: 76 } });
+  await expect(portrait).toHaveAttribute("data-lm-lit", "");
+  const fade = await portrait.evaluate((node) => {
+    const light = () => getComputedStyle(node, "::before");
+    const motions = () => node.getAnimations({ subtree: true }).filter((a) =>
+      (a.effect as KeyframeEffect).pseudoElement === "::before");
+    motions().forEach((a) => a.finish());
+    const start = light().translate;
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
+    const exit = motions();
+    for (const a of exit) {
+      a.pause();
+      a.currentTime = 90;
+    }
+    const mid = { opacity: Number(light().opacity), point: light().translate };
+    exit.forEach((a) => a.finish());
+    return { start, mid, end: light().opacity };
+  });
+  expect(fade.start).toBe("84px 76px");
+  expect(fade.mid.point).toBe(fade.start);
+  expect(fade.mid.opacity).toBeGreaterThan(0);
+  expect(fade.mid.opacity).toBeLessThan(1);
+  expect(fade.end).toBe("0");
+  await expect(page.locator("[data-lm-lit]")).toHaveCount(0);
+});
+
+test("收藏仅在保存成功后反馈一次，悬停和轻弹不改变命中区", async ({ page }) => {
+  const heart = page.getByRole("button", { name: "收藏赛芙", exact: true });
+  const rect = await heart.boundingBox();
+  await heart.hover();
+  const size = await heart.evaluate(async (el) => {
+    if (!(el instanceof HTMLButtonElement)) throw new Error("缺少收藏按钮");
+    el.getAnimations({ subtree: true }).forEach((a) => a.finish());
+    const hover = el.getBoundingClientRect().width;
+    el.click();
+    await new Promise(requestAnimationFrame);
+    const motion = el.getAnimations({ subtree: true }).filter((a) => a.id.startsWith("lm-heart"));
+    for (const a of motion) {
+      a.pause();
+      a.currentTime = 110;
+    }
+    return { hover, saved: el.getBoundingClientRect().width, ids: motion.map((a) => a.id).sort() };
+  });
+  expect(size.hover).toEqual(rect!.width);
+  expect(size.saved).toEqual(rect!.width);
+  expect(size.ids).toEqual(["lm-heart", "lm-heart-ring"]);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const effects = () => page.evaluate(() => document.getAnimations().filter((a) => a.id.startsWith("lm-heart")).length);
+  await expect.poll(effects).toBe(0);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.getByRole("button", { name: "我的收藏 1 位角色" }).click();
+  await expect(page.getByRole("button", { name: "取消收藏赛芙" })).toBeVisible();
+  expect(await effects()).toBe(0);
+});
+
+test("返回头像从标题落回滚动后的原位，期间点击命中真实卡片，滚动可中断", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 600 });
+  const card = page.locator(".lm-cardbody").nth(10);
+  await card.scrollIntoViewIfNeeded();
+  await card.click();
+  await page.locator(".lm-detail .lm-avatar img").evaluate((img) => (img as HTMLImageElement).decode());
+  const errors = await page.getByRole("button", { name: "后退", exact: true }).evaluate(async (back) => {
+    document.getAnimations().forEach((a) => a.finish());
+    const start = document.querySelector(".lm-detail .lm-avatar")!.getBoundingClientRect();
+    (back as HTMLButtonElement).click();
+    await new Promise(requestAnimationFrame);
+    const layer = document.querySelector<HTMLElement>(".lm-returning")!;
+    const animation = layer.getAnimations().find((a) => a.id === "lm-portrait-return")!;
+    const trigger = document.activeElement!;
+    const dest = trigger.querySelector(".lm-portrait")!.getBoundingClientRect();
+    animation.pause();
+    const delta = (ms: number, expected: DOMRect) => {
+      animation.currentTime = ms;
+      const rect = layer.getBoundingClientRect();
+      return Math.max(Math.abs(rect.x - expected.x), Math.abs(rect.y - expected.y), Math.abs(rect.width - expected.width));
+    };
+    const origin = delta(0, start);
+    const end = delta(Number(animation.effect!.getTiming().duration) - .01, dest);
+    const hit = document.elementFromPoint(dest.x + dest.width / 2, dest.y + dest.height / 2);
+    const result = { origin, end, hit: trigger.contains(hit), inert: layer.inert };
+    animation.currentTime = 70;
+    trigger.closest(".lm-library")!.scrollTop = 0;
+    return result;
+  });
+  expect(errors.origin).toBeLessThan(.1);
+  expect(errors.end).toBeLessThan(.1);
+  expect(errors.hit && errors.inert).toBe(true);
+  await expect(page.locator(".lm-returning")).toHaveCount(0);
+  await expect(card).toBeFocused();
+  await expect(card.locator("img")).toHaveCSS("opacity", "1");
+});
+
+test("上下菜单从触发按钮一侧展开，面板边缘不漂移", async ({ page }) => {
+  for (const selector of [".lm-sort", ".lm-caret", ".lm-preset-trigger"]) {
+    const button = page.locator(selector).first();
+    const result = await button.evaluate(async (btn) => {
+      (btn as HTMLButtonElement).click();
+      await new Promise(requestAnimationFrame);
+      const menu = document.querySelector<HTMLElement>(".lm-popover")!;
+      const anim = menu.getAnimations().find((a) => (a as CSSAnimation).animationName === "lm-glass-menu")!;
+      anim.pause();
+      anim.currentTime = 0;
+      const first = menu.getBoundingClientRect();
+      anim.finish();
+      const final = menu.getBoundingClientRect();
+      const anchor = btn.getBoundingClientRect();
+      return {
+        deltaX: final.left + parseFloat(getComputedStyle(menu).transformOrigin) - anchor.left - anchor.width / 2,
+        deltaY: final.bottom <= anchor.top ? first.bottom - final.bottom : first.top - final.top,
+      };
+    });
+    expect(Math.abs(result.deltaX), selector).toBeLessThan(.6);
+    expect(Math.abs(result.deltaY), selector).toBeLessThan(.1);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".lm-popover")).toHaveCount(0);
+  }
 });
 
 test("快速切换图鉴布局以最后一次点击为准，旧版 WebView 仍可用键盘切换", async ({ page }) => {

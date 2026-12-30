@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
   import { notifyPopoverOpened, registerPopover } from "$lib/esc";
+  import { menuOrigin } from "$lib/menuNavigation";
   import { currentTags } from "$lib/tagStore.svelte";
   import { currentManagement } from "$lib/management/store.svelte";
   import { emptyConditions, tagCounts, toggleId, type ModConditions } from "$lib/tags";
@@ -97,7 +98,10 @@
       if (menu.scrollHeight > menu.clientHeight) {
         menu.style.maxHeight = Math.min(limit, menu.scrollHeight + menu.offsetHeight - menu.clientHeight) + "px";
       }
-      menu.style.left = Math.max(10, Math.min(rect.left, innerWidth - menu.offsetWidth - 10)) + "px";
+      const width = menu.offsetWidth;
+      const left = Math.max(10, Math.min(rect.left, innerWidth - width - 10));
+      menu.style.left = left + "px";
+      menu.style.setProperty("--lm-menu-origin", menuOrigin(rect, left, width, false));
       menu.style.top = Math.max(10, Math.min(rect.bottom + 6, height - menu.offsetHeight - 10)) + "px";
     };
     position();

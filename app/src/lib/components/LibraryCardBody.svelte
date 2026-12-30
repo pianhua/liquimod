@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { GameId } from "$lib/games";
-  import { animatePortrait, motionEnabled } from "$lib/glassMotion";
+  import { openFromPortrait } from "$lib/portraitMotion";
   import type { Snippet } from "svelte";
   import type { AssetKind, CharacterSummary, WeaponSummary } from "$lib/api";
   import { IconAlertTriangle, IconLayers, IconSword } from "./icons";
@@ -25,13 +25,6 @@
   } = $props();
 
   let portrait: HTMLDivElement;
-
-  function select() {
-    if (!motionEnabled()) return onclick();
-    const origin = portrait.getBoundingClientRect();
-    onclick();
-    void animatePortrait(origin);
-  }
 
   const infoId = $props.id();
   const warn = $derived(warnMultipleEnabled && entry.enabled > 1);
@@ -58,7 +51,7 @@
   aria-label={accessibleLabel}
   aria-describedby={infoId}
   title={cardLabel}
-  onclick={select}
+  onclick={() => openFromPortrait(portrait, onclick)}
 >
   <div class="lm-portrait" bind:this={portrait}>
     <PortraitImage image={entry.image} {game} {kind}>

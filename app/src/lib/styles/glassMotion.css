@@ -22,21 +22,33 @@
 
 @keyframes lm-swell { from { opacity: 0; transform: scale(1.09); } }
 @keyframes lm-appear { from { opacity: .42; } }
-@keyframes lm-develop { from { opacity: .55; scale: 1.06; } }
 @keyframes lm-glass-slide { from { transform: translateX(36px); opacity: .3; } }
-@keyframes lm-glass-present { from { opacity: 0; transform: translateY(8px) scale(.955); } }
+@keyframes lm-glass-present { from { opacity: 0; transform: translateY(5px) scale(.98); } }
+@keyframes lm-glass-menu { from { opacity: 0; transform: scale(.975, .94); } }
+@keyframes lm-glass-fade { from { opacity: 0; } }
 @keyframes lm-glass-toast { from { opacity: 0; transform: translateY(10px) scale(.96); } }
 
 :where(:root[data-appearance="glass"]) {
   .lm-detail .lm-heading .lm-avatar { position: relative; z-index: 2; pointer-events: none; }
+  .lm-detail .lm-heading .lm-avatar img { object-position: center 60%; }
+  .lm-portrait.lm-returning { position: absolute; z-index: 3; pointer-events: none; }
 
   @media (prefers-reduced-motion: no-preference) {
     .lm-grid, .lm-gallery, .lm-listing, .lm-empty, .lm-settings, .lm-inspector:not(.lm-overlay) {
       animation: lm-appear .26s var(--lm-ease);
     }
 
-    .lm-grid:not(.lm-grid-compact) .lm-character:nth-child(-n+12) .lm-portrait img {
-      animation: lm-develop .52s var(--lm-ease);
+    .lm-favorite svg { transition: scale .22s var(--lm-spring); }
+    .lm-favorite:hover:enabled svg { scale: 1.09; }
+    .lm-favorite:active:enabled svg { scale: .85; transition-duration: 75ms; }
+    .lm-favorite::after {
+      content: "";
+      position: absolute;
+      inset: 1px;
+      border: 1.5px solid currentColor;
+      border-radius: inherit;
+      opacity: 0;
+      pointer-events: none;
     }
 
     /* 按下时只压低阴影和图形，边缘与启动按钮的分界处始终属于原先的控件。 */
@@ -52,21 +64,59 @@
   }
 
   @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    :is(.lm-sort, .lm-mode, .lm-caret) > svg:last-child, .lm-filter-trigger > span > svg {
+      transition: rotate .2s var(--lm-ease), scale .28s var(--lm-spring);
+    }
+    :is(.lm-sort, .lm-mode, .lm-caret)[aria-expanded=true] > svg:last-child,
+    .lm-filter-trigger[aria-expanded=true] > span > svg { rotate: 180deg; }
+    /* 右键子菜单按视口定位，父菜单只淡入，不能用 transform 建立新坐标系。 */
+    .lm-context { animation: lm-glass-fade .14s ease-out; }
+    select.lm-field::picker(select) { animation: lm-glass-fade .14s ease-out; }
+    :is(.lm-dialog, .lm-cmdk)[open]::backdrop { animation: lm-glass-fade .18s ease-out; }
+
+    /* 保留立绘的取景。光斑单独移动，移出时在最后的位置淡出。 */
+    .lm-portrait { isolation: isolate; }
+    .lm-portrait::before {
+      content: "";
+      position: absolute;
+      z-index: 1;
+      pointer-events: none;
+      inset: -76px auto auto -104px;
+      width: 208px;
+      height: 152px;
+      background: radial-gradient(ellipse closest-side, #ffffff2b, #e4f8ff13 48%, transparent);
+      opacity: 0;
+      translate: var(--lm-point, 0 0);
+      transition: opacity .18s ease-out, translate 0s .18s;
+    }
+    .lm-portrait[data-lm-lit]::before {
+      opacity: 1;
+      transition: opacity .11s ease-out, translate .09s var(--lm-ease);
+    }
     .lm-history, .lm-utilities, .lm-primary { position: relative; }
-    :is(.lm-history, .lm-utilities, .lm-primary, .lm-pair, .lm-collection-tools .lm-plain, .lm-portrait)::after {
+    /* 控件反光只沿轮廓走，避免指针经过文字时降低对比度。 */
+    :is(.lm-history, .lm-utilities, .lm-primary, .lm-pair, .lm-collection-tools .lm-plain)::after {
       content: "";
       position: absolute;
       inset: 0;
       pointer-events: none;
       border-radius: inherit;
-      background-image: radial-gradient(105px 76px at var(--lm-point, -120px -120px), #ffffff29, transparent);
-    }
-    /* 控件反光只沿轮廓走，避免指针经过文字时降低对比度。 */
-    :is(.lm-history, .lm-utilities, .lm-primary, .lm-pair, .lm-collection-tools .lm-plain)::after {
+      opacity: 0;
+      transition: opacity .16s ease-out, background-image 0s .16s allow-discrete;
       padding: 1.5px;
-      background-image: radial-gradient(64px 44px at var(--lm-point, -120px -120px), #ffffffce, transparent);
+      background-image: radial-gradient(70px 46px at var(--lm-point, -120px -120px), #ffffffce, transparent);
       mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
       mask-composite: exclude;
+    }
+    :is(.lm-history, .lm-utilities, .lm-primary, .lm-pair, .lm-collection-tools .lm-plain)[data-lm-lit]::after {
+      opacity: 1;
+      transition: opacity .11s ease-out;
+    }
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .lm-portrait::before, :is(.lm-history, .lm-utilities, .lm-primary, .lm-pair, .lm-collection-tools .lm-plain)::after {
+      content: none;
     }
   }
 

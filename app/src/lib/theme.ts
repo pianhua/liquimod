@@ -3,6 +3,13 @@ import { readonly, writable } from "svelte/store";
 export type ThemeChoice = "auto" | "light" | "dark";
 export type Appearance = "classic" | "glass";
 
+export const reducedMotion = "(prefers-reduced-motion: reduce), (forced-colors: active)";
+
+export function motionEnabled() {
+  return document.documentElement.dataset.appearance === "glass" && !document.hidden
+    && typeof matchMedia === "function" && !matchMedia(reducedMotion).matches;
+}
+
 export interface ThemePreferences {
   theme: string;
   appearance?: Appearance;
