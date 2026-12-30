@@ -1698,7 +1698,7 @@
   .theme-heading button { gap: 6px; padding-inline: 14px; }
   .experiment {
     color: var(--lm-accent);
-    background: color-mix(in srgb, var(--lm-accent) 10%, transparent);
+    background: color-mix(in srgb, var(--lm-accent) 10%, var(--lm-panel));
     font-size: 11px;
     font-weight: 600;
     border-radius: var(--lm-pill);
