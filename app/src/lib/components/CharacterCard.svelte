@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tick } from "svelte";
+  import { rememberFavoriteFocus } from "$lib/gridNavigation";
   import type { GameId } from "$lib/games";
   import type { CharacterSummary } from "$lib/api";
   import LibraryCardBody from "./LibraryCardBody.svelte";
@@ -24,15 +26,23 @@
     onclick: () => void;
     onmenu?: (e: MouseEvent, character: CharacterSummary) => void;
     favoritePending?: boolean;
-    ontogglefavorite?: (character: CharacterSummary) => void;
+    ontogglefavorite?: (character: CharacterSummary) => void | Promise<void>;
   } = $props();
 
   const element = $derived(elementDefinition(character.element, game));
 
-  function handleFavoriteClick(e: MouseEvent) {
+  async function handleFavoriteClick(e: MouseEvent & { currentTarget: HTMLButtonElement }) {
     e.preventDefault();
     e.stopPropagation();
-    ontogglefavorite?.(character);
+    const restore = e.detail === 0 ? rememberFavoriteFocus(e.currentTarget) : undefined;
+    try {
+      await ontogglefavorite?.(character);
+    } finally {
+      if (restore) {
+        await tick();
+        restore();
+      }
+    }
   }
 </script>
 

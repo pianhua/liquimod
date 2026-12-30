@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick, type Snippet } from "svelte";
   import { evidence, type ImportTarget } from "$lib/importReview";
+  import { menuOrigin } from "$lib/menuNavigation";
   import type { ImportCandidate } from "$lib/api";
   import { IconCheckCircle, IconSearch } from "./icons";
 
@@ -65,7 +66,10 @@
     const above = rect.top - 16;
     const up = below < 320 && above > below;
     panel.style.maxHeight = Math.min(368, up ? above : below) + "px";
-    panel.style.left = Math.max(8, Math.min(rect.left, innerWidth - panel.offsetWidth - 8)) + "px";
+    const width = panel.offsetWidth;
+    const left = Math.max(8, Math.min(rect.left, innerWidth - width - 8));
+    panel.style.left = left + "px";
+    panel.style.setProperty("--lm-menu-origin", menuOrigin(rect, left, width, up));
     // 向上弹出时固定底边，搜索缩短列表后不遮挡触发按钮。
     if (up) panel.style.bottom = innerHeight - rect.top + 6 + "px";
     else panel.style.top = rect.bottom + 6 + "px";

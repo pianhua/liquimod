@@ -57,7 +57,7 @@
     onselect: (c: CharacterSummary) => void;
     onmenu?: (e: MouseEvent, c: CharacterSummary) => void;
     pendingFavorites?: ReadonlySet<string>;
-    ontogglefavorite?: (c: CharacterSummary) => void;
+    ontogglefavorite?: (c: CharacterSummary) => void | Promise<void>;
     onbrowsehome?: () => void;
   } = $props();
 

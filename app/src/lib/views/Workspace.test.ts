@@ -312,6 +312,22 @@ describe("主窗口整合", () => {
     expect(toasts).toContainEqual(expect.objectContaining({ kind: "warn", message: "无法保存收藏" }));
   });
 
+  it("等待收藏时转去搜索，即使请求失败也不把焦点抢回来", async () => {
+    render(Page);
+    const button = await screen.findByRole("button", { name: "收藏流萤" });
+    const field = screen.getByRole("searchbox");
+    let reject!: (error: string) => void;
+    ipc.mockImplementationOnce(() => new Promise<never>((_, fail) => (reject = fail)));
+    button.focus();
+    await fireEvent.click(button, { detail: 0 });
+    expect(button).toBeDisabled();
+    field.focus();
+    reject("未能保存");
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(field).toHaveFocus();
+    expect(button).toHaveAttribute("aria-pressed", "false");
+  });
+
   it("清除筛选会同步清空标题栏搜索，紧凑布局在详情往返后保留", async () => {
     const { container } = render(Page);
     await screen.findByRole("button", { name: /^流萤/ });
