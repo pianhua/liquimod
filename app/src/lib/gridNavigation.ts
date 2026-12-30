@@ -52,6 +52,39 @@ export function cardNavigation(grid: HTMLElement, selector = ".lm-cardbody") {
   return { destroy: () => grid.removeEventListener("keydown", navigate) };
 }
 
+// 等写入完成时用户可能已转向别处。只在原交互仍有效时恢复焦点。
+function trackFocusIntent() {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  for (const event of ["pointerdown", "wheel", "focusin"]) {
+    window.addEventListener(event, cancel, { capture: true, passive: true, signal: controller.signal });
+  }
+  return () => {
+    if (controller.signal.aborted) return false;
+    cancel();
+    return true;
+  };
+}
+
+export function rememberFavoriteFocus(button: HTMLButtonElement) {
+  const library = button.closest(".lm-library");
+  const card = button.closest(".lm-character");
+  if (!library || !card || document.activeElement !== button) return;
+  const neighbors = [card.nextElementSibling, card.previousElementSibling];
+  const stillHere = trackFocusIntent();
+  return () => {
+    if (!stillHere() || !library.isConnected || !library.getClientRects().length) return;
+    if (document.activeElement !== button && document.activeElement !== document.body) return;
+    // 在「我的收藏」取消收藏会移除整张卡片，最后一项消失后落到空状态的操作上。
+    const next = library.contains(button) ? button
+      : neighbors.find((item) => item && library.contains(item))?.querySelector<HTMLElement>(".lm-favorite:enabled")
+        ?? library.querySelector<HTMLElement>(".lm-cardbody, .lm-empty button");
+    if (!next) return;
+    next.focus({ preventScroll: true });
+    (next.closest(".lm-character") ?? next).scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+}
+
 /**
  * 禁用提交中的开关、排序移动节点都会让 WebView 把焦点还给 body。
  * 只恢复发起操作的控件。若当前筛选移除了它，优先使用原来的下一项，再回退到上一项。
@@ -66,16 +99,10 @@ export function rememberModFocus(container: HTMLElement | null, id: number) {
   if (!inRow && !inDetail) return;
 
   const neighbors = [row?.nextElementSibling, row?.previousElementSibling];
-  const controller = new AbortController();
-  const cancel = () => controller.abort();
-  for (const event of ["pointerdown", "wheel", "focusin"]) {
-    window.addEventListener(event, cancel, { capture: true, passive: true, signal: controller.signal });
-  }
+  const stillHere = trackFocusIntent();
 
   return (active = true) => {
-    if (controller.signal.aborted) return;
-    cancel();
-    if (!active || !container.isConnected) return;
+    if (!stillHere() || !active || !container.isConnected) return;
     if (document.activeElement !== source && document.activeElement !== document.body) return;
 
     // 详情面板可能已经复用了同一个开关来展示另一个 Mod。

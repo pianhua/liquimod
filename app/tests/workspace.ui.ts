@@ -100,6 +100,22 @@ test("筛选、搜索、切换布局和收藏使用同一组角色", async ({ pa
   await expect(page.getByRole("heading", { name: "还没有收藏" })).toBeVisible();
 });
 
+test("键盘收藏置顶后跟随原按钮，移除后落到相邻项或空状态", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 600 });
+  await button(page, "收藏白露").press("Enter");
+  const bailu = button(page, "取消收藏白露");
+  await expect(bailu).toBeFocused();
+  await expect(bailu).toBeInViewport();
+  await button(page, "收藏流萤").press("Space");
+  await expect(button(page, "取消收藏流萤")).toBeFocused();
+  await button(page, "我的收藏 2 位角色").click();
+  await bailu.press("Enter");
+  const last = button(page, "取消收藏流萤");
+  await expect(last).toBeFocused();
+  await last.press("Enter");
+  await expect(button(page, "浏览角色库")).toBeFocused();
+});
+
 test("滚动后进入详情再后退，恢复原位置及卡片焦点", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 600 });
   const library = page.locator(".lm-library");
